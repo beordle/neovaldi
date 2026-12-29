@@ -156,7 +156,7 @@ import Testing
         let screen = Screen { Told() }
         #expect(screen.texts.contains("active compact"))
         screen.session.setActive(false)
-        screen.session.resize(CGSize(width: 800, height: 400))
+        screen.session.resize(CGSize(width: 800, height: 500))
         screen.session.update()
         #expect(screen.texts.contains("background regular"))
         screen.session.open(URL(string: "file:///b.3mf")!)

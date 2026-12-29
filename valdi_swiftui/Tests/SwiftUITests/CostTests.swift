@@ -25,4 +25,41 @@ import Testing
         let (four, eight) = (measures(4), measures(8))
         #expect(eight < four * 6, "\(four) for a depth of 4, \(eight) for one of 8")
     }
+
+    /// Counts how often it is asked for its items.
+    private struct Asked: View {
+        let log: Log
+        var body: Never { fatalError() }
+        static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { Node(view, context) }
+        private final class Node: _TypedNode<Asked> {
+            override var items: [LayoutItem] { view.log.lines.append(""); return [] }
+        }
+    }
+    @Test func partsOfPartsAreAskedForOnce() {
+        func inside(_ depth: Int, _ log: Log) -> AnyView { depth == 0 ? AnyView(Asked(log: log)) : AnyView(Group(subviews: inside(depth - 1, log)) { $0 }) }
+        func asked(_ depth: Int) -> Int { let log = Log(); _ = Screen { inside(depth, log) }; return log.lines.count }
+        let (four, eight) = (asked(4), asked(8))
+        #expect(eight < four * 8, "\(four) for a depth of 4, \(eight) for one of 8")
+    }
+
+    /// Nor does that of any other container that asks its views more than once.
+    @Test(arguments: ["layout", "grid", "fits", "inset", "lazy", "parts", "preference"]) func nestedContainersAreMeasuredOnceForAProposal(_ kind: String) {
+        func inside(_ depth: Int) -> AnyView {
+            guard depth > 0 else { return AnyView(Text(verbatim: "x")) }
+            let content = inside(depth - 1)
+            return switch kind {
+            case "layout": AnyView(AnyLayout(HStackLayout()) { content; Text(verbatim: "y") })
+            case "grid": AnyView(Grid { GridRow { content; Text(verbatim: "y") }; Text(verbatim: "z") })
+            case "fits": AnyView(ViewThatFits { content.frame(minWidth: 1000); content })
+            case "inset": AnyView(content.safeAreaInset(edge: .bottom) { Text(verbatim: "y") })
+            case "lazy": AnyView(LazyVStack { content; Text(verbatim: "y") })
+            case "parts": AnyView(Group(subviews: content) { views in VStack { views; Text(verbatim: "y") } })
+            default: AnyView(content.overlayPreferenceValue(GeometryTests.Names.self) { _ in GeometryReader { _ in Text(verbatim: "y") } })
+            }
+        }
+        func measures(_ depth: Int) -> Int { Screen { inside(depth) }.backend.measures }
+        // Two views to choose from are made at each level, so there are twice as many of them.
+        let (four, eight) = (measures(4), measures(8)), views = kind == "fits" ? 16 : 1
+        #expect(eight < four * 6 * views, "\(four) for a depth of 4, \(eight) for one of 8")
+    }
 }

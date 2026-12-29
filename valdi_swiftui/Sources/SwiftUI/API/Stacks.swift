@@ -5,8 +5,11 @@ import Foundation
     associatedtype Content: View
     var content: Content { get }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem
+    /// Whether it takes its content as pieces, and makes those that are in sight.
+    static var isLazy: Bool { get }
 }
 extension ContainerView {
+    static var isLazy: Bool { false }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { ContainerNode(view, context) }
 }
 
@@ -20,6 +23,7 @@ extension ContainerView {
         item = V.makeItem(self)
     }
     override var items: [LayoutItem] { [item] }
+    override var isMadeLazily: Bool { V.isLazy }
     override var children: [_ViewNode] { [content] }
     override func evaluate() {
         if let content {
@@ -75,7 +79,7 @@ public struct ZStack<Content: View>: ContainerView {
 @MainActor private final class ZStackItem: LayoutItem {
     var read: () -> ([LayoutItem], Alignment) = { ([], .center) }
     private lazy var overlap = OverlapItem(graph) { [unowned self] in read().0 }
-    override var barTraits: BarTraits { BarTraits(of: read().0) }
+    override var parts: [LayoutItem] { read().0 }
     private var current: OverlapItem {
         overlap.alignment = read().1
         return overlap
@@ -86,8 +90,62 @@ public struct ZStack<Content: View>: ContainerView {
 }
 
 /// Lays out along one axis: what is least flexible is asked first, and each is offered an equal part of what is left.
+struct StackArrangement {
+    private(set) var size = CGSize.zero
+    private(set) var children: [(LayoutItem, CGRect, ProposedViewSize)] = []
+
+    @MainActor init(_ items: [LayoutItem], along axis: Axis, _ alignment: AlignmentKey, spacing: CGFloat?, in offered: ProposedViewSize) {
+        guard !items.isEmpty else { return }
+        func along(_ size: CGSize) -> CGFloat { axis == .horizontal ? size.width : size.height }
+        func proposal(_ along: CGFloat?, _ across: CGFloat?) -> ProposedViewSize {
+            axis == .horizontal ? ProposedViewSize(width: along, height: across) : ProposedViewSize(width: across, height: along)
+        }
+        items.forEach { $0.join(stackAlong: axis) }
+        let gaps = zip(items, items.dropFirst()).map { a, b in spacing ?? a.spacing.distance(to: b.spacing, along: axis) }
+        let total = axis == .horizontal ? offered.width : offered.height
+        let across = axis == .horizontal ? offered.height : offered.width
+        let lengths = Self.share(total.map { $0 - gaps.reduce(0, +) }, items.map(\.priority)) { along(items[$0].measure(proposal($1, across))) }
+
+        let proposals = lengths.map { proposal($0.offered, across) }
+        let dimensions = items.indices.map { items[$0].dimensions(proposals[$0]) }
+        let places = placesOnALine(dimensions.map { $0.item.guide(alignment, $0) ?? alignment.type.defaultValue(in: $0) })
+        var position: CGFloat = 0
+        for index in items.indices {
+            let size = dimensions[index].size
+            let origin = axis == .horizontal ? CGPoint(x: position, y: places[index]) : CGPoint(x: places[index], y: position)
+            children.append((items[index], CGRect(origin: origin, size: size), proposals[index]))
+            position += along(size) + (index < gaps.count ? gaps[index] : 0)
+        }
+        // A spacer has no say across the stack.
+        let crossEnd = children.lazy.filter { $0.0.spacer == nil }.map { axis == .horizontal ? $0.1.maxY : $0.1.maxX }.max() ?? 0
+        size = axis == .horizontal ? CGSize(width: position, height: crossEnd) : CGSize(width: crossEnd, height: position)
+    }
+
+    /// Divides a length between things that `measure` says the length of when they are offered one. Without a length to divide,
+    /// each has its ideal one.
+    @MainActor static func share(_ total: CGFloat?, _ priorities: [Double], measure: (Int, CGFloat?) -> CGFloat) -> [(offered: CGFloat?, taken: CGFloat)] {
+        guard let total else { return priorities.indices.map { (nil, measure($0, nil)) } }
+        guard priorities.count > 1 else { return priorities.indices.map { (max(0, total), measure($0, max(0, total))) } }
+        var lengths = [(offered: CGFloat?, taken: CGFloat)](repeating: (nil, 0), count: priorities.count), left = total
+        let least = priorities.indices.map { measure($0, 0) }
+        let flexibility = priorities.indices.map { measure($0, .infinity) - least[$0] }
+        for priority in Set(priorities).sorted(by: >) {
+            let group = priorities.indices.filter { priorities[$0] == priority }.sorted { (flexibility[$0], $0) < (flexibility[$1], $1) }
+            // Those that come later are sure of the least they can take.
+            let reserved = priorities.indices.filter { priorities[$0] < priority }.reduce(0) { $0 + least[$1] }
+            var room = left - reserved
+            for (position, index) in group.enumerated() {
+                let share = max(0, room / CGFloat(group.count - position)), taken = measure(index, share)
+                lengths[index] = (share, taken)
+                room -= taken
+                left -= taken
+            }
+        }
+        return lengths
+    }
+}
+
 @MainActor final class StackItem: LayoutItem {
-    private static let defaultSpacing: CGFloat = 8
     private let axis: Axis
     private let read: () -> (items: [LayoutItem], alignment: AlignmentKey, spacing: CGFloat?)
 
@@ -96,79 +154,20 @@ public struct ZStack<Content: View>: ContainerView {
         self.read = read
         super.init(graph)
     }
-    override var barTraits: BarTraits { BarTraits(of: read().items) }
+    override var parts: [LayoutItem] { read().items }
 
-    private struct Arrangement {
-        var size = CGSize.zero
-        var children: [(LayoutItem, CGRect, ProposedViewSize)] = []
-    }
-    private var arrangements: [ProposedViewSize: Arrangement] = [:]
+    private var arrangements: [ProposedViewSize: StackArrangement] = [:]
     private var generation = 0
 
-    private func along(_ size: CGSize) -> CGFloat { axis == .horizontal ? size.width : size.height }
-    private func proposal(_ along: CGFloat?, _ across: CGFloat?) -> ProposedViewSize {
-        axis == .horizontal ? ProposedViewSize(width: along, height: across) : ProposedViewSize(width: across, height: along)
-    }
-
-    private func arrange(_ offered: ProposedViewSize) -> Arrangement {
+    private func arrange(_ offered: ProposedViewSize) -> StackArrangement {
         if generation != graph.layoutGeneration {
             generation = graph.layoutGeneration
             arrangements = [:]
         }
         if let known = arrangements[offered] { return known }
-        let result = compute(offered)
-        arrangements[offered] = result
-        return result
-    }
-
-    private func compute(_ offered: ProposedViewSize) -> Arrangement {
         let (items, alignment, spacing) = read()
-        guard !items.isEmpty else { return Arrangement() }
-        items.forEach { $0.join(stackAlong: axis) }
-        let gaps = zip(items, items.dropFirst()).map { a, b in
-            spacing ?? (a.spacer != nil || b.spacer != nil ? 0 : Self.defaultSpacing)
-        }
-        let total = axis == .horizontal ? offered.width : offered.height
-        let across = axis == .horizontal ? offered.height : offered.width
-        var proposals = [ProposedViewSize](repeating: proposal(nil, across), count: items.count)
-
-        if let total {
-            var left = total - gaps.reduce(0, +)
-            let isAlone = items.count == 1
-            let least = items.map { isAlone ? 0 : along($0.measure(proposal(0, across))) }
-            let flexibility = items.indices.map { isAlone ? 0 : along(items[$0].measure(proposal(.infinity, across))) - least[$0] }
-            let priorities = Set(items.map(\.priority)).sorted(by: >)
-            for priority in priorities {
-                let group = items.indices.filter { items[$0].priority == priority }.sorted { (flexibility[$0], $0) < (flexibility[$1], $1) }
-                // Those that come later are sure of the least they can take.
-                let reserved = items.indices.filter { items[$0].priority < priority }.reduce(0) { $0 + least[$1] }
-                var room = left - reserved
-                for (position, index) in group.enumerated() {
-                    let share = max(0, room / CGFloat(group.count - position))
-                    proposals[index] = proposal(share, across)
-                    let taken = along(items[index].measure(proposals[index]))
-                    room -= taken
-                    left -= taken
-                }
-            }
-        }
-
-        let dimensions = items.indices.map { items[$0].dimensions(proposals[$0]) }
-        let places = placesOnALine(dimensions.map { $0.item.guide(alignment, $0) ?? alignment.type.defaultValue(in: $0) })
-        var result = Arrangement()
-        var position: CGFloat = 0
-        for index in items.indices {
-            let size = dimensions[index].size
-            let cross = places[index]
-            let origin = axis == .horizontal ? CGPoint(x: position, y: cross) : CGPoint(x: cross, y: position)
-            let frame = CGRect(origin: origin, size: size)
-            result.children.append((items[index], frame, proposals[index]))
-            position += along(size) + (index < gaps.count ? gaps[index] : 0)
-        }
-        // A spacer has no say across the stack.
-        let measured = result.children.filter { $0.0.spacer == nil }
-        let crossEnd = measured.map { axis == .horizontal ? $0.1.maxY : $0.1.maxX }.max() ?? 0
-        result.size = axis == .horizontal ? CGSize(width: position, height: crossEnd) : CGSize(width: crossEnd, height: position)
+        let result = StackArrangement(items, along: axis, alignment, spacing: spacing, in: offered)
+        arrangements[offered] = result
         return result
     }
 
@@ -199,7 +198,8 @@ public struct Spacer: View {
     override var spacer: SpacerItem? { self }
     /// The others are asked first, for all that is left beside the least a spacer needs.
     override var priority: Double { -.infinity }
-    override func join(stackAlong axis: Axis) { self.axis = axis }
+    override var spacing: ViewSpacing { .none }
+    override func join(stackAlong axis: Axis?) { self.axis = axis }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let least = node.view.minLength ?? 8
         let width = max(least, proposal.width ?? least), height = max(least, proposal.height ?? least)
@@ -220,57 +220,4 @@ public struct Spacer: View {
         graph.invalidateLayout()
     }
     override var items: [LayoutItem] { [item] }
-}
-
-// MARK: GeometryReader
-
-@MainActor public struct GeometryProxy {
-    public let size: CGSize
-    let frame: CGRect
-}
-
-public struct GeometryReader<Content: View>: View {
-    public nonisolated(unsafe) var content: (GeometryProxy) -> Content
-    nonisolated public init(@ViewBuilder content: @escaping (GeometryProxy) -> Content) { self.content = content }
-    public var body: Never { fatalError() }
-    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { GeometryNode(view, context) }
-}
-
-/// Its content is made once its place is known, in the middle of a layout.
-@MainActor private final class GeometryNode<Content: View>: _TypedNode<GeometryReader<Content>> {
-    private var content: _TypedNode<Content>?
-    private var item: GeometryItem!
-    private var size: CGSize?
-
-    override init(_ view: GeometryReader<Content>, _ context: _NodeContext) {
-        super.init(view, context)
-        item = GeometryItem(graph)
-        item.resolve = { [unowned self] size in contentItems(size) }
-        graph.invalidateLayout()
-    }
-    override var items: [LayoutItem] { [item] }
-    override var children: [_ViewNode] { content.map { [$0] } ?? [] }
-    override func evaluate() {
-        guard let size else { return }
-        let value = view.content(GeometryProxy(size: size, frame: CGRect(origin: .zero, size: size)))
-        if let content { content.update(value, environment) } else {
-            content = Content._makeNode(value, _NodeContext(graph: graph, parent: self, environment: environment))
-        }
-    }
-    private func contentItems(_ size: CGSize) -> [LayoutItem] {
-        if size != self.size {
-            self.size = size
-            graph.evaluate(self)
-        }
-        return content?.items ?? []
-    }
-}
-
-@MainActor private final class GeometryItem: LayoutItem {
-    var resolve: (CGSize) -> [LayoutItem] = { _ in [] }
-    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions() }
-    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        let inside = ProposedViewSize(frame.size)
-        for item in resolve(frame.size) { item.render(CGRect(origin: frame.origin, size: item.measure(inside)), inside, &pass) }
-    }
 }

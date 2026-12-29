@@ -35,7 +35,10 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         graph.evaluate(self)
     }
     override var items: [LayoutItem] { content.items }
+    override var pieces: [Piece] { own(content.pieces) }
     override var children: [_ViewNode] { [content] + (presented.map { [$0.node] } ?? []) }
+    /// What is presented says nothing to those around the view that presents it.
+    override func gather<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?) { content.gather(key, &value) }
 
     override func evaluate() {
         if let content { content.update(view.content, environment) } else {
@@ -46,12 +49,12 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
             return
         }
         let inside = Self.environment(environment, presentation)
-        if let presented, presented.node.update(any: presentation.view, inside) {
+        if let presented, presented.node.takes(presentation.view, inside) {
             presented.presentation = presentation
             presented.environment = inside
         } else {
             close()
-            let node = makeNode(presentation.view, _NodeContext(graph: graph, parent: self, environment: inside))
+            let node = PresentedNode(AnyView(presentation.view), _NodeContext(graph: graph, parent: self, environment: inside))
             let item = PresentedItem(node, presentation, inside)
             presented = item
             graph.presented.append(item)
@@ -87,21 +90,48 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
 private enum IsInSheetKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self] } set { self[IsInSheetKey.self] = newValue } } }
 
+/// The view that is presented.
+@MainActor final class PresentedNode: _TypedNode<AnyView> {
+    private var content: _ViewNode!
+    override init(_ view: AnyView, _ context: _NodeContext) {
+        super.init(view, context)
+        content = makeNode(view.view, _NodeContext(graph: graph, parent: self, environment: environment))
+    }
+    /// Returns false for a view of another type, which is another presentation.
+    func takes(_ view: any View, _ environment: EnvironmentValues) -> Bool {
+        self.environment = environment
+        return content.update(any: view, environment)
+    }
+    override var items: [LayoutItem] { content.items }
+    override var children: [_ViewNode] { [content] }
+    override var isPresented: Bool { true }
+}
+
 /// How a presentation is laid out in the window, over what was there before it.
 @MainActor final class PresentedItem: LayoutItem {
-    let node: _ViewNode
+    let node: PresentedNode
     var presentation: Presentation
     var environment: EnvironmentValues
     private lazy var content = OverlapItem(graph, .top) { [node] in node.items }
     /// Which of its detents a sheet stands at.
     private var detent = 0
 
-    init(_ node: _ViewNode, _ presentation: Presentation, _ environment: EnvironmentValues) {
+    init(_ node: PresentedNode, _ presentation: Presentation, _ environment: EnvironmentValues) {
         self.node = node
         self.presentation = presentation
         self.environment = environment
         super.init(node.graph)
+        node.container = container
     }
+    private lazy var container = LayoutContainer(graph)
+    private var hasCome = false
+    /// Whether it shows. It comes with the view that presents it, which something around that may leave out, and then stays also when that goes out of sight.
+    func comes() -> Bool {
+        hasCome = hasCome || node.parent?.isShown != false
+        node.isLeftOut = !hasCome
+        return hasCome
+    }
+    private var isRightToLeft: Bool { environment.layoutDirection == .rightToLeft }
 
     func render(in window: CGRect, _ safeArea: EdgeInsets, _ pass: inout RenderPass) {
         let area = CGRect(x: window.minX + safeArea.leading, y: window.minY + safeArea.top,
@@ -117,8 +147,11 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
         switch presentation.kind {
         case .cover:
             let offered = ProposedViewSize(area.size), size = content.measure(offered)
-            pass.add(elementID("cover"), "view", window, ["background": .string(Color.background.resolved(in: environment).css), "accessibilityCategory": .string("dialog")], handlers: ["onTap": { _ in }],
-                     entering: ["translationY": .number(Double(window.height))]) { cover in
+            pass.add(elementID("cover"), "view", window, ["background": .string(Color.background.resolved(in: environment).css), "accessibilityCategory": .string("dialog")], isRightToLeft: isRightToLeft, handlers: ["onTap": { _ in }],
+                     entering: ["translationY": .number(Double(window.height))]) { [isMirrored = pass.window.isMirrored] cover in
+                // The coordinates of the window, or those from its other side.
+                let area = cover.window.isMirrored == isMirrored ? area : CGRect(x: window.maxX + window.minX - area.maxX, y: area.minY, width: area.width, height: area.height)
+                container.size = offered.replacingUnspecifiedDimensions(by: size)
                 cover.safeArea = SafeArea(inner: area.offsetBy(dx: -window.minX, dy: -window.minY), outer: CGRect(origin: .zero, size: window.size))
                 content.render(CGRect(x: area.midX - window.minX - size.width / 2, y: area.midY - window.minY - size.height / 2, width: size.width, height: size.height), offered, &cover)
             }
@@ -126,7 +159,9 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
             let offered = ProposedViewSize(width: min(300, area.width), height: area.height), size = content.measure(offered)
             card(CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), offered, pane(), 34, &pass,
                  entering: ["scaleX": .number(1.1), "scaleY": .number(1.1), "opacity": .number(0)])
-        case .menu(let anchor, let kind):
+        case .menu(let touched, let kind):
+            // The engine says where that is from the left, and shifts to the right.
+            let anchor = pass.window.inside(touched), side: Double = pass.window.isMirrored ? -1 : 1
             // Its corner lies just outside of that of what it covers.
             let margin: CGFloat = 8, beside: CGFloat = 27, width = min(250, area.width - 2 * beside)
             let (top, bottom) = switch kind {
@@ -145,7 +180,7 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
             let least = Double(kind == .inMenu ? 0.9 : min(max(anchor.width / width, anchor.height / height), 0.9))
             let from: [String: AttributeValue] = [
                 "scaleX": .number(least), "scaleY": .number(least),
-                "translationX": .number(kind == .inMenu ? 0 : Double(anchor.midX - x - width / 2)), "translationY": .number(Double(anchor.midY - y - height / 2) * (kind == .inMenu ? 0.1 : 1)),
+                "translationX": .number(kind == .inMenu ? 0 : side * Double(anchor.midX - x - width / 2)), "translationY": .number(Double(anchor.midY - y - height / 2) * (kind == .inMenu ? 0.1 : 1)),
             ]
             card(CGRect(x: x, y: y, width: width, height: height), ProposedViewSize(width: width, height: height), pane(), 34, goesBackTo: hasMenuOverIt ? (anchor.midX < x + width / 2 ? .topLeading : .topTrailing) : nil, &pass,
                  entering: from.merging(["opacity": .number(0)]) { $1 })
@@ -207,23 +242,26 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
         }
         // A little smaller behind the menu that came out of it, with one corner where it was.
         if let back {
+            let side: Double = pass.window.isMirrored ? -1 : 1
             let less = 0.03
-            look.merge(["scaleX": .number(1 - less), "scaleY": .number(1 - less), "translationX": .number(Double(frame.width * (back.x - 0.5)) * less),
+            look.merge(["scaleX": .number(1 - less), "scaleY": .number(1 - less), "translationX": .number(side * Double(frame.width * (back.x - 0.5)) * less),
                         "translationY": .number(Double(frame.height * (back.y - 0.5)) * less)]) { $1 }
         }
         look.merge(["borderRadius": lowCorner.map { .string("\(corner) \(corner) \($0) \($0)") } ?? .number(Double(corner)), "slowClipping": .bool(true)]) { _, own in own }
-        pass.add(elementID("card"), "LiquidGlassView", frame, look, handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
+        pass.add(elementID("card"), "LiquidGlassView", frame, look, isRightToLeft: isRightToLeft, handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
             let width = offered.width ?? size.width
+            self.container.size = offered.replacingUnspecifiedDimensions(by: size)
             card.safeArea = SafeArea(inner: CGRect(x: 0, y: 0, width: width, height: offered.height ?? size.height), outer: CGRect(origin: .zero, size: CGSize(width: frame.width / (scale ?? 1), height: frame.height / (scale ?? 1))))
             let place = CGRect(x: (width - size.width) / 2, y: 0, width: size.width, height: size.height)
             if case .menu = self.presentation.kind {
                 card.add(self.elementID("rows"), "view", place, ["opacity": .number(back == nil ? 1 : 0.5)]) { rows in self.content.render(CGRect(origin: .zero, size: place.size), offered, &rows) }
             } else if let scale {
                 let whole = card.safeArea!.outer
-                // The engine scales about the middle.
+                // The engine scales about the middle, and shifts to the right.
+                let side: Double = card.window.isMirrored ? -1 : 1
                 card.add(self.elementID("content"), "view", whole, [
                     "scaleX": .number(Double(scale)), "scaleY": .number(Double(scale)),
-                    "translationX": .number(Double((frame.width - whole.width) / 2)), "translationY": .number(Double((frame.height - whole.height) / 2)),
+                    "translationX": .number(side * Double((frame.width - whole.width) / 2)), "translationY": .number(Double((frame.height - whole.height) / 2)),
                 ]) { self.content.render(place, offered, &$0) }
             } else { content.render(place, offered, &card) }
             over(&card)

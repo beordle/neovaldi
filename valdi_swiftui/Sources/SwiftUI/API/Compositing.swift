@@ -81,7 +81,7 @@ struct MaskModifier: PrimitiveModifier {
             inner.render(whole, proposal, &inside)
             // It is seen only by what it leaves: it is neither touched nor read.
             inside.add(elementID("mask"), "view", whole, ["blendMode": .string("destinationIn"), "touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored")]) { mask in
-                side.render(modifier.mask, modifier.alignment, node, beside: whole, &mask)
+                side.render(modifier.mask, modifier.alignment, node, version: node.evaluations, in: whole, &mask)
             }
         }
     }

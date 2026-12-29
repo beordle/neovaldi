@@ -25,11 +25,79 @@ import Foundation
         parent = context.parent
         depth = (context.parent?.depth ?? 0) + 1
         environment = context.environment
+        order = graph.nextOrder()
     }
 
     /// What this place puts into the layout of the container it is in: nothing, one thing or several.
     var items: [LayoutItem] { [] }
+    /// The same, for a container that tells sections apart, or that makes a view when it comes in sight.
+    var pieces: [Piece] { items.map { .item($0, self) } }
+    /// A single item is that of the outermost place that has nothing else: what is said around it is said of it.
+    final func own(_ pieces: [Piece]) -> [Piece] {
+        if pieces.count == 1, case .item(let item, _) = pieces[0] { return [.item(item, self)] }
+        return pieces
+    }
     var children: [_ViewNode] { [] }
+    /// Views that stand beside the ones in the tree: backgrounds, overlays.
+    var sides: [ObjectIdentifier: _ViewNode] = [:]
+    /// How often it was evaluated: what was worked out from its view still holds while this stays the same.
+    fileprivate(set) var evaluations = 0
+    /// For what is sized by the scroll view, the page or the window that it is in.
+    var container: LayoutContainer?
+    final var nearestContainer: LayoutContainer {
+        var node: _ViewNode? = parent
+        while let here = node {
+            if let container = here.container { return container }
+            node = here.parent
+        }
+        return graph.window
+    }
+    /// Whether what it puts into its container is only made when that comes to it.
+    var isMadeLazily: Bool { parent?.isMadeLazily ?? false }
+    /// Where it was shown last, for those who ask.
+    var place: WindowFrame?
+
+    /// Whether the container that it is in does not show it, for now or at all.
+    var isLeftOut = false
+    /// Whether it was taken out of the view it is in, and by whom it is shown elsewhere.
+    var isPart = false
+    weak var stand: _ViewNode?
+    /// Whether it shows over the window, wherever the view is that brought it there.
+    var isPresented: Bool { false }
+    /// Whether it is among what the last layout showed.
+    final var isShown: Bool {
+        var node: _ViewNode? = self
+        while let here = node {
+            guard here.isMounted, !here.isLeftOut else { return false }
+            if here.isPresented { return true }
+            guard here.isPart else { node = here.parent; continue }
+            guard let stand = here.stand else { return false }
+            node = stand
+        }
+        return true
+    }
+    /// Notes which of the places in it a container shows. One around several is shown as long as one of them is.
+    final func note(_ places: [_ViewNode], shown: [_ViewNode]) {
+        for (nodes, isLeftOut) in [(places, true), (shown, false)] {
+            for node in nodes {
+                var node: _ViewNode? = node
+                while let here = node, here !== self {
+                    here.isLeftOut = isLeftOut
+                    node = here.parent
+                }
+            }
+        }
+    }
+    /// What a scroll view finds it by.
+    var identity: AnyHashable? { nil }
+    func contains(identity: AnyHashable) -> Bool { self.identity == identity || children.contains { $0.contains(identity: identity) } }
+
+    /// Adds what this place and all in it that shows say for a preference, in their order.
+    func gather<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?) {
+        for child in children where !child.isLeftOut { child.gather(key, &value) }
+        for side in sides.values.sorted(by: { $0.order < $1.order }) { side.gather(key, &value) }
+    }
+    private let order: Int
 
     /// Takes a new value of the view and returns true, or returns false when it is of another type.
     func update(any view: any View, _ environment: EnvironmentValues) -> Bool { false }
@@ -46,7 +114,6 @@ import Foundation
 
 @MainActor open class _TypedNode<V: View>: _ViewNode {
     var view: V
-
     init(_ view: V, _ context: _NodeContext) {
         self.view = view
         super.init(context)
@@ -87,6 +154,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     }
 
     override var items: [LayoutItem] { child?.items ?? [] }
+    override var pieces: [Piece] { own(child?.pieces ?? []) }
     override var children: [_ViewNode] { child.map { [$0] } ?? [] }
 
     override func evaluate() {
@@ -117,6 +185,7 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     }
 
     override var items: [LayoutItem] { slots.flatMap(\.node.items) }
+    override var pieces: [Piece] { own(slots.flatMap(\.node.pieces)) }
     override var children: [_ViewNode] { slots.map(\.node) }
 
     override func evaluate() {
@@ -148,17 +217,25 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     /// Bumped by whatever can change a size or a place; what was measured before is not used after.
     private(set) var layoutGeneration = 1
     private(set) var needsLayout = true
+    /// Whether a layout found something that the sizes it went by did not reckon with.
+    private(set) var needsAnotherLayout = false
+    /// What fills the window has its size.
+    private(set) lazy var window = LayoutContainer(self)
+    /// Told after each layout.
+    private var watchers: [() -> Bool] = []
     /// How what changed since the last update moves to its new place.
     var animation: Animation?
     /// What is shown over the window, the latest last.
     var presented: [PresentedItem] = []
     var isWindowCovered: Bool {
-        presented.contains { if case .menu = $0.presentation.kind { false } else { true } }
+        presented.contains { if case .menu = $0.presentation.kind { false } else { !$0.node.isLeftOut } }
     }
     /// Whether a text field has the focus.
     private(set) var isEditingText = false
     private var afterUpdate: [() -> Void] = []
     private var lastElement: UInt32 = 0
+    /// How many evaluations there were of any node: as long as there is none, the tree is what it was.
+    private(set) var evaluations = 0
 
     /// The nodes whose evaluation is running: what they read is what they depend on.
     static var evaluating: [_ViewNode] = []
@@ -172,11 +249,17 @@ final class SlotsNode<V: View>: _TypedNode<V> {
 
     func evaluate(_ node: _ViewNode) {
         dirty[ObjectIdentifier(node)] = nil
+        node.evaluations += 1
+        evaluations += 1
         invalidateLayout()
+        track(node) { node.evaluate() }
+    }
+    /// What `body` reads, the node depends on.
+    func track<Result>(_ node: _ViewNode, _ body: () -> Result) -> Result {
         Self.evaluating.append(node)
         defer { Self.evaluating.removeLast() }
-        withObservationTracking {
-            node.evaluate()
+        return withObservationTracking {
+            body()
         } onChange: { [weak self, weak node] in
             // `willSet` of an @Observable property, on the main actor as all of the App's models are.
             MainActor.assumeIsolated {
@@ -194,8 +277,36 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     }
 
     func invalidateLayout() {
+        guard !isMaking else { return }
         layoutGeneration += 1
         needsLayout = true
+    }
+    /// Things lie elsewhere, and are as large as they were.
+    func invalidatePlaces() {
+        needsLayout = true
+        backend.requestUpdate()
+    }
+    /// Makes a view in the middle of a layout. It is new, so nothing that was measured before is less true for it.
+    func make<Result>(_ body: () -> Result) -> Result {
+        let wasMaking = isMaking
+        isMaking = true
+        defer { isMaking = wasMaking }
+        return body()
+    }
+    private var isMaking = false
+    func layOutAgain() { needsAnotherLayout = true }
+
+    /// Until `tell` returns false.
+    func watchLayouts(_ tell: @escaping () -> Bool) { watchers.append(tell) }
+    func tellWatchers() {
+        let asked = watchers
+        watchers = []
+        watchers = asked.filter { $0() } + watchers
+    }
+    private var lastOrder = 0
+    func nextOrder() -> Int {
+        lastOrder += 1
+        return lastOrder
     }
 
     func setEditingText(_ isEditing: Bool) {
@@ -205,7 +316,11 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         backend.requestUpdate()
     }
 
-    func didLayout() { needsLayout = false }
+    func didLayout() {
+        needsLayout = false
+        if needsAnotherLayout { layoutGeneration += 1 }
+        needsAnotherLayout = false
+    }
 
     /// Runs an action that may change state once the views show what they were told.
     func afterUpdate(_ action: @escaping () -> Void) { afterUpdate.append(action) }

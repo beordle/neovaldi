@@ -127,11 +127,9 @@ extension ForEach: View where Content: View {
     }
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
-        SlotsNode(view, context) { view in
-            view.data.map { element in
-                let id = view.id(element)
-                return (key: AnyHashable(id), view: IdentifiedContent(id: AnyHashable(id), content: view.content(element)))
-            }
+        guard let source = view.data as? any PieceSource, !source.isResolved else { return ForEachNode(view, context) }
+        return PiecesNode(view, context) { ($0.data as! any PieceSource).base } result: { view, pieces in
+            ForEach(data: (view.data as! any PieceSource).resolved(pieces) as! Data, content: view.content, id: view.id)
         }
     }
 }

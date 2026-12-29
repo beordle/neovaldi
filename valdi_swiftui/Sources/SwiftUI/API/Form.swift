@@ -71,6 +71,10 @@ extension Section where Parent == Text, Footer == EmptyView {
     }
     /// One group in a form or a menu; anywhere else, what is in it one after the other.
     override var items: [LayoutItem] { environment.isInForm || environment.isInMenu ? [item] : header.items + rows.items + footer.items }
+    override var pieces: [Piece] {
+        environment.isInForm || environment.isInMenu ? super.pieces
+            : [.section(SectionPiece(node: self, header: header.pieces, content: rows.pieces, footer: footer.pieces))]
+    }
     override var children: [_ViewNode] { [header, rows, footer] }
 
     override func evaluate() {
@@ -252,7 +256,7 @@ extension SectionItem {
             attributes["contentOffsetAnimated"] = .bool(true)
         }
         card.add(element, "scroll", row, attributes, handlers: ["onDragEnd": { [weak self] in self?.letGo(element, $0, actions.width) }]) { swipe in
-            var wide = RenderPass()
+            var wide = swipe.within(.zero)
             wide.add(item.elementID("swiped"), "view", CGRect(x: 0, y: 0, width: row.width + actions.width, height: row.height)) { inside in
                 item.render(place, offered, &inside)
                 buttons.render(CGRect(x: row.width, y: 0, width: actions.width, height: row.height), ProposedViewSize(width: nil, height: row.height), &inside)

@@ -11,26 +11,20 @@ public struct Font: Hashable, Sendable {
     var isItalic = false
     /// The engine has no rounded font and none with serifs: they are the default one.
     var design = Design.default
+    /// The style that it has its size from: it grows with the text that the user wants.
+    var style: TextStyle?
+    func sized(for size: DynamicTypeSize) -> Font {
+        guard let style, size != .large else { return self }
+        var font = self
+        font.size = style.size(size)
+        return font
+    }
 
     public static func system(size: CGFloat, weight: Weight? = nil, design: Design? = nil) -> Font {
         Font(size: size, weight: weight ?? .regular, design: design ?? .default)
     }
-    /// The sizes of iOS at the default text size.
     public static func system(_ style: TextStyle, design: Design? = nil, weight: Weight? = nil) -> Font {
-        var font: Font
-        switch style {
-        case .largeTitle: font = Font(size: 34)
-        case .title: font = Font(size: 28)
-        case .title2: font = Font(size: 22)
-        case .title3: font = Font(size: 20)
-        case .headline: font = Font(size: 17, weight: .semibold)
-        case .subheadline: font = Font(size: 15)
-        case .body: font = Font(size: 17)
-        case .callout: font = Font(size: 16)
-        case .footnote: font = Font(size: 13)
-        case .caption: font = Font(size: 12)
-        case .caption2: font = Font(size: 11)
-        }
+        var font = Font(size: style.size(.large), weight: style == .headline ? .semibold : .regular, style: style)
         if let weight { font.weight = weight }
         if let design { font.design = design }
         return font
@@ -146,7 +140,7 @@ extension View {
         if let weight = node.view.weight ?? node.environment.fontWeight { font.weight = weight }
         if node.view.isItalic { font.isItalic = true }
         if let design = node.view.design ?? node.environment.fontDesign { font.design = design }
-        return font
+        return font.sized(for: node.environment.dynamicTypeSize)
     }
     private var text: String {
         switch node.environment.textCase {
@@ -235,10 +229,11 @@ extension View {
         // A screen reader reads what was cut away, too.
         if layout.text != text, !text.isEmpty { attributes["accessibilityLabel"] = .string(text) }
         if environment.isTextSelectable { attributes["selectable"] = .bool(true) }
-        switch environment.multilineTextAlignment {
-        case .leading: break
-        case .center: attributes["textAlign"] = .string("center")
-        case .trailing: attributes["textAlign"] = .string("right")
+        // The engine aligns by left and right, whichever way the layout goes.
+        switch (environment.multilineTextAlignment, environment.layoutDirection) {
+        case (.leading, .leftToRight), (.trailing, .rightToLeft): break
+        case (.center, _): attributes["textAlign"] = .string("center")
+        case (.trailing, .leftToRight), (.leading, .rightToLeft): attributes["textAlign"] = .string("right")
         }
         if node.view.isUnderlined || environment.isUnderlined { attributes["textDecoration"] = .string("underline") }
         if node.view.isStruckThrough || environment.isStruckThrough { attributes["textDecoration"] = .string("strikethrough") }

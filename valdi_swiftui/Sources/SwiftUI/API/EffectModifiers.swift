@@ -92,24 +92,54 @@ struct EnvironmentModifier<Value>: PrimitiveModifier {
     }
 }
 
-struct AppearModifier: PrimitiveModifier {
-    var hasItem: Bool { false }
-    var appear: (() -> Void)?
-    var disappear: (() -> Void)?
-    func mounted(_ graph: ViewGraph, _ environment: EnvironmentValues) { if environment.isOnScreen, let appear { graph.afterUpdate(appear) } }
-    func unmounted(_ graph: ViewGraph, _ environment: EnvironmentValues) { if environment.isOnScreen, let disappear { graph.afterUpdate(disappear) } }
-    func environmentChanged(from old: EnvironmentValues, to new: EnvironmentValues, _ graph: ViewGraph) {
-        guard old.isOnScreen != new.isOnScreen, let action = new.isOnScreen ? appear : disappear else { return }
-        graph.afterUpdate(action)
+/// Told when its content comes into what is shown and when it goes, which a view that stays may do many times.
+struct AppearModifier: ViewModifier {
+    typealias Body = Never
+    nonisolated(unsafe) var appear: (() -> Void)?
+    nonisolated(unsafe) var disappear: (() -> Void)?
+    /// Only told of the first time.
+    var isOnce = false
+    static func _makeNode<V: View>(_ view: ModifiedContent<V, Self>, _ context: _NodeContext) -> _TypedNode<ModifiedContent<V, Self>> { AppearNode(view, context) }
+}
+private final class AppearNode<V: View>: _TypedNode<ModifiedContent<V, AppearModifier>> {
+    private var content: _TypedNode<V>!
+    private var isThere = false, isWatching = false
+
+    override init(_ view: ModifiedContent<V, AppearModifier>, _ context: _NodeContext) {
+        super.init(view, context)
+        graph.evaluate(self)
+    }
+    override var items: [LayoutItem] { content.items }
+    override var pieces: [Piece] { own(content.pieces) }
+    override var children: [_ViewNode] { [content] }
+    override func evaluate() {
+        if let content { content.update(view.content, environment) } else { content = V._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: environment)) }
+        if !isWatching, view.modifier.appear != nil || view.modifier.disappear != nil {
+            isWatching = true
+            graph.watchLayouts { [weak self] in self?.look() ?? false }
+        }
+    }
+    /// Returns whether it still wants to know.
+    private func look() -> Bool {
+        guard isMounted else { return false }
+        turn(environment.isOnScreen && isShown)
+        return !(isThere && view.modifier.isOnce)
+    }
+    private func turn(_ isThere: Bool) {
+        guard isThere != self.isThere else { return }
+        self.isThere = isThere
+        if let action = isThere ? view.modifier.appear : view.modifier.disappear { graph.afterUpdate(action) }
+    }
+    override func unmount() {
+        super.unmount()
+        turn(false)
     }
 }
 
 struct ChangeModifier<Value: Equatable>: PrimitiveModifier {
     var hasItem: Bool { false }
     let value: Value
-    let initial: Bool
     let action: (Value, Value) -> Void
-    func mounted(_ graph: ViewGraph, _ environment: EnvironmentValues) { if initial { graph.afterUpdate { action(value, value) } } }
     func changed(from old: Self, _ graph: ViewGraph) {
         guard old.value != value else { return }
         graph.afterUpdate { action(old.value, value) }
@@ -199,7 +229,7 @@ extension View {
     nonisolated public func onAppear(perform action: (() -> Void)? = nil) -> some View { modifier(AppearModifier(appear: action)) }
     nonisolated public func onDisappear(perform action: (() -> Void)? = nil) -> some View { modifier(AppearModifier(disappear: action)) }
     nonisolated public func onChange<V: Equatable>(of value: V, initial: Bool = false, _ action: @escaping (V, V) -> Void) -> some View {
-        modifier(ChangeModifier(value: value, initial: initial, action: action))
+        modifier(ChangeModifier(value: value, action: action)).modifier(AppearModifier(appear: initial ? { action(value, value) } : nil, isOnce: true))
     }
     nonisolated public func onChange<V: Equatable>(of value: V, initial: Bool = false, _ action: @escaping () -> Void) -> some View {
         onChange(of: value, initial: initial) { _, _ in action() }

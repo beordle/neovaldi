@@ -49,6 +49,7 @@ private final class BodyModifierNode<V: View, M: ViewModifier>: _TypedNode<Modif
         graph.evaluate(self)
     }
     override var items: [LayoutItem] { child?.items ?? [] }
+    override var pieces: [Piece] { own(child?.pieces ?? []) }
     override var children: [_ViewNode] { child.map { [$0] } ?? [] }
     override func evaluate() {
         properties.install(in: &view.modifier, of: self)
@@ -71,16 +72,25 @@ private final class BodyModifierNode<V: View, M: ViewModifier>: _TypedNode<Modif
     /// Told once when its content came, after each change and once when it went.
     func mounted(_ graph: ViewGraph, _ environment: EnvironmentValues)
     func changed(from old: Self, _ graph: ViewGraph)
-    func environmentChanged(from old: EnvironmentValues, to new: EnvironmentValues, _ graph: ViewGraph)
     func unmounted(_ graph: ViewGraph, _ environment: EnvironmentValues)
+    /// Whether it says something of a section as a whole, and not of the views in it.
+    func change(_ section: inout SectionPiece) -> Bool
+    /// Whether it has a say in what its content says for a preference, and that.
+    var changesPreferences: Bool { get }
+    /// What a scroll view finds its content by.
+    var identity: AnyHashable? { get }
+    func change<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?, _ node: _ViewNode)
 }
 extension PrimitiveModifier {
     func environment(_ outer: EnvironmentValues) -> EnvironmentValues { outer }
     var hasItem: Bool { true }
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { inner }
+    func change(_ section: inout SectionPiece) -> Bool { false }
+    var changesPreferences: Bool { false }
+    var identity: AnyHashable? { nil }
+    func change<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?, _ node: _ViewNode) {}
     func mounted(_ graph: ViewGraph, _ environment: EnvironmentValues) {}
     func changed(from old: Self, _ graph: ViewGraph) {}
-    func environmentChanged(from old: EnvironmentValues, to new: EnvironmentValues, _ graph: ViewGraph) {}
     func unmounted(_ graph: ViewGraph, _ environment: EnvironmentValues) {}
     public static func _makeNode<V: View>(_ view: ModifiedContent<V, Self>, _ context: _NodeContext) -> _TypedNode<ModifiedContent<V, Self>> {
         PrimitiveModifierNode(view, context)
@@ -103,29 +113,63 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
     override var items: [LayoutItem] {
         let inner = content.items
         // A modifier without an item of its own leaves the content's as they are.
-        guard view.modifier.hasItem else { return inner }
+        guard hasItem else { return inner }
         var used: [ObjectIdentifier: LayoutItem] = [:]
-        let items = inner.map { item in
-            let wrapper = wrappers[ObjectIdentifier(item)] ?? view.modifier.makeItem(item, self)
-            if let wrapper = wrapper as? any ModifierUpdatable { wrapper.take(view.modifier) }
-            used[ObjectIdentifier(item)] = wrapper
-            return wrapper
-        }
-        for (key, wrapper) in wrappers where used[key] == nil { (wrapper as? WrapperItem)?.unmount() }
-        wrappers = used
+        let items = inner.map { wrap($0, &used) }
+        keep(used)
         return items
     }
+    override var pieces: [Piece] {
+        let inner = content.pieces
+        guard hasItem else { return own(inner) }
+        var used: [ObjectIdentifier: LayoutItem] = [:]
+        let pieces = inner.map { piece -> Piece in
+            if case .section(var section) = piece, view.modifier.change(&section) { return .section(section) }
+            return piece.map { wrap($0, &used) } later: { [unowned self] item in
+                var ignored: [ObjectIdentifier: LayoutItem] = [:]
+                return wrap(item, &ignored)
+            }
+        }
+        keep(used)
+        return own(pieces)
+    }
+    private func wrap(_ item: LayoutItem, _ used: inout [ObjectIdentifier: LayoutItem]) -> LayoutItem {
+        let key = ObjectIdentifier(item)
+        if view.modifier.hasItem {
+            let wrapper = wrappers[key] ?? view.modifier.makeItem(item, self)
+            if let wrapper = wrapper as? any ModifierUpdatable { wrapper.take(view.modifier) }
+            wrappers[key] = wrapper
+        } else if wrappers[key] == nil { wrappers[key] = DirectionItem(item) }
+        let wrapper = wrappers[key]!
+        (wrapper as? DirectionItem)?.isRightToLeft = inside.layoutDirection == .rightToLeft
+        used[key] = wrapper
+        return wrapper
+    }
+    private func keep(_ used: [ObjectIdentifier: LayoutItem]) {
+        for (key, wrapper) in wrappers where used[key] == nil { (wrapper as? WrapperItem)?.unmount() }
+        wrappers = used
+    }
+    /// One that turns the direction of the layout needs an item for that, whatever else it does.
+    private var hasItem: Bool { view.modifier.hasItem || turns }
+    private var turns = false
+    override func gather<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?) {
+        guard view.modifier.changesPreferences else { return super.gather(key, &value) }
+        var own: K.Value?
+        super.gather(key, &own)
+        view.modifier.change(key, &own, self)
+        if let own { K.add(own, to: &value) }
+    }
     override var children: [_ViewNode] { [content] }
+    override var identity: AnyHashable? { view.modifier.identity }
     private var inside = EnvironmentValues()
     override func evaluate() {
         var inside = view.modifier.environment(environment)
         // The same change of the same environment gives the same environment.
         if content != nil, outer.isSame(as: environment), isSameValue(view.modifier, last) { inside.adopt(self.inside) }
         self.inside = inside
-        let previous = outer
+        turns = !view.modifier.hasItem && inside.layoutDirection != environment.layoutDirection
         outer = environment
         if let content {
-            if !previous.isSame(as: environment) { view.modifier.environmentChanged(from: previous, to: environment, graph) }
             content.update(view.content, inside)
             view.modifier.changed(from: last, graph)
         } else {
@@ -167,21 +211,37 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
 @MainActor final class SideView {
     private var node: _ViewNode?
     private var overlap: OverlapItem?
-    func item(_ view: any View, _ alignment: Alignment, _ owner: _ViewNode) -> LayoutItem {
+    private var version: Int?
+    /// `version` says which view it is, where the caller can tell: one that is the same is not updated.
+    func item(_ view: @autoclosure () -> any View, _ alignment: Alignment, _ owner: _ViewNode, version: Int? = nil) -> LayoutItem {
+        if let overlap, let version, version == self.version {
+            overlap.alignment = alignment
+            return overlap
+        }
+        self.version = version
+        let view = view()
         if let node, node.update(any: view, owner.environment) {} else {
             node?.unmount()
             node = makeNode(view, _NodeContext(graph: owner.graph, parent: owner, environment: owner.environment))
+            owner.sides[ObjectIdentifier(self)] = node
             overlap = OverlapItem(owner.graph, alignment) { [unowned node = node!] in node.items }
         }
         overlap!.alignment = alignment
         return overlap!
     }
-    /// Offered the size of `frame`, and aligned with it.
-    func render(_ view: any View, _ alignment: Alignment, _ owner: _ViewNode, beside frame: CGRect, _ pass: inout RenderPass) {
-        let item = item(view, alignment, owner), inside = ProposedViewSize(frame.size)
-        let content = item.dimensions(inside), box = ViewDimensions(item: LayoutItem(owner.graph), size: frame.size, proposal: inside)
-        let origin = CGPoint(x: frame.minX + box[alignment.horizontal] - content[alignment.horizontal], y: frame.minY + box[alignment.vertical] - content[alignment.vertical])
-        item.render(CGRect(origin: origin, size: content.size), inside, &pass)
+    func unmount() {
+        node?.parent?.sides[ObjectIdentifier(self)] = nil
+        node?.unmount()
     }
-    func unmount() { node?.unmount() }
+}
+
+/// What lies in it is laid out from the right, or again from the left.
+@MainActor final class DirectionItem: WrapperItem {
+    var isRightToLeft = false
+    override var spacer: SpacerItem? { inner.spacer }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        pass.add(elementID("direction"), "view", frame, isRightToLeft: isRightToLeft) { [inner] inside in
+            inner.render(CGRect(origin: .zero, size: frame.size), proposal, &inside)
+        }
+    }
 }

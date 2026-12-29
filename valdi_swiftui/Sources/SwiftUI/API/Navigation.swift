@@ -86,6 +86,13 @@ extension BarTraits {
         }
     }
 }
+extension BarTraits {
+    /// Whether a page that says the one has the same bar as with the other.
+    func looks(like other: BarTraits) -> Bool {
+        title == other.title && mode == other.mode && hidesBar == other.hidesBar && hidesTabBar == other.hidesTabBar && next?.page === other.next?.page
+            && items.map { ObjectIdentifier($0.item) } == other.items.map { ObjectIdentifier($0.item) } && (background == nil) == (other.background == nil)
+    }
+}
 private struct BarModifier: PrimitiveModifier {
     var title: String?
     var mode: NavigationBarItem.TitleDisplayMode?
@@ -215,7 +222,9 @@ private struct BarredView<Content: View>: ContainerView {
     init(_ node: ContainerNode<BarredView<Content>>) {
         self.node = node
         super.init(node.graph)
+        node.container = container
     }
+    private lazy var container = LayoutContainer(graph)
     private func top(_ traits: BarTraits) -> CGFloat {
         if traits.hidesBar == true { return 0 }
         guard traits.title != nil || traits.items.contains(where: { [.leading, .middle, .trailing].contains($0.placement.side) }) else { return 0 }
@@ -251,9 +260,12 @@ private struct BarredView<Content: View>: ContainerView {
         let top = traits.hidesBar == true ? 0 : max(self.top(traits), back == nil ? 0 : bar), bottom = bottom(traits)
         let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(frame.height - top - bottom, 0))
         let offered = ProposedViewSize(room.size), size = content.measure(offered), around = pass.safeArea
+        container.size = room.size
         pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
         content.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
         pass.safeArea = around
+        // Some views are only made, or chosen, once their place is known.
+        if !content.barTraits.looks(like: traits) { graph.layOutAgain() }
         let low = traits.items.filter { $0.placement.side == lowSide }
         for (index, entry) in low.enumerated() {
             _ = put(entry.item, x: { frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(low.count) - $0.width / 2 }, y: frame.maxY - row / 2, onGlass: true, &pass)
