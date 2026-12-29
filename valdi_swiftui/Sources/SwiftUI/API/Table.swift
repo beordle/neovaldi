@@ -59,8 +59,8 @@ private struct TableHeader<Value: Identifiable>: View {
                                 part.label
                                 if let order = sort.order { Image(systemName: order == .forward ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold)) }
                             }.contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibility(["accessibilityStateSelected": .bool(sort.order != nil)]).modifier(part.place)
-                    } else { part.label.modifier(part.place) }
+                        }.buttonStyle(.plain).accessibility(["accessibilityStateSelected": .bool(sort.order != nil)]).modifier(part.place(among: columns.parts))
+                    } else { part.label.modifier(part.place(among: columns.parts)) }
                 }
             }
             .font(.subheadline.weight(.semibold)).foregroundStyle(Color.secondary).lineLimit(1).padding(.horizontal, 16).frame(height: 36)
@@ -78,10 +78,13 @@ public struct _TableColumnPart<Value> {
     let label: AnyView
     let cell: (Value) -> AnyView
     var comparator: Any?
-    var least: CGFloat?, most: CGFloat?, alignment = TableColumnAlignment.automatic
+    var least: CGFloat?, ideal: CGFloat?, most: CGFloat?, alignment = TableColumnAlignment.automatic
     var id: String?, visibility = Visibility.automatic
     /// The same for its name and for each of its rows, whatever these hold: so they stand below each other.
-    var place: TableCell { TableCell(least: least ?? 10, most: most ?? .infinity, alignment: alignment.alignment) }
+    func place(among parts: [_TableColumnPart]) -> TableCell {
+        let least = least ?? 10, most = most ?? .infinity, isShared = parts.contains { $0.ideal == nil && $0.most == nil }
+        return TableCell(least: least, most: isShared ? min(ideal.map { max($0, least) } ?? most, most) : most, alignment: alignment.alignment)
+    }
 }
 struct TableCell: ViewModifier {
     let least, most: CGFloat, alignment: Alignment
@@ -92,7 +95,7 @@ struct TableRowView<Value>: View {
     let columns: _TableColumns<Value>
     var body: some View {
         HStack(spacing: _TableColumns<Value>.gap) {
-            ForEach(columns.parts.indices, id: \.self) { index in columns.parts[index].cell(value).modifier(columns.parts[index].place) }
+            ForEach(columns.parts.indices, id: \.self) { index in columns.parts[index].cell(value).modifier(columns.parts[index].place(among: columns.parts)) }
         }
     }
 }

@@ -7,7 +7,7 @@ import Foundation
     var tableColumnBody: TableColumnBody { get }
     var _parts: [_TableColumnPart<TableRowValue>] { get }
 }
-extension TableColumnContent where TableColumnBody.TableRowValue == TableRowValue { public var _parts: [_TableColumnPart<TableRowValue>] { tableColumnBody._parts } }
+extension TableColumnContent where TableColumnBody.TableRowValue == TableRowValue { public var _parts: [_TableColumnPart<TableRowValue>] { PartStorage.installed(self).tableColumnBody._parts } }
 extension TableColumnContent where TableColumnBody == Never { public var tableColumnBody: Never { fatalError() } }
 extension Never: TableColumnContent {
     public typealias TableRowValue = Never
@@ -21,15 +21,16 @@ public struct TableColumn<RowValue: Identifiable, Sort: SortComparator, Content:
     public typealias TableColumnBody = Never
     nonisolated(unsafe) private let label: Label, content: (RowValue) -> Content
     private let comparator: Sort?
-    private var least: CGFloat?, most: CGFloat?
+    private var least: CGFloat?, ideal: CGFloat?, most: CGFloat?
     nonisolated fileprivate init(label: Label, comparator: Sort?, content: @escaping (RowValue) -> Content) { (self.label, self.comparator, self.content) = (label, comparator, content) }
-    public var _parts: [_TableColumnPart<RowValue>] { [_TableColumnPart(label: AnyView(label), cell: { AnyView(content($0)) }, comparator: comparator, least: least, most: most)] }
+    public var _parts: [_TableColumnPart<RowValue>] { [_TableColumnPart(label: AnyView(label), cell: { AnyView(content($0)) }, comparator: comparator, least: least, ideal: ideal, most: most)] }
 
     nonisolated public func width(_ width: CGFloat? = nil) -> TableColumn { self.width(min: width, max: width) }
-    /// The columns share the room that there is, each within its limits.
+    @_alwaysEmitIntoClient nonisolated public func width() -> TableColumn { width(nil) }
+    /// The columns share the room that there is, each within its limits; one with an ideal width leaves what is over to those without.
     nonisolated public func width(min: CGFloat? = nil, ideal: CGFloat? = nil, max: CGFloat? = nil) -> TableColumn {
         var column = self
-        (column.least, column.most) = (min, max)
+        (column.least, column.ideal, column.most) = (min, ideal, max)
         return column
     }
 }
@@ -189,6 +190,11 @@ public struct TableColumnAlignment: Hashable, Sendable {
     public static var trailing: Self { Self(kind: .trailing) }
     /// The ends of numbers stand below each other.
     public static var numeric: Self { Self(kind: .trailing) }
+    /// Where the ends of numbers stand as they are written in this system.
+    public static func numeric(_ numberingSystem: Locale.NumberingSystem) -> TableColumnAlignment {
+        // Those that are written from the right to the left.
+        Self(kind: ["adlm", "nkoo", "rohg", "mand"].contains(numberingSystem.identifier) ? .leading : .trailing)
+    }
     var alignment: Alignment { kind == .center ? .center : kind == .trailing ? .trailing : .leading }
 }
 private struct ChangedColumn<Base: TableColumnContent>: TableColumnContent {
@@ -218,9 +224,10 @@ public struct TableColumnForEach<Data: RandomAccessCollection, ID: Hashable, Row
     public typealias TableColumnBody = Never
     nonisolated(unsafe) public var data: Data
     nonisolated(unsafe) public var content: (Data.Element) -> Content
-    nonisolated public init(_ data: Data, @TableColumnBuilder<TableRowValue, TableColumnSortComparator> content: @escaping (Data.Element) -> Content) where ID == Data.Element.ID, Data.Element: Identifiable { (self.data, self.content) = (data, content) }
-    nonisolated public init(_ data: Data, id: KeyPath<Data.Element, ID>, @TableColumnBuilder<TableRowValue, TableColumnSortComparator> content: @escaping (Data.Element) -> Content) { (self.data, self.content) = (data, content) }
-    public var _parts: [_TableColumnPart<RowValue>] { data.flatMap { content($0)._parts } }
+    nonisolated(unsafe) private let id: (Data.Element) -> ID
+    nonisolated public init(_ data: Data, @TableColumnBuilder<TableRowValue, TableColumnSortComparator> content: @escaping (Data.Element) -> Content) where ID == Data.Element.ID, Data.Element: Identifiable { (self.data, self.content, id) = (data, content, { $0.id }) }
+    nonisolated public init(_ data: Data, id: KeyPath<Data.Element, ID>, @TableColumnBuilder<TableRowValue, TableColumnSortComparator> content: @escaping (Data.Element) -> Content) { (self.data, self.content, self.id) = (data, content, { $0[keyPath: id] }) }
+    public var _parts: [_TableColumnPart<RowValue>] { data.flatMap { element in PartStorage.within(id(element)) { content(element)._parts } } }
 }
 extension Optional: TableColumnContent where Wrapped: TableColumnContent {
     public typealias TableRowValue = Wrapped.TableRowValue
