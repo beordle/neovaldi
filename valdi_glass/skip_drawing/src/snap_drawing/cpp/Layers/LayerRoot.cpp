@@ -30,6 +30,9 @@ namespace snap::drawing {
 
 constexpr double kFrameWarningThresholdMs = 100;
 constexpr double kTouchRefreshMs = 10;
+// The longest that a touch is taken to have rested because no event came. While a slow frame is drawn, events wait:
+// that the finger is still down is only known after a few frames, between which they are heard.
+constexpr double kLongestUnheardTouchMs = 100;
 
 namespace {
 
@@ -452,7 +455,7 @@ GestureTypes LayerRoot::getGesturesTypesForTouchEvent(const TouchEvent& event) c
     return types;
 }
 
-bool LayerRoot::refreshTouches(const TimePoint& currentTime) {
+bool LayerRoot::refreshTouches(const TimePoint& frameTime) {
     if (_touchDispatcher.isEmpty()) {
         return false;
     }
@@ -462,6 +465,8 @@ bool LayerRoot::refreshTouches(const TimePoint& currentTime) {
 
     const auto& lastEvent = _touchDispatcher.getLastEvent().value();
 
+    const auto currentTime =
+        std::min(frameTime, lastEvent.getTime() + Duration::fromMilliseconds(kLongestUnheardTouchMs));
     auto offsetSinceLastEvent = currentTime - lastEvent.getTime();
 
     if (offsetSinceLastEvent.milliseconds() < kTouchRefreshMs) {

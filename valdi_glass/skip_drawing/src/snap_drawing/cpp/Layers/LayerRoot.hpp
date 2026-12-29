@@ -79,7 +79,7 @@ public:
     // Takes the touch that is on away from everything that has it.
     void cancelTouches();
     GestureTypes getGesturesTypesForTouchEvent(const TouchEvent& event) const;
-    bool refreshTouches(const TimePoint& currentTime);
+    bool refreshTouches(const TimePoint& frameTime);
 
     /**
      Moves the hovering pointer to the given location, in the same coordinates as dispatchTouchEvent(), or takes it
