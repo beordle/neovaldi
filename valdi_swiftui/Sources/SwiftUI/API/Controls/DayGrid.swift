@@ -33,7 +33,7 @@ struct DayGrid: View {
             HStack(spacing: 0) {
                 Button { withAnimation(.snappy) { choosesMonth.toggle() } } label: {
                     HStack(spacing: 5) {
-                        Text(verbatim: texts.text(month, "yMMMM")).font(.headline).foregroundStyle(choosesMonth ? AnyShapeStyle(TintShapeStyle()) : AnyShapeStyle(Color.primary))
+                        Text(verbatim: texts.text(month, .month)).font(.headline).foregroundStyle(choosesMonth ? AnyShapeStyle(TintShapeStyle()) : AnyShapeStyle(Color.primary))
                         Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold)).foregroundStyle(.tint).rotationEffect(.degrees(choosesMonth ? 90 : 0))
                     }.padding(.leading, 6).frame(height: Self.row)
                 }.buttonStyle(.plain)
@@ -73,7 +73,7 @@ struct DayGrid: View {
                     ForEach(0..<7, id: \.self) { weekday in
                         let day = week * 7 + weekday - before
                         if day >= 0, day < count, let date = calendar.date(byAdding: .day, value: day, to: start) {
-                            DayCell(number: day + 1, isOn: isOn(date), isToday: calendar.isDateInToday(date), name: texts.text(date, "yMMMMdEEEE")) {
+                            DayCell(number: day + 1, isOn: isOn(date), isToday: calendar.isDateInToday(date), name: texts.text(date, .wholeDay)) {
                                 // The month stays, whichever days are chosen in it.
                                 turnedTo = month
                                 choose(date)
@@ -108,7 +108,7 @@ private struct MonthWheels: View {
     @Environment(\.self) private var environment
     var body: some View {
         let texts = DateTexts(environment), calendar = texts.calendar, parts = configuration.parts(calendar), now = parts.parts, months = texts.months
-        let isYearFirst = texts.pattern("yMMMM").first == "y"
+        let isYearFirst = texts.order(.month).first == .year
         ZStack {
             WheelBand()
             HStack(spacing: 0) {

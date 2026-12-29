@@ -1,0 +1,5 @@
+{
+  "schemaVersion": "1.0",
+  "swiftCompiler": { "extraCLIOptions": ["-Osize", "-Xclang-linker", "-mexec-model=reactor"] },
+  "linker": { "extraCLIOptions": ["--export=__main_argc_argv", "--strip-all", "-z", "stack-size=4194304", "--stack-first", "--global-base=4194304"] }
+}

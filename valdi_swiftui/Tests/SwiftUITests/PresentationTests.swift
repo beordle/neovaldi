@@ -19,13 +19,13 @@ import Testing
         }
         let screen = Screen { Parent(log: log) }
         screen.send("onTap", to: "open")
+        #expect(screen.backend.animated.contains("LiquidGlassView.translationY"))
         #expect(screen.texts == ["open", "close"])
         // What is behind is not there for a screen reader or a test, until the sheet is gone.
         func hidden() -> [Bool] { screen.backend.root!.children.map { $0.attributes["accessibilityNavigation"] as? String == "ignored" } }
         #expect(hidden().first == true && hidden().last == false)
         // It floats, a pane of glass over the lower half of the window.
         #expect(screen.panes == [CGRect(x: 8, y: 198, width: 184, height: 194)])
-        #expect(screen.backend.animated.contains("LiquidGlassView.translationY"))
         screen.send("onTap", to: "close")
         #expect(screen.texts == ["open"] && hidden() == [false])
         #expect(log.lines == ["gone"])
@@ -71,8 +71,8 @@ import Testing
     @Test func anAlertWithoutButtonsHasOne() {
         struct Parent: View { @State var shows = true; var body: some View { Text(verbatim: "x").alert("Done", isPresented: $shows) {} } }
         let screen = Screen { Parent() }
-        #expect(screen.texts == ["x", "Done", "OK"])
-        screen.send("onTap", to: "OK")
+        #expect(screen.texts == ["x", "Done", "好"])
+        screen.send("onTap", to: "好")
         #expect(screen.texts == ["x"])
     }
 

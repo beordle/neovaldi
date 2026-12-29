@@ -96,6 +96,8 @@ public struct ViewDimensions: Equatable, Sendable {
 }
 
 private enum LeadingID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
+private enum SeparatorLeadingID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
+private enum SeparatorTrailingID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width } }
 private enum CenterID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width / 2 } }
 private enum TrailingID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width } }
 private enum TopID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
@@ -110,6 +112,8 @@ public struct HorizontalAlignment: Equatable, Sendable {
     public static let leading = HorizontalAlignment(LeadingID.self)
     public static let center = HorizontalAlignment(CenterID.self)
     public static let trailing = HorizontalAlignment(TrailingID.self)
+    /// Where the line below a row of a list begins and ends, for the row to say.
+    public static let listRowSeparatorLeading = HorizontalAlignment(SeparatorLeadingID.self), listRowSeparatorTrailing = HorizontalAlignment(SeparatorTrailingID.self)
 }
 
 public struct VerticalAlignment: Equatable, Sendable {
@@ -162,7 +166,7 @@ extension VerticalAlignment {
     public func combineExplicit<S: Sequence>(_ values: S) -> CGFloat? where S.Element == CGFloat? { key.combined(values.compactMap { $0 }) }
 }
 
-public enum VerticalEdge: Int8, CaseIterable, Hashable, Sendable {
+public enum VerticalEdge: Int8, CaseIterable, Hashable, Codable, Sendable {
     case top, bottom
     public struct Set: OptionSet, Sendable {
         public let rawValue: Int8
@@ -171,7 +175,8 @@ public enum VerticalEdge: Int8, CaseIterable, Hashable, Sendable {
         public static let top = Set(.top), bottom = Set(.bottom), all: Set = [.top, .bottom]
     }
 }
-extension HorizontalEdge {
+public enum HorizontalEdge: Int8, CaseIterable, Hashable, Codable, Sendable {
+    case leading, trailing
     public struct Set: OptionSet, Sendable {
         public let rawValue: Int8
         public init(rawValue: Int8) { self.rawValue = rawValue }

@@ -98,7 +98,7 @@ extension Anchor.Source {
 private struct AnchorModifier<A, Key: PreferenceKey>: PrimitiveModifier {
     let source: Anchor<A>.Source
     nonisolated(unsafe) let body: (inout Key.Value?, Anchor<A>) -> Void
-    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { PlaceItem(self, inner, node) }
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { NotedItem(self, inner, node) }
     var changesPreferences: Bool { true }
     func change<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?, _ node: _ViewNode) {
         // Before it was laid out it lies nowhere, and says so by an empty place.
@@ -107,7 +107,7 @@ private struct AnchorModifier<A, Key: PreferenceKey>: PrimitiveModifier {
     }
 }
 /// Notes where the view is shown.
-@MainActor private final class PlaceItem<M: ViewModifier>: ModifierItem<M> {
+@MainActor private final class NotedItem<M: ViewModifier>: ModifierItem<M> {
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         node.place = pass.inWindow(frame)
@@ -136,7 +136,7 @@ private final class PreferenceActionNode<V: View, Key: PreferenceKey>: _TypedNod
     }
     override var items: [LayoutItem] { content.items }
     override var pieces: [Piece] { own(content.pieces) }
-    override var children: [_ViewNode] { [content] }
+    override var children: [_ViewNode] { [content].compactMap { $0 } }
     override func evaluate() {
         if let content { content.update(view.content, environment) } else { content = V._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: environment)) }
     }
@@ -174,7 +174,7 @@ private struct PreferenceSideModifier<Key: PreferenceKey>: PrimitiveModifier {
         let value = gathered ?? Key.defaultValue
         if last == nil || last!.evaluations != node.evaluations || !isSameValue(value, last!.value) { last = (value, node.evaluations, (last?.version ?? 0) + 1) }
         let transform = modifier.transform
-        side.render(graph.track(node) { transform(value) }, modifier.alignment, node, version: last!.version, in: frame, &pass)
+        side.render(graph.track(node) { transform(value) }, modifier.alignment, node, token: last!.version, in: frame, &pass)
         if modifier.isBehind {
             let content = pass.elements[start..<middle]
             pass.elements.removeSubrange(start..<middle)
@@ -185,8 +185,8 @@ private struct PreferenceSideModifier<Key: PreferenceKey>: PrimitiveModifier {
 }
 extension SideView {
     /// Offers a view the size of what it lies beside, and shows it there.
-    func render(_ view: @autoclosure () -> any View, _ alignment: Alignment, _ owner: _ViewNode, version: Int, in frame: CGRect, _ pass: inout RenderPass) {
-        let item = item(view(), alignment, owner, version: version), inside = ProposedViewSize(frame.size)
+    func render(_ view: @autoclosure () -> any View, _ alignment: Alignment, _ owner: _ViewNode, token: AnyHashable? = nil, in frame: CGRect, _ pass: inout RenderPass) {
+        let item = item(view(), alignment, owner, token: token), inside = ProposedViewSize(frame.size)
         let content = item.dimensions(inside), box = ViewDimensions(item: LayoutItem(owner.graph), size: frame.size, proposal: inside)
         let origin = CGPoint(x: frame.minX + box[alignment.horizontal] - content[alignment.horizontal], y: frame.minY + box[alignment.vertical] - content[alignment.vertical])
         item.render(CGRect(origin: origin, size: content.size), inside, &pass)

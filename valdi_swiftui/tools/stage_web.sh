@@ -12,10 +12,8 @@ scratch=${SCRATCH_PATH:-$here/.build}
 # A reactor: the page calls it for as long as it is open, main() only says what to show.
 # The linker's own stack is 64 KB, which nested views outgrow. Stack first, so that one which is
 # still too small traps and does not write over the heap.
-swift build --package-path "$here" --scratch-path "$scratch" --swift-sdk "$sdk" --product "$product" -c release \
-  -Xswiftc -Osize -Xswiftc -Xclang-linker -Xswiftc -mexec-model=reactor \
-  -Xlinker --export=__main_argc_argv -Xlinker --strip-all \
-  -Xlinker -z -Xlinker stack-size=4194304 -Xlinker --stack-first -Xlinker --global-base=4194304
+# In a toolset, which is for the page alone: what is given on the command line goes to the macros too, that run here.
+swift build --package-path "$here" --scratch-path "$scratch" --swift-sdk "$sdk" --toolset "$here/tools/web_toolset.json" --product "$product" -c release
 
 mkdir -p "$out"
 cp -RL "$here/../valdi_glass/web/." "$out/"

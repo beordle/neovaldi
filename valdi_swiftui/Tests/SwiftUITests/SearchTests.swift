@@ -1,0 +1,106 @@
+import Foundation
+import Testing
+@testable import SwiftUI
+
+@MainActor struct SearchTests {
+    static let phone = CGSize(width: 400, height: 800)
+    private func field(_ screen: Screen) -> RecordingBackend.Node { screen.all.first { $0.name == "textfield" }! }
+    private func edit(_ screen: Screen, _ event: String, _ text: String = "") {
+        screen.session.event(element: field(screen).id, name: event, arguments: #"[{"text":"\#(text)"}]"#)
+        screen.session.update()
+    }
+    struct Names: View {
+        @State var text = ""
+        var place = SearchFieldPlacement.automatic
+        var body: some View {
+            NavigationStack {
+                Inside().navigationTitle("title").searchable(text: $text, placement: place, prompt: "find")
+                    .searchSuggestions { if text.isEmpty { Text(verbatim: "apple").searchCompletion("apple") } }
+            }
+        }
+        struct Inside: View {
+            @Environment(\.isSearching) var isSearching; @Environment(\.dismissSearch) var dismiss
+            var body: some View { VStack { Text(verbatim: "searching \(isSearching)"); Button("stop") { dismiss() } } }
+        }
+    }
+    @Test func aFieldStandsAtTheEndOfAPhone() {
+        #expect(field(Screen(Self.phone) { Names() }).place.minY > 740)
+        let drawer = field(Screen(Self.phone) { Names(place: .navigationBarDrawer(displayMode: .always)) }).place
+        #expect(drawer.minY > 50 && drawer.minY < 170)
+        #expect(field(Screen(CGSize(width: 1000, height: 800)) { Names() }).place.minX > 600)
+    }
+    @Test func theViewsInItKnowThatTheUserSearches() {
+        let screen = Screen(Self.phone) { Names() }
+        #expect(screen.texts.contains("searching false") && !screen.texts.contains("apple"))
+        edit(screen, "onEditBegin")
+        #expect(screen.texts.contains("searching true") && screen.texts.contains("apple"))
+        screen.send("onTap", to: "apple")
+        #expect(field(screen).attributes["value"] as? String == "apple" && !screen.texts.filter { $0 == "searching true" }.isEmpty)
+        screen.send("onTap", to: "stop")
+        #expect(screen.texts.contains("searching false") && field(screen).attributes["value"] as? String == "")
+    }
+    private func hasList(_ screen: Screen) -> Bool { screen.all.contains { $0.attributes["accessibilityCategory"] as? String == "list" } }
+    @Test func suggestionsCoverThePageOnlyWhileThereAreAny() {
+        let screen = Screen(Self.phone) { Names() }
+        #expect(!hasList(screen))
+        edit(screen, "onEditBegin")
+        #expect(hasList(screen))
+        edit(screen, "onChange", "zz")
+        #expect(!screen.texts.contains("apple") && !hasList(screen))
+        edit(screen, "onChange", "")
+        #expect(screen.texts.contains("apple") && hasList(screen))
+    }
+    @Test func suggestionsAroundAStackCoverItsPageOnlyWhileThereAreAny() {
+        struct Around: View { @State var text = ""; var body: some View { NavigationStack { Color.red }.searchable(text: $text).searchSuggestions { Section { ForEach(["one", "two"].filter { $0.hasPrefix(text) }, id: \.self) { Text(verbatim: $0) } } } } }
+        let screen = Screen(Self.phone) { Around() }
+        edit(screen, "onEditBegin")
+        #expect(screen.texts.contains("two") && hasList(screen))
+        edit(screen, "onChange", "x")
+        #expect(!hasList(screen))
+    }
+    @Test func theReturnKeyShowsWhatWasFound() {
+        let screen = Screen(Self.phone) { Names() }
+        edit(screen, "onEditBegin")
+        edit(screen, "onReturn")
+        #expect(!hasList(screen) && screen.texts.contains("searching true"))
+        // What is typed next has suggestions again.
+        edit(screen, "onChange", "a")
+        edit(screen, "onChange", "")
+        #expect(hasList(screen))
+    }
+    @Test func aSearchAroundAStackIsInItsBar() {
+        struct Around: View { @State var text = ""; var body: some View { NavigationStack { Color.red }.searchable(text: $text).searchSuggestions { Text(verbatim: "hint") } } }
+        let screen = Screen(Self.phone) { Around() }
+        #expect(field(screen).place.minY > 740 && screen.all.filter { $0.name == "textfield" }.count == 1)
+        edit(screen, "onEditBegin")
+        #expect(screen.texts.contains("hint"))
+    }
+    @Test func scopesAndTokens() {
+        struct Kind: Identifiable, Hashable { let id: String }
+        struct Page: View {
+            @State var text = ""; @State var scope = 1; @State var shown = true; @State var tokens = [Kind(id: "red")]
+            var body: some View {
+                NavigationStack {
+                    Text(verbatim: "scope \(scope) \(tokens.map(\.id).joined())")
+                        .searchable(text: $text, tokens: $tokens, isPresented: $shown) { Text(verbatim: "token \($0.id)") }
+                        .searchScopes($scope) { Text(verbatim: "one").tag(1); Text(verbatim: "two").tag(2) }
+                }
+            }
+        }
+        let screen = Screen(Self.phone) { Page() }
+        #expect(screen.texts.contains("token red"))
+        screen.send("onTap", to: "two")
+        #expect(screen.texts.contains("scope 2 red"))
+        screen.send("onTap", to: "token red")
+        #expect(screen.texts.contains("scope 2 "))
+    }
+    @Test func theAppDecidesWhetherItSearches() {
+        struct Page: View {
+            @State var text = ""; @FocusState var isFocused: Bool
+            var body: some View { NavigationStack { Button("go") { isFocused = true }.searchable(text: $text).searchFocused($isFocused) } }
+        }
+        let screen = Screen(Self.phone) { Page() }
+        screen.send("onTap", to: "go")
+        #expect(field(screen).attributes["focused"] as? Bool == true)
+    }
+}

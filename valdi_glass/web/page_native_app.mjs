@@ -64,6 +64,15 @@ function wasiImports(memory, files, options) {
       }
       return 0;
     },
+    // Its output is a terminal, which can be written to and not sought in: the C library gives away each line at once then, and not only a full buffer.
+    fd_fdstat_get(descriptor, out) {
+      if (!(descriptor in lines)) return onFiles.fd_fdstat_get(descriptor, out);
+      const CHARACTER_DEVICE = 2, MAY_WRITE = 1n << 6n;
+      new Uint8Array(memory().buffer, out, 24).fill(0);
+      view().setUint8(out, CHARACTER_DEVICE);
+      view().setBigUint64(out + 8, MAY_WRITE, true);
+      return 0;
+    },
     fd_write(descriptor, vectors, count, written) {
       if (!(descriptor in lines)) return onFiles.fd_write(descriptor, vectors, count, written);
       let size = 0;
@@ -357,6 +366,11 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
       app.__main_argc_argv(0, 0);
       if (!app.swiftui_start(viewport.w, viewport.h, viewport.dpr, dark.matches ? 1 : 0)) throw new Error('The app shows nothing');
       dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
+      // What the user asked the system for, in the order of the bits that the app reads.
+      const wishes = ['(prefers-reduced-motion: reduce)', '(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)', '(inverted-colors: inverted)'].map((query) => matchMedia(query));
+      const tellWishes = () => app.swiftui_set_preferences(wishes.reduce((bits, wish, bit) => bits | (wish.matches ? 1 << bit : 0), 0));
+      for (const wish of wishes) wish.addEventListener('change', tellWishes);
+      tellWishes();
       document.addEventListener('visibilitychange', () => app.swiftui_set_active(document.hidden ? 0 : 1));
       // A file dropped on the page is opened by the app, as one that it is started with.
       document.addEventListener('dragover', (event) => event.preventDefault());

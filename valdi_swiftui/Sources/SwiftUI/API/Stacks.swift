@@ -24,13 +24,19 @@ extension ContainerView {
     }
     override var items: [LayoutItem] { [item] }
     override var isMadeLazily: Bool { V.isLazy }
-    override var children: [_ViewNode] { [content] }
+    override var isWhole: Bool { true }
+    override var children: [_ViewNode] { [content].compactMap { $0 } }
     override func evaluate() {
         if let content {
             content.update(view.content, environment)
         } else {
             content = V.Content._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: environment))
         }
+    }
+    override func unmount() {
+        guard isMounted else { return }
+        super.unmount()
+        item.unmount()
     }
 }
 

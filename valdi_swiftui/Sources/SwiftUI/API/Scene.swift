@@ -6,13 +6,26 @@ public enum UserInterfaceSizeClass: Hashable, Sendable { case compact, regular }
 
 @MainActor @preconcurrency public struct OpenURLAction {
     public struct Result: Sendable {
-        let isHandled: Bool
-        public static let handled = Result(isHandled: true), discarded = Result(isHandled: false)
+        fileprivate enum Kind { case handled, discarded, system(URL?) }
+        fileprivate let kind: Kind
+        public static let handled = Result(kind: .handled), discarded = Result(kind: .discarded)
+        /// Has the system open the URL, or another one in its place.
+        public static let systemAction = Result(kind: .system(nil))
+        public static func systemAction(_ url: URL) -> Result { Result(kind: .system(url)) }
     }
     let handler: (URL) -> Result
     public init(handler: @escaping (URL) -> Result) { self.handler = handler }
-    public func callAsFunction(_ url: URL) { _ = handler(url) }
-    public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { completion(handler(url).isHandled) }
+    public func callAsFunction(_ url: URL) { callAsFunction(url) { _ in } }
+    public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) {
+        switch handler(url).kind {
+        case .handled: completion(true)
+        case .discarded: completion(false)
+        case .system(let other):
+            let url = other ?? url, isOpened = UIApplication.shared.canOpenURL(url)
+            UIApplication.shared.open(url)
+            completion(isOpened)
+        }
+    }
 }
 
 /// The URLs that the app is opened with, and who hears of them.

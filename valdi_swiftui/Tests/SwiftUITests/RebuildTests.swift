@@ -15,6 +15,14 @@ import Testing
         var tab = 0; var search = ""; var page: Int?; var isPlain = false; var showsCover = false; var hidesBar = false
         var isMirrored = false; var isLarge = false
         var look = 0
+        let named = Named()
+    }
+    final class Named: ObservableObject { @Published var name = "" }
+    /// What the rest of the window says, and an object that both are given.
+    struct Said: View {
+        @FocusedValue(\.title) var title
+        @EnvironmentObject var named: Named
+        var body: some View { Text(verbatim: "\(title ?? "none") \(named.name)").labelStyle(.titleAndIcon) }
     }
     struct RowView: View {
         @Binding var row: Model.Row
@@ -25,8 +33,11 @@ import Testing
         }
         var body: some View {
             HStack {
-                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint).saturation(row.level < 0.7 ? 1 : row.level).mask { if row.name.count % 3 == 0 { Circle() } else { Color.black } } }
+                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).contentTransition(row.level < 0.8 ? .opacity : .identity).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint).saturation(row.level < 0.7 ? 1 : row.level).mask { if row.name.count % 3 == 0 { Circle() } else { Color.black } } }
                 Text(verbatim: row.name).strikethrough(row.isOn).fontDesign(row.level > 0.5 ? .monospaced : nil)
+                    .draggable(row.name).dropDestination(for: String.self) { _, _ in }.focusedSceneValue(\.title, row.name)
+                (Text("**\(row.name)** [link](a:\(row.id))") + Text(verbatim: "!").foregroundColor(row.isOn ? .red : nil).accessibilityLabel(row.isOn ? "on" : "off")).lineLimit(row.level > 0.5 ? 1 : nil)
+                    .accessibilityHint(Text(verbatim: row.name), isEnabled: row.isOn).accessibilityAddTraits(row.level > 0.5 ? .isHeader : []).accessibilityHidden(row.level < 0.2)
                 Spacer()
                 Toggle("", isOn: $row.isOn).frame(width: 60).accessibilityIdentifier("on \(row.id)").accessibilityValue(row.name)
                 if row.level > 0.5 { ProgressView(value: row.level).frame(width: 40) }
@@ -63,6 +74,43 @@ import Testing
                 Button("press", systemImage: "star") {}.buttonStyle(.glassProminent).buttonBorderShape(model.look == 0 ? .circle : .capsule).buttonSizing(model.isWide ? .flexible : .fitted)
                 Menu(model.title) { Button("d") {} }.menuIndicator(model.isOpen ? .visible : .automatic)
             }
+        }
+    }
+    /// A line that has a point for each number, and no data that is animated: what moves it is its path.
+    struct Line: Shape {
+        let levels: [Double]
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                for (index, level) in levels.enumerated() {
+                    let point = CGPoint(x: CGFloat(index) * 4, y: rect.height * level)
+                    if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                }
+            }
+        }
+    }
+    /// Views that come, go and move, and are at rest again.
+    struct MovingView: View {
+        @Bindable var model: Model
+        @Namespace private var space
+        @GestureState private var way = CGSize.zero
+        private var level: Double { model.rows.first?.level ?? 0 }
+        var body: some View {
+            HStack {
+                if model.isWide { Color.red.matchedGeometryEffect(id: 1, in: space).frame(width: 9, height: 9).transition(.scale(scale: 0.5, anchor: .top).combined(with: .slide)) } else {
+                    RoundedRectangle(cornerRadius: model.spacing).trim(to: level).stroke(.red, lineWidth: 1 + level).matchedGeometryEffect(id: 1, in: space).frame(width: 19, height: 5)
+                }
+                Text(verbatim: "\(model.rows.count)\(model.choice)").contentTransition(.numericText()).rotationEffect(.degrees(level * 90), anchor: .bottomTrailing)
+                    .animation(.linear(duration: 0.3).delay(0.1), value: level)
+                Text(verbatim: model.title).contentTransition(.opacity).geometryGroup().phaseAnimator([1.0, 0.5], trigger: model.choice) { $0.opacity($1) }
+                if model.isOpen { Text(verbatim: "open").transition(.asymmetric(insertion: .push(from: .top), removal: .offset(x: 20)).animation(.bouncy)) }
+                Line(levels: model.rows.map(\.level)).fill(.red).frame(width: 12, height: 5).accessibilityIdentifier("line")
+                Capsule().frame(width: 8, height: 4).keyframeAnimator(initialValue: 1.0, trigger: model.isOpen) { $0.scaleEffect($1) } keyframes: { _ in CubicKeyframe(2, duration: 0.2); SpringKeyframe(1, duration: 0.3) }
+            }
+            .overlay(alignment: .top) { if model.isOpen { Text(verbatim: "toast").transition(.move(edge: .top)) } }
+            .background { Group { if model.isWide { Color.blue } }.transition(.opacity) }
+            .animation(model.isPlain ? .easeIn.repeatCount(3) : nil) { $0.opacity(model.isEnabled ? 1 : 0.5) }
+            .offset(way).contentShape(Rectangle().inset(by: model.isWide ? -5 : 0)).padding(model.isOpen ? 3 : 0)
+            .gesture(LongPressGesture().sequenced(before: DragGesture()).updating($way) { _, _, _ in }, including: model.isForm ? .all : .subviews)
         }
     }
     /// What a window has around its content.
@@ -142,11 +190,13 @@ import Testing
         }
         var body: some View {
             Group {
-                if model.isForm { Form { Section(model.title) { rows }; Text(verbatim: "loose") } } else {
-                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body); rows; ArrangedRows(model: model) }
+                if model.isForm { Form { Section(model.title) { rows; MovingView(model: model) }; Text(verbatim: "loose") } } else {
+                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body).lineLimit(model.isOpen ? 1 : 2).truncationMode(.middle); MovingView(model: model); rows; ArrangedRows(model: model) }
                         .frame(maxWidth: model.isWide ? .infinity : nil).background(model.isWide ? Color.red : .blue, in: .rect(cornerRadius: 9))
                 }
             }
+            .overlay(alignment: .bottomTrailing) { Said().textCase(model.isWide ? .uppercase : nil).accessibilityChildren { if model.isOpen { Text(verbatim: model.title) } } }
+            .environmentObject(model.named).multilineTextAlignment(model.isWide ? .trailing : .leading)
             .disabled(!model.isEnabled).environment(\.layoutDirection, model.isMirrored ? .rightToLeft : .leftToRight).dynamicTypeSize(model.isLarge ? .xxLarge : .large)
             .sheet(isPresented: $model.showsSheet) { Form { ForEach(model.rows) { LabeledContent($0.name, value: "\($0.id)") } }.presentationDetents([.medium, .large]) }
             .alert(model.title, isPresented: $model.showsAlert) { Button("go", role: .destructive) {} }
@@ -155,7 +205,9 @@ import Testing
 
     static func change(_ model: Model, _ random: inout some RandomNumberGenerator) {
         let index = model.rows.indices.randomElement(using: &random)
-        switch Int.random(in: 0..<27, using: &random) {
+        // A wheel stays where it is when none of its rows is the choice any more, and a new one begins at the top.
+        defer { if model.look == 1, !model.isOpen, model.choice == 3 { model.choice = 0 } }
+        switch Int.random(in: 0..<29, using: &random) {
         case 0: model.last += 1; model.rows.insert(Model.Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -179,8 +231,10 @@ import Testing
         case 20, 21: model.tab = 1
         case 22: model.isMirrored.toggle()
         case 23: model.isLarge.toggle()
+        case 28: model.named.name += "n"
         case 14: model.isOpen.toggle()
         case 24, 25: model.look = Int.random(in: 0..<4, using: &random); model.tab = 1
+        case 27: model.isPlain.toggle()
         default: model.rows.reverse(); model.isOpen.toggle()
         }
     }
@@ -209,6 +263,16 @@ import Testing
         return nil
     }
 
+    /// What is on its way is that of what there is now: between lines of so many points there is none of another number.
+    static func whatIsOld(_ screen: Screen, _ model: Model) -> String? {
+        // A tab that is away, and a row of a form that is not near, are as they were left.
+        guard model.tab == 0, !model.isForm, !model.rows.isEmpty else { return nil }
+        let lines = screen.all.filter { $0.attributes["accessibilityId"] as? String == "line" }.flatMap(\.all).compactMap { $0.attributes["path"] as? [Double] }
+        // With another beside it that is on its way out.
+        guard lines.count == 1, lines[0].count != 3 + 3 * model.rows.count else { return nil }
+        return "a line of \((lines[0].count - 3) / 3) points for \(model.rows.count) rows"
+    }
+
     /// `REBUILD_SEEDS=1000` for a long run.
     static let seeds = 1...(ProcessInfo.processInfo.environment["REBUILD_SEEDS"].flatMap(UInt64.init) ?? 8)
     @Test(arguments: seeds) func anyChangesGiveWhatANewSessionGives(_ seed: UInt64) {
@@ -222,9 +286,13 @@ import Testing
         }
         let screen = open()
         for step in 1...40 {
+            let tab = model.tab
             for _ in 0..<Int.random(in: 1...3, using: &random) {
                 if Bool.random(using: &random) { withAnimation { Self.change(model, &random) } } else { Self.change(model, &random) }
             }
+            // What a tab has presented stays when another one is chosen, and a new session only presents it with its tab. Closed and
+            // shown again before anyone looks, it was there all along.
+            if model.tab != tab, model.tab == 1 { (model.showsSheet, model.showsAlert) = (false, false) }
             if Int.random(in: 0..<10, using: &random) == 0 {
                 let dark = Bool.random(using: &random)
                 screen.session.setColorScheme(dark ? .dark : .light)
@@ -232,12 +300,21 @@ import Testing
                 screen.session.setColorScheme(.light)
             }
             screen.session.update()
+            // Often the next change comes while things are still on their way.
+            screen.clock.isWatched = true
+            if step < 40, Bool.random(using: &random) {
+                screen.pass(Double.random(in: 0...0.4, using: &random))
+                if let problem = Self.whatIsOld(screen, model) { Issue.record("Step \(step): \(problem)"); return }
+                continue
+            }
+            screen.clock.isWatched = false
             // As the engine does, tell a view that went somewhere that it is there: a wheel turns its rows by it.
             for scroll in screen.all where scroll.attributes["contentOffsetAnimated"] as? Bool == true && scroll.attributes["onScroll"] != nil {
                 screen.session.event(element: scroll.id, name: "onScroll", arguments: "[{\"x\":0,\"y\":\(scroll.number("contentOffsetY").rounded())}]")
             }
             screen.session.update()
             if let problem = Self.whatATestMisses(screen, model) { Issue.record("Step \(step): \(problem)"); return }
+            screen.settle()
             let there = Self.describe(screen.backend.root!), wanted = Self.describe(open().backend.root!)
             if there != wanted {
                 let line = zip(there, wanted).first { $0 != $1 }

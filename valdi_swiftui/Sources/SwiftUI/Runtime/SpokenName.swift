@@ -1,22 +1,31 @@
 import Foundation
 
-/// The text of a label where the view itself tells it, without being shown. The outer nil: only its elements can say.
-func plainText(of label: Any) -> String?? {
+/// What a label says, if anything.
+struct PlainText {
+    var text: String?
+    /// Whether it says something else as time goes on.
+    var isLive = false
+}
+/// The text of a label where the view itself tells it, without being shown. Nil: only its elements can say.
+func plainText(of label: Any, in environment: EnvironmentValues) -> PlainText? {
     switch label {
-    case let text as Text: return .some(text.text)
-    case is EmptyView: return .some(nil)
-    case let known as any NamedLabel: return .some(known.name)
-    case let erased as AnyView: return plainText(of: erased.view)
-    case let label as any ErasedLabel: return plainText(of: label.view)
+    case let text as Text:
+        let text = ResolvedText(text, environment)
+        return PlainText(text: text.spoken, isLive: text.next != nil)
+    case is EmptyView: return PlainText()
+    case let known as any NamedLabel: return PlainText(text: known.name)
+    case let erased as AnyView: return plainText(of: erased.view, in: environment)
+    case let label as any ErasedLabel: return plainText(of: label.view, in: environment)
     // The symbol beside a title is not read.
-    case let label as Label<Text, Image>: return .some(label.title.text)
+    case let label as Label<Text, Image>: return plainText(of: label.title, in: environment)
     case let many as any ManyViews:
-        var parts: [String] = []
+        var parts: [PlainText] = []
         for view in many.views {
-            guard let part = plainText(of: view) else { return nil }
-            if let part { parts.append(part) }
+            guard let part = plainText(of: view, in: environment) else { return nil }
+            parts.append(part)
         }
-        return .some(parts.isEmpty ? nil : parts.joined(separator: ", "))
+        let texts = parts.compactMap(\.text)
+        return PlainText(text: texts.isEmpty ? nil : texts.joined(separator: ", "), isLive: parts.contains(where: \.isLive))
     default: return nil
     }
 }
@@ -25,8 +34,8 @@ protocol NamedLabel { nonisolated var name: String { get } }
 
 /// A control that is told what its label says, whether it shows the label or not.
 ///
-/// A label may be a view of the app's own, whose text is only made in its body. Such a one is made here once more, out of sight,
-/// and what its elements say is the name.
+/// A label may be a view of the app's own, whose text is only made in its body, or a text that goes on with the time. Such a one is
+/// made here once more, out of sight, and what its elements say is the name.
 struct Named<Content: View>: View {
     let label: any View
     let content: (String?) -> Content
@@ -44,22 +53,22 @@ private final class NamedNode<Content: View>: _TypedNode<Named<Content>> {
         graph.evaluate(self)
     }
     override var items: [LayoutItem] { content.items }
-    override var children: [_ViewNode] { [content] + (label.map { [$0] } ?? []) }
+    override var children: [_ViewNode] { [content, label].compactMap { $0 } }
 
     override func evaluate() {
         name = read()
-        let shown = view.content(name)
+        let shown = reading { view.content(name) }
         if let content { content.update(shown, environment) } else {
             content = Content._makeNode(shown, _NodeContext(graph: graph, parent: self, environment: environment))
         }
     }
     private func read() -> String? {
         // A control in the label of another is not asked for its own name: its text is all the same, and each level would double the last.
-        let known = plainText(of: view.label)
-        if known != nil || environment.isOnlyRead {
+        let known = plainText(of: view.label, in: environment)
+        if known?.isLive == false || environment.isOnlyRead {
             label?.unmount()
             label = nil
-            return known ?? nil
+            return known?.text
         }
         var inside = environment
         inside.isOnlyRead = true

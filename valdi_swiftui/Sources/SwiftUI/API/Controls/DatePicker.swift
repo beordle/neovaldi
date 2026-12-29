@@ -147,7 +147,7 @@ private struct DateCapsule: View {
     @Environment(\.self) private var environment
     var body: some View {
         let texts = DateTexts(environment)
-        CardAnchor(name: configuration.label.name, value: texts.text(configuration.selection, "yMMMd"), width: 344) {
+        CardAnchor(name: configuration.label.name, value: texts.text(configuration.selection, .date), width: 344) {
             DayPicker(configuration: configuration).padding(EdgeInsets(top: 14, leading: 14, bottom: 10, trailing: 14))
         }
     }
@@ -157,7 +157,7 @@ private struct TimeCapsule: View {
     @Environment(\.self) private var environment
     var body: some View {
         let texts = DateTexts(environment)
-        CardAnchor(name: configuration.label.name, value: texts.text(configuration.selection, "jmm"), width: 230) {
+        CardAnchor(name: configuration.label.name, value: texts.text(configuration.selection, .time), width: 230) {
             DateWheels(configuration: configuration.only(.hourAndMinute)).padding(.horizontal, 14).padding(.vertical, 6)
         }
     }
@@ -200,48 +200,39 @@ struct DateWheels: View {
             WheelBand()
             HStack(spacing: 0) {
                 if shown == [.date] {
-                    ForEach(order(texts.pattern("yMMMMd"), "yMd"), id: \.self) { part($0, texts) }
+                    ForEach(texts.order(.wholeDate), id: \.self) { part($0, texts) }
                 } else {
                     // The days have what the columns of the time leave, which are as wide as their numbers.
                     let hasDays = shown.contains(.date)
                     if hasDays { day(texts) }
-                    ForEach(order(texts.pattern("jmm"), "hma"), id: \.self) { part($0, texts).fixedSize(horizontal: hasDays, vertical: false) }
+                    ForEach(texts.order(.time), id: \.self) { part($0, texts).fixedSize(horizontal: hasDays, vertical: false) }
                 }
             }.padding(.horizontal, 8)
         }.frame(height: WheelItem.height)
     }
-    /// The letters of a pattern that are parts of a date, one of each. Hours have several, months too.
-    private func order(_ pattern: String, _ wanted: String) -> [Character] {
-        var order: [Character] = []
-        for letter in pattern {
-            let part: Character = "HKk".contains(letter) ? "h" : letter == "L" ? "M" : "bB".contains(letter) ? "a" : letter
-            if wanted.contains(part), !order.contains(part) { order.append(part) }
-        }
-        return order
-    }
     private func name(_ part: String) -> String { configuration.label.name.isEmpty ? part : configuration.label.name + ", " + part }
 
-    @ViewBuilder private func part(_ part: Character, _ texts: DateTexts) -> some View {
+    @ViewBuilder private func part(_ part: DateTexts.Part, _ texts: DateTexts) -> some View {
         let calendar = texts.calendar, parts = configuration.parts(calendar), now = parts.parts
         let set = { (component: Calendar.Component, value: Int) in configuration.select(parts.with(component, value), calendar) }
         switch part {
-        case "y":
+        case .year:
             TextWheel(name: name(texts.name("年", "Year")), count: 9999, selected: (now.year ?? 1) - 1, longest: texts.isChinese ? "0000年" : "0000", text: { "\($0 + 1)" + (texts.isChinese ? "年" : "") },
                       isOff: { parts.isOut(parts.with(.year, $0 + 1), .year) }, select: { set(.year, $0 + 1) })
-        case "M":
+        case .month:
             let months = texts.months
             TextWheel(name: name(texts.name("月", "Month")), count: months.count, isEndless: true, selected: (now.month ?? 1) - 1, longest: months.max { $0.count < $1.count } ?? "", text: { months[$0 % months.count] },
                       isOff: { parts.isOut(parts.with(.month, $0 + 1), .month) }, select: { set(.month, $0 + 1) })
-        case "d":
+        case .day:
             let days = parts.daysInMonth
             TextWheel(name: name(texts.name("日", "Day")), count: calendar.maximumRange(of: .day)?.count ?? 31, isEndless: true, selected: (now.day ?? 1) - 1, longest: texts.isChinese ? "00日" : "00",
                       text: { "\($0 + 1)" + (texts.isChinese ? "日" : "") }, isOff: { $0 >= days || parts.isOut(parts.with(.day, $0 + 1), .day) }, select: { set(.day, $0 + 1) })
-        case "h":
+        case .hour:
             let isShort = texts.countsToTwelve, half = (now.hour ?? 0) / 12
             TextWheel(name: name(texts.name("小时", "Hour")), count: isShort ? 12 : 24, isEndless: true, selected: (now.hour ?? 0) % (isShort ? 12 : 24), longest: "00",
                       text: { isShort ? "\($0 == 0 ? 12 : $0)" : $0 < 10 ? "0\($0)" : "\($0)" }, isOff: { parts.isOut(parts.with(.hour, isShort ? half * 12 + $0 : $0), .hour) },
                       select: { set(.hour, isShort ? half * 12 + $0 : $0) })
-        case "m":
+        case .minute:
             TextWheel(name: name(texts.name("分钟", "Minute")), count: 60, isEndless: true, selected: now.minute ?? 0, longest: "00", text: { $0 < 10 ? "0\($0)" : "\($0)" },
                       isOff: { parts.isOut(parts.with(.minute, $0), .minute) }, select: { set(.minute, $0) })
         default:
@@ -256,7 +247,7 @@ struct DateWheels: View {
         let middle = self.origin.flatMap { abs(between($0, date)) < Self.days / 2 - 1000 ? $0 : nil } ?? date, first = calendar.startOfDay(for: middle), selected = between(first, date)
         let at = { (index: Int) in calendar.date(byAdding: .day, value: index - Self.days / 2, to: first) ?? first }
         TextWheel(name: name(texts.name("日期", "Date")), count: Self.days, base: between(Date(timeIntervalSinceReferenceDate: 0), first), selected: selected + Self.days / 2, alignment: .trailing, longest: texts.isChinese ? "00月00日 周三" : "Wed, May 00",
-                  text: { calendar.isDateInToday(at($0)) ? texts.name("今天", "Today") : texts.text(at($0), "MMMdEEE") },
+                  text: { calendar.isDateInToday(at($0)) ? texts.name("今天", "Today") : texts.text(at($0), .shortDay) },
                   isOff: { parts.isOut(at($0), .day) }, select: { configuration.select(parts.on(at($0)), calendar) })
             .onChange(of: middle, initial: true) { self.origin = middle }
     }

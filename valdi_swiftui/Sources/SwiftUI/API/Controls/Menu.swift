@@ -130,24 +130,40 @@ struct MenuAnchor<Control: View, Rows: View>: View {
     var title: AnyView?
     /// Whether its first row is the uppermost, whichever way it opens.
     var isFixed = false
+    /// What stands over the rows of a long touch.
+    var preview: (() -> AnyView)?
     @ViewBuilder let rows: () -> Rows
     @ViewBuilder let control: (_ open: @escaping Element.Handler) -> Control
     @State private var anchor: CGRect?
+    var body: some View {
+        control { event in withAnimation(.bouncy(duration: 0.35)) { anchor = event.place } }.modifier(MenuPresenter(place: $anchor, kind: place, title: title, isFixed: isFixed, preview: preview, rows: rows))
+    }
+}
+/// Shows rows out of a place in the window, as long as there is one.
+struct MenuPresenter<Rows: View>: ViewModifier {
+    let place: Binding<CGRect?>
+    let kind: Presentation.MenuPlace
+    let title: AnyView?
+    let isFixed: Bool
+    let preview: (() -> AnyView)?
+    let rows: () -> Rows
     @State private var direction = MenuDirection()
     @Environment(\.menuOrder) private var order
     /// In a menu, what closes that menu: a choice in a menu inside it closes both.
     @Environment(\.afterButton) private var closeOuter
-    var body: some View {
-        let close = { withAnimation(.snappy(duration: 0.2)) { anchor = nil } }
-        let open: Element.Handler = { event in withAnimation(.bouncy(duration: 0.35)) { anchor = event.place } }
-        let stack = MenuStack(content: titled(close)) { [direction, order, isFixed, place] in
-            guard direction.isAbove, place != .inMenu else { return false }
+    init(place: Binding<CGRect?>, kind: Presentation.MenuPlace, title: AnyView? = nil, isFixed: Bool = false, preview: (() -> AnyView)? = nil, @ViewBuilder rows: @escaping () -> Rows) {
+        (self.place, self.kind, self.title, self.isFixed, self.preview, self.rows) = (place, kind, title, isFixed, preview, rows)
+    }
+    func body(content: Content) -> some View {
+        let close = { withAnimation(.snappy(duration: 0.2)) { place.wrappedValue = nil } }
+        let stack = MenuStack(content: titled(close)) { [direction, order, isFixed, kind] in
+            guard direction.isAbove, kind != .inMenu else { return false }
             return order == .priority || order == .automatic && !isFixed && !direction.isInScroll
         }
-        PresentingView(content: control(open), presentation: anchor.map { anchor in
-            Presentation(kind: .menu(anchor, place), view: ScrollView { stack }.buttonStyle(MenuRowStyle())
-                .environment(\.afterButton, { close(); closeOuter() }).environment(\.isInMenu, true), direction: direction, dismiss: close)
-        }).modifier(OpenMenuModifier(isOpen: anchor != nil && place == .overControl, direction: direction))
+        PresentingView(content: content, presentation: place.wrappedValue.map { place in
+            Presentation(kind: .menu(place, kind), view: ScrollView { stack }.buttonStyle(MenuRowStyle())
+                .environment(\.afterButton, { close(); closeOuter() }).environment(\.isInMenu, true), direction: direction, dismiss: close, preview: preview?())
+        }).modifier(OpenMenuModifier(isOpen: place.wrappedValue != nil && kind == .overControl, direction: direction))
     }
     @ViewBuilder private func titled(_ close: @escaping () -> Void) -> some View {
         if let title {

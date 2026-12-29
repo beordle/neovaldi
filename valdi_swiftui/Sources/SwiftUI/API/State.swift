@@ -64,6 +64,10 @@ struct UncheckedBox<Value>: @unchecked Sendable {
     public init<V>(_ base: Binding<V>) where Value == V? {
         self.init(get: { base.wrappedValue }, set: { if let value = $0 { base.wrappedValue = value } })
     }
+    public init<V: Hashable>(_ base: Binding<V>) where Value == AnyHashable {
+        self.init(get: { base.wrappedValue }, set: { if let value = $0.base as? V { base.wrappedValue = value } })
+        transaction = base.transaction
+    }
     public init?(_ base: Binding<Value?>) {
         guard let value = base.wrappedValue else { return nil }
         self.init(get: { base.wrappedValue ?? value }, set: { base.wrappedValue = $0 })
@@ -71,7 +75,7 @@ struct UncheckedBox<Value>: @unchecked Sendable {
     public var wrappedValue: Value {
         get { read() }
         nonmutating set {
-            if transaction.animation != nil { withTransaction(transaction) { write(newValue, transaction) } } else { write(newValue, transaction) }
+            if transaction.isSet { withTransaction(transaction) { write(newValue, transaction) } } else { write(newValue, transaction) }
         }
     }
     public var projectedValue: Binding<Value> { self }
@@ -180,6 +184,8 @@ private final class Counter: @unchecked Sendable {
             return object
         }
     }
+    /// Nil where no view around this one was given such an object.
+    public init<T: AnyObject & Observable>(_ objectType: T.Type) where Value == T? { read = { $0[object: ObjectIdentifier(objectType)] as? T } }
     public var wrappedValue: Value { read(values ?? EnvironmentValues()) }
 }
 extension Environment: BuiltinDynamicProperty {
@@ -192,8 +198,6 @@ public enum ColorScheme: CaseIterable, Sendable, Hashable { case light, dark }
 private enum ColorSchemeKey: EnvironmentKey { static let defaultValue = ColorScheme.light }
 private enum IsEnabledKey: EnvironmentKey { static let defaultValue = true }
 private enum LocaleKey: EnvironmentKey { static let defaultValue = UserDefaults.standard.string(forKey: "AppleLocale").map(Locale.init(identifier:)) ?? .current }
-private enum CalendarKey: EnvironmentKey { static let defaultValue = Calendar.current }
-private enum TimeZoneKey: EnvironmentKey { static let defaultValue = TimeZone.current }
 private enum FontKey: EnvironmentKey { static let defaultValue: Font? = nil }
 private enum FontWeightKey: EnvironmentKey { static let defaultValue: Font.Weight? = nil }
 private enum LineLimitKey: EnvironmentKey { static let defaultValue: Int? = nil }
@@ -202,22 +206,17 @@ private enum TintKey: EnvironmentKey { static let defaultValue: AnyShapeStyle? =
 private enum IsTintDimmedKey: EnvironmentKey { static let defaultValue = false }
 private enum FontDesignKey: EnvironmentKey { static let defaultValue: Font.Design? = nil }
 private enum LeastLinesKey: EnvironmentKey { static let defaultValue = 0 }
-private enum IsOnScreenKey: EnvironmentKey { static let defaultValue = true }
 
 extension EnvironmentValues {
     public var colorScheme: ColorScheme { get { self[ColorSchemeKey.self] } set { self[ColorSchemeKey.self] = newValue } }
     public var isEnabled: Bool { get { self[IsEnabledKey.self] } set { self[IsEnabledKey.self] = newValue } }
     public var locale: Locale { get { self[LocaleKey.self] } set { self[LocaleKey.self] = newValue } }
-    public var calendar: Calendar { get { self[CalendarKey.self] } set { self[CalendarKey.self] = newValue } }
-    public var timeZone: TimeZone { get { self[TimeZoneKey.self] } set { self[TimeZoneKey.self] = newValue } }
     public var font: Font? { get { self[FontKey.self] } set { self[FontKey.self] = newValue } }
     public var lineLimit: Int? { get { self[LineLimitKey.self] } set { self[LineLimitKey.self] = newValue } }
     public var multilineTextAlignment: TextAlignment { get { self[TextAlignmentKey.self] } set { self[TextAlignmentKey.self] = newValue } }
     var fontWeight: Font.Weight? { get { self[FontWeightKey.self] } set { self[FontWeightKey.self] = newValue } }
     var fontDesign: Font.Design? { get { self[FontDesignKey.self] } set { self[FontDesignKey.self] = newValue } }
     var leastLines: Int { get { self[LeastLinesKey.self] } set { self[LeastLinesKey.self] = newValue } }
-    /// Whether what is around a view is shown: a tab that another one is chosen over is there, and is not.
-    var isOnScreen: Bool { get { self[IsOnScreenKey.self] } set { self[IsOnScreenKey.self] = newValue } }
     /// Whether a sheet or an alert lies over the view: only what can be used has the tint.
     var isTintDimmed: Bool { get { self[IsTintDimmedKey.self] } set { self[IsTintDimmedKey.self] = newValue } }
     var tint: AnyShapeStyle? { get { self[TintKey.self] } set { self[TintKey.self] = newValue } }

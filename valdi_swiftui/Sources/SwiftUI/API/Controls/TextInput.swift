@@ -140,10 +140,10 @@ struct TypedText: View {
         self.node = node
         super.init(node.graph)
     }
-    private var font: String { (node.environment.font ?? .body).sized(for: node.environment.dynamicTypeSize).attribute }
+    private var font: String { (node.environment.font ?? .body).settled(in: node.environment).attribute }
     private func height(_ text: String, _ width: CGFloat?, _ lines: Int) -> CGFloat {
         // A line that is begun and still empty is one too.
-        graph.backend.measureText(text.isEmpty || text.hasSuffix("\n") ? text + " " : text, font: font, maxWidth: width, maxLines: lines, letterSpacing: 0).size.height
+        graph.backend.measureText(text.isEmpty || text.hasSuffix("\n") ? text + " " : text, font: font, maxWidth: width.flatMap { $0.isFinite ? $0 : nil }, maxLines: lines, letterSpacing: 0).size.height
     }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let view = node.view, environment = node.environment, shown = view.value.isEmpty ? view.placeholder : view.value
@@ -185,12 +185,12 @@ struct TypedText: View {
         if let selection = view.selection?.wrappedValue { attributes["selection"] = .numbers(selection.range(in: view.value)) }
         var handlers: [String: Element.Handler] = [
             "onEditBegin": { [unowned node] _ in
-                node.graph.setEditingText(true)
+                node.graph.setEditingText(true, in: node)
                 node.environment.focus?.report(true)
                 node.view.isEditing(true)
             },
             "onEditEnd": { [unowned node] _ in
-                node.graph.setEditingText(false)
+                node.graph.setEditingText(false, in: node)
                 node.environment.focus?.report(false)
                 node.view.isEditing(false)
                 node.graph.invalidate(node)

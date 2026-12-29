@@ -14,18 +14,23 @@ import Foundation
     private var displayScale: CGFloat
     private var colorScheme = ColorScheme.light
     private var scenePhase = ScenePhase.active
+    private var preferences = HostPreferences()
     private let openedURLs = OpenedURLs()
+    private let undoManager = UndoManager()
     private let makeRoot: () -> any View
 
-    public init<V: View>(size: CGSize, displayScale: CGFloat = 1, backend: any ElementBackend, @ViewBuilder root: @escaping () -> V) {
+    /// `now` counts seconds that only go forward; the views move by it.
+    public init<V: View>(size: CGSize, displayScale: CGFloat = 1, backend: any ElementBackend, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
+                         @ViewBuilder root: @escaping () -> V) {
         self.backend = backend
         self.size = size
         self.displayScale = displayScale
-        graph = ViewGraph(backend: backend)
+        graph = ViewGraph(backend: backend, now: now)
         rootElement = graph.makeElementID()
-        makeRoot = root
+        makeRoot = { root().modifier(PageScope()) }
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
-        self.root = makeNode(root(), _NodeContext(graph: graph, parent: nil, environment: environment))
+        UIApplication.shared._open = { [weak backend] in backend?.openURL($0) }
+        self.root = makeNode(makeRoot(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
     }
 
@@ -48,11 +53,19 @@ import Foundation
         updateEnvironment()
     }
 
+    /// What the user asked of the whole system.
+    public func setPreferences(_ preferences: HostPreferences) {
+        guard preferences != self.preferences else { return }
+        self.preferences = preferences
+        updateEnvironment()
+    }
+
     /// Whether the app is in front of the user.
     public func setActive(_ isActive: Bool) {
         let phase = isActive ? ScenePhase.active : .background
         guard phase != scenePhase else { return }
         scenePhase = phase
+        UIApplication.shared._setActive(isActive)
         updateEnvironment()
         // At once: a browser gives a page that is not seen no more frames, and this is when an app saves.
         update()
@@ -74,7 +87,9 @@ import Foundation
         environment.verticalSizeClass = verticalSizeClass
         environment.layoutDirection = Locale.Language(identifier: environment.locale.identifier).characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
         environment.displayScale = displayScale
+        environment.preferences = preferences
         environment.openedURLs = openedURLs
+        environment.undoManager = undoManager
         environment.isTintDimmed = isTintDimmed
         environment.files = FileAccess(backend: backend)
         environment.openURL = OpenURLAction { [unowned backend] url in
@@ -86,64 +101,112 @@ import Foundation
     private var isTintDimmed = false
     private func updateEnvironment() {
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
-        _ = root.update(any: makeRoot(), environment)
+        isEnvironmentOld = true
+        graph.invalidateLayout()
         backend.requestUpdate()
+    }
+    /// What is around the views changed, which is shown before what they changed themselves.
+    private var isEnvironmentOld = false
+    private func bringEnvironment() {
+        guard isEnvironmentOld else { return }
+        isEnvironmentOld = false
+        _ = root.update(any: makeRoot(), environment)
     }
 
     /// Brings the elements up to date with the state.
     public func update() {
+        undoManager.endEvent()
+        StoredEntry.refreshAll()
+        graph.touches.update()
+        graph.clock.tick()
+        let moves = tree.moves(at: graph.clock.time)
+        if !moves.isEmpty { backend.submit(moves) }
         // An `onAppear` or `onChange` may change state in turn, and a layout may evaluate views. A view that
         // never comes to rest gets its next turn with the next frame.
-        for _ in 0..<8 where graph.isDirty || isTintDimmed != graph.isWindowCovered {
-            graph.evaluateDirty()
-            if isTintDimmed != graph.isWindowCovered {
-                isTintDimmed.toggle()
-                updateEnvironment()
-            }
-            if graph.needsLayout {
-                layout()
-                graph.tellWatchers()
+        func dim() {
+            guard isTintDimmed != graph.isWindowCovered else { return }
+            isTintDimmed.toggle()
+            updateEnvironment()
+        }
+        for _ in 0..<8 {
+            // Whether something covers the window may have come out in the last layout.
+            dim()
+            guard graph.isDirty else { break }
+            for _ in 0..<graph.pendingSteps + 8 {
+                guard graph.beginStep() else { break }
+                bringEnvironment()
+                graph.evaluateDirty()
+                dim()
+                bringEnvironment()
+                if graph.needsLayout {
+                    layout()
+                    graph.tellWatchers()
+                }
+                graph.endStep()
             }
             graph.runAfterUpdate()
+            if !graph.isDirty { graph.didUpdate() }
         }
+        graph.didUpdate()
+        if tree.isMoving { graph.clock.follow(tree) }
+        if let due = tree.due { graph.clock.call(tree, at: due) {} }
+        graph.clock.plan()
         if graph.isDirty { backend.requestUpdate() }
     }
+    /// Whether something is on its way that will arrive.
+    var isMoving: Bool { graph.clock.isMoving || !graph.ghosts.isEmpty || graph.ghosts.isDeparting || graph.isDirty || tree.due != nil }
 
     private func layout() {
-        var root = render()
-        // Views that come in sight may be of other sizes than were reckoned with. Once more, before anything of it shows.
-        for _ in 0..<8 where graph.needsAnotherLayout {
-            graph.didLayout()
-            root = render()
+        var pass = render()
+        for _ in 0..<8 {
+            if graph.isIncomplete {
+                // Views that come in sight may be of other sizes than were reckoned with. Once more, before anything of it shows.
+                graph.beginAnotherLayout()
+            } else if !graph.matches.isStale() { break }
+            // Or a view takes its place from one that was placed after it.
+            pass = render()
         }
+        let number = graph.transactionNumber
+        graph.ghosts.finish(&pass.elements[0], number, graph)
         graph.didLayout()
-        let edits = tree.edits(to: root, animation: graph.animation)
-        graph.animation = nil
+        let edits = tree.edits(to: pass.elements[0], environment, at: graph.clock.time)
         if !edits.isEmpty { backend.submit(edits) }
+        graph.ghosts.forgetUnseen(number)
+        // What came with a transition is there now as it looks before it, and goes to its place from there.
+        let arrivals = graph.ghosts.takeArrivals().filter { $0.node.isMounted }
+        if !arrivals.isEmpty { graph.layoutAgain() }
+        arrivals.forEach { $0.action() }
     }
 
-    private func render() -> Element {
+    private func render() -> RenderPass {
         let area = CGRect(x: safeArea.leading, y: safeArea.top, width: max(0, size.width - safeArea.leading - safeArea.trailing),
                           height: max(0, size.height - safeArea.top - safeArea.bottom))
         graph.window.size = area.size
         let proposal = ProposedViewSize(area.size), content = item.measure(proposal)
         let background: Color = (item.presentationTraits.colorScheme ?? colorScheme) == .dark ? .black : .white
         var pass = RenderPass()
+        graph.ghosts.mayLeave = [:]
+        (pass.ghosts, pass.transaction) = (graph.ghosts, graph.transaction)
         pass.safeArea = SafeArea(inner: area, outer: CGRect(origin: .zero, size: size))
+        graph.drags.targets = []
         pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)],
                  isRightToLeft: root.environment.layoutDirection == .rightToLeft) {
             item.render(CGRect(origin: CGPoint(x: area.midX - content.width / 2, y: area.midY - content.height / 2), size: content), proposal, &$0)
             for item in graph.presented where item.comes() {
-                // A screen reader, and a test, only gets at what a finger gets at: nothing that is behind.
-                for index in $0.elements.indices { $0.elements[index].attributes["accessibilityNavigation"] = .string("ignored") }
+                // Nothing that is behind is got at.
+                graph.drags.targets = []
                 item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0)
             }
+            graph.drags.render(&$0)
         }
-        return pass.elements[0]
+        return pass
     }
 
     /// An element's callback was called, with its arguments as a JSON array.
     public func event(element: UInt32, name: String, arguments: String) {
-        tree.handler(element, name)?(ElementEvent(json: arguments))
+        let event = ElementEvent(json: arguments)
+        if name == "onTap", event.fields["absoluteX"] != nil { graph.lastTouch = (element, event.place) }
+        tree.handler(element, name)?(event)
+        StoredEntry.refreshAll()
     }
 }

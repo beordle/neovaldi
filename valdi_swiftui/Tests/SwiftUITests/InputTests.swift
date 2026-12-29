@@ -281,6 +281,13 @@ import Testing
         #expect(both.backend.handedOver.map(\.name) == ["Two.txt"] && both.backend.handedOver.map(\.content) == ["Look\na\nb"])
     }
 
+    @Test func anItemOfTheAppIsSharedAsTheFileThatItSays() async throws {
+        let screen = Screen { ShareLink("Send", item: Note(text: "hello"), preview: SharePreview("Note")) }
+        screen.send("onTap", to: "Send")
+        for _ in 0..<500 where screen.backend.handedOver.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(screen.backend.handedOver.map(\.name) == ["note.txt"] && screen.backend.handedOver.map(\.content) == ["hello"] && screen.backend.handedOver.allSatisfy(\.shares))
+    }
+
     @Test func renaming() {
         struct Named: View { @State var count = 0; var body: some View { VStack { RenameButton(); Text(verbatim: "\(count)") }.renameAction { count += 1 } } }
         let screen = Screen { Named() }
@@ -288,4 +295,8 @@ import Testing
         #expect(screen.texts.last == "1")
         #expect(Screen { RenameButton().environment(\.locale, Locale(identifier: "en")) }.texts == ["Rename"])
     }
+}
+private struct Note: Transferable {
+    let text: String
+    static var transferRepresentation: some TransferRepresentation { DataRepresentation(exportedContentType: .plainText) { Data($0.text.utf8) }.suggestedFileName("note.txt") }
 }

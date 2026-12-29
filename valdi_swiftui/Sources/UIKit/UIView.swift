@@ -19,7 +19,15 @@ open class CALayer: NSObject {
         bounds = CGRect(origin: .zero, size: frame.size)
     }
     open var frame: CGRect { didSet { if frame != oldValue { bounds.size = frame.size; changed() } } }
-    open var bounds: CGRect { didSet { if bounds != oldValue { setNeedsDisplay() } } }
+    open var bounds: CGRect {
+        didSet {
+            guard bounds != oldValue else { return }
+            setNeedsDisplay()
+            guard bounds.size != oldValue.size else { return }
+            for view in subviews { view.resize(from: oldValue.size, to: bounds.size) }
+            setNeedsLayout()
+        }
+    }
     open var alpha: CGFloat = 1 { didSet { if alpha != oldValue { changed() } } }
     open var isHidden = false { didSet { if isHidden != oldValue { changed() } } }
     open var isOpaque = true
@@ -35,6 +43,9 @@ open class CALayer: NSObject {
 
     /// What shows the topmost view is told here that a view is another than it was shown as.
     public var _onChange: () -> Void = {}
+    /// Whose view it is, if it is a controller's.
+    public internal(set) weak var _controller: UIViewController?
+    func _changed() { changed() }
     private func changed() {
         var top = self
         while let above = top.superview { top = above }
@@ -48,8 +59,63 @@ open class CALayer: NSObject {
         view.removeFromSuperview()
         view.superview = self
         subviews.append(view)
+        setNeedsLayout()
         changed()
     }
+    open func insertSubview(_ view: UIView, at index: Int) {
+        view.removeFromSuperview()
+        view.superview = self
+        subviews.insert(view, at: min(max(index, 0), subviews.count))
+        setNeedsLayout()
+        changed()
+    }
+    open func bringSubviewToFront(_ view: UIView) { if view.superview === self { insertSubview(view, at: subviews.count) } }
+    open func sendSubviewToBack(_ view: UIView) { if view.superview === self { insertSubview(view, at: 0) } }
+
+    // MARK: Layout
+
+    /// What of a view gives way when the view that it is in gets another size.
+    public struct AutoresizingMask: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let flexibleLeftMargin = AutoresizingMask(rawValue: 1), flexibleWidth = AutoresizingMask(rawValue: 2), flexibleRightMargin = AutoresizingMask(rawValue: 4)
+        public static let flexibleTopMargin = AutoresizingMask(rawValue: 8), flexibleHeight = AutoresizingMask(rawValue: 16), flexibleBottomMargin = AutoresizingMask(rawValue: 32)
+    }
+    open var autoresizingMask: AutoresizingMask = []
+    private func resize(from old: CGSize, to new: CGSize) {
+        guard !autoresizingMask.isEmpty else { return }
+        /// The change goes to what may give way, to each as much as it has of the length.
+        func share(_ start: CGFloat, _ length: CGFloat, _ old: CGFloat, _ new: CGFloat, _ gives: (Bool, Bool, Bool)) -> (CGFloat, CGFloat) {
+            let end = old - start - length, parts = [gives.0 ? start : 0, gives.1 ? length : 0, gives.2 ? end : 0], sum = parts.reduce(0, +)
+            let count = CGFloat([gives.0, gives.1, gives.2].count { $0 })
+            guard count > 0 else { return (start, length) }
+            func part(_ index: Int, _ isFlexible: Bool) -> CGFloat { isFlexible ? (new - old) * (sum > 0 ? parts[index] / sum : 1 / count) : 0 }
+            return (start + part(0, gives.0), max(0, length + part(1, gives.1)))
+        }
+        let mask = autoresizingMask
+        let (x, width) = share(frame.minX, frame.width, old.width, new.width, (mask.contains(.flexibleLeftMargin), mask.contains(.flexibleWidth), mask.contains(.flexibleRightMargin)))
+        let (y, height) = share(frame.minY, frame.height, old.height, new.height, (mask.contains(.flexibleTopMargin), mask.contains(.flexibleHeight), mask.contains(.flexibleBottomMargin)))
+        frame = CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    private var needsLayout = true
+    /// Has `layoutSubviews()` called before the view is shown the next time.
+    open func setNeedsLayout() {
+        needsLayout = true
+        changed()
+    }
+    open func layoutIfNeeded() {
+        if needsLayout {
+            needsLayout = false
+            _controller?.viewWillLayoutSubviews()
+            layoutSubviews()
+            _controller?.viewDidLayoutSubviews()
+        }
+        subviews.forEach { $0.layoutIfNeeded() }
+    }
+    open func layoutSubviews() {}
+    open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
+    open func sizeToFit() { frame.size = sizeThatFits(bounds.size) }
     open func removeFromSuperview() {
         guard let above = superview else { return }
         above.subviews.removeAll { $0 === self }

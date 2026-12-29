@@ -9,8 +9,8 @@ public protocol InsettableShape: Shape {
 /// One whose smaller self is itself in a smaller box, with corners that are smaller too.
 protocol BoxShape: InsettableShape { nonisolated func cornersInset(by amount: CGFloat) -> Self }
 struct InsetBox<S: BoxShape>: InsettableShape {
-    let shape: S
-    let amount: CGFloat
+    var shape: S
+    var amount: CGFloat
     nonisolated func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { shape.sizeThatFits(proposal) }
     nonisolated func path(in rect: CGRect) -> Path {
         // No further than to its middle.

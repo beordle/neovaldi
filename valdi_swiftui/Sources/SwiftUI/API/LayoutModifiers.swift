@@ -22,6 +22,10 @@ struct FrameModifier: PrimitiveModifier, Equatable {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         inner.render(place(frame.size, proposal).offsetBy(dx: frame.minX, dy: frame.minY), inside(proposal), &pass)
     }
+    override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? {
+        let place = place(size, proposal)
+        return inner.hitShape(place.size, inside(proposal))?.moved(by: place.origin)
+    }
 }
 
 @MainActor private final class FrameItem: PlacedItem<FrameModifier> {
@@ -69,6 +73,10 @@ struct PaddingModifier: PrimitiveModifier, Equatable {
         combinedGuide(key, [(inner, content(CGRect(origin: .zero, size: dimensions.size)), inside(dimensions.proposal))])
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { inner.render(content(frame), inside(proposal), &pass) }
+    override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? {
+        let place = content(CGRect(origin: .zero, size: size))
+        return inner.hitShape(place.size, inside(proposal))?.moved(by: place.origin)
+    }
 }
 
 struct OffsetModifier: PrimitiveModifier, Equatable {
@@ -79,6 +87,9 @@ struct OffsetModifier: PrimitiveModifier, Equatable {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         inner.render(frame.offsetBy(dx: modifier.offset.width, dy: modifier.offset.height), proposal, &pass)
     }
+    override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? {
+        inner.hitShape(size, proposal)?.moved(by: CGPoint(x: modifier.offset.width, y: modifier.offset.height))
+    }
 }
 
 struct PositionModifier: PrimitiveModifier, Equatable {
@@ -88,9 +99,16 @@ struct PositionModifier: PrimitiveModifier, Equatable {
 @MainActor private final class PositionItem: ModifierItem<PositionModifier> {
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions(by: inner.measure(proposal)) }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { nil }
-    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+    private func place(_ proposal: ProposedViewSize) -> CGRect {
         let size = inner.measure(proposal), at = modifier.position
-        inner.render(CGRect(origin: CGPoint(x: frame.minX + at.x - size.width / 2, y: frame.minY + at.y - size.height / 2), size: size), proposal, &pass)
+        return CGRect(origin: CGPoint(x: at.x - size.width / 2, y: at.y - size.height / 2), size: size)
+    }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        inner.render(place(proposal).offsetBy(dx: frame.minX, dy: frame.minY), proposal, &pass)
+    }
+    override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? {
+        let place = place(proposal)
+        return inner.hitShape(place.size, proposal)?.moved(by: place.origin)
     }
 }
 
@@ -158,8 +176,8 @@ struct TagModifier: PrimitiveModifier, Equatable {
     override func has(identity: AnyHashable) -> Bool { modifier.identity == identity || inner.has(identity: identity) }
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        if modifier.isImplicit, let scroll = pass.scroll { scroll.places.places[modifier.tag] = scroll.coordinates.outside(frame) }
-        inner.render(frame, proposal, &pass)
+        guard modifier.isImplicit, let scroll = pass.scroll else { return inner.render(frame, proposal, &pass) }
+        scroll.places.note(modifier.tag, scroll.coordinates.outside(frame)) { inner.render(frame, proposal, &pass) }
     }
 }
 
@@ -171,10 +189,13 @@ struct SideViewModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { SideViewItem(self, inner, node) }
 }
 @MainActor private final class SideViewItem: ModifierItem<SideViewModifier> {
-    private let side = SideView()
+    private lazy var side = SideView()
+    override func bring() { _ = side.item(modifier.view, modifier.alignment, node) }
+    /// What it brings along is hit as well.
+    override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? { nil }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         if !modifier.isBehind { inner.render(frame, proposal, &pass) }
-        side.render(modifier.view, modifier.alignment, node, version: node.evaluations, in: frame, &pass)
+        side.render(modifier.view, modifier.alignment, node, in: frame, &pass)
         if modifier.isBehind { inner.render(frame, proposal, &pass) }
     }
     override func unmount() { side.unmount() }
@@ -190,8 +211,8 @@ private struct IdentityModifier: PrimitiveModifier {
     override func has(identity: AnyHashable) -> Bool { modifier.id == identity || inner.has(identity: identity) }
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        if let scroll = pass.scroll { scroll.places.places[modifier.id] = scroll.coordinates.outside(frame) }
-        inner.render(frame, proposal, &pass)
+        guard let scroll = pass.scroll else { return inner.render(frame, proposal, &pass) }
+        scroll.places.note(modifier.id, scroll.coordinates.outside(frame)) { inner.render(frame, proposal, &pass) }
     }
 }
 
