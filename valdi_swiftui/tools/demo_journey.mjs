@@ -79,10 +79,12 @@ await step('3-count-copies', async () => {
   await shows('×2');
 });
 await step('4-pick-in-a-menu', async () => {
-  await session.tap(/PLA/);
+  const material = async () => (await session.all('材料')).find(node => node.role === 'button');
+  await session.waitFor(async () => (await material())?.givenValue === 'PLA', 8000, 200, 'the menu to say what is chosen');
+  await session.tap(await material());
   await session.tap('PETG');
   await isGone('TPU');
-  await shows('PETG');
+  await session.waitFor(async () => (await material())?.givenValue === 'PETG', 8000, 200, 'the menu to say what was chosen');
 });
 await step('5-pick-a-segment', async () => {
   await session.tap('精细');
