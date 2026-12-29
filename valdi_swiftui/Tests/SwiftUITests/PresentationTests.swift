@@ -198,4 +198,27 @@ import Testing
         screen.send("onTap", to: "close")
         #expect(["accent", "tint", "blue"].map(color) == before)
     }
+
+    /// Glass under a sheet has no light along its edge, that of the sheet has, and a menu leaves all as it is.
+    @Test func glassUnderASheetIsFlat() {
+        struct Page: View {
+            @State var shows = false
+            var body: some View {
+                VStack {
+                    Button("open") { shows = true }.glassEffect()
+                    Menu("menu") { Button("row") {} }
+                }.sheet(isPresented: $shows) { Button("close") { shows = false }.glassEffect() }
+            }
+        }
+        let screen = Screen { Page() }
+        func rims() -> [Double] { screen.all.compactMap { $0.attributes["rimIntensity"] as? Double } }
+        #expect(rims() == [1])
+        screen.send("onTap", to: "menu")
+        #expect(rims().first == 1)
+        screen.send("onTap", to: "row")
+        screen.send("onTap", to: "open")
+        #expect(rims().first == 0 && rims().last == 1)
+        screen.send("onTap", to: "close")
+        #expect(rims() == [1])
+    }
 }

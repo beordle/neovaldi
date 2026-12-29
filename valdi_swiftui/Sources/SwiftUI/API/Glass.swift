@@ -58,11 +58,13 @@ struct GlassStyle: ShapeStyle {
     let glass: Glass
     func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
         let isDark = environment.colorScheme == .dark
-        let base = isDark ? Color(white: 1, opacity: glass.isClear ? 0.04 : 0.125) : Color(white: 1, opacity: glass.isClear ? 0.12 : 0.62)
+        // Under something that dims the window it is a flat pane: no light along its edge, and a little less of its own.
+        let isFlat = environment.isTintDimmed
+        let base = isFlat && isDark && !glass.isClear ? Color(white: 1, opacity: 0.09) : isDark ? Color(white: 1, opacity: glass.isClear ? 0.04 : 0.125) : Color(white: 1, opacity: glass.isClear ? 0.12 : 0.62)
         let tint = glass.color.map { $0.opacity(glass.isClear ? 0.35 : 0.7) } ?? base
         let isPressed = glass.isInteractive && environment.isPressed
-        return _ResolvedStyle(paint: .glass(GlassPaint(tint: tint.resolved(in: environment), blur: glass.isClear ? 0.4 : GlassPaint.blur(ofPoints: 5, environment), bevel: 20,
-                                                       refraction: isPressed ? 30 : 22, rim: isPressed ? 1.3 : 1)))
+        return _ResolvedStyle(paint: .glass(GlassPaint(tint: tint.resolved(in: environment), blur: glass.isClear ? 0.4 : GlassPaint.blur(ofPoints: 5, environment), bevel: isFlat ? 0 : 20,
+                                                       refraction: isFlat ? 0 : isPressed ? 30 : 22, rim: isFlat ? 0 : isPressed ? 1.3 : 1)))
     }
 }
 private enum IsPressedKey: EnvironmentKey { static let defaultValue = false }
