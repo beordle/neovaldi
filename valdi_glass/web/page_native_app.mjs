@@ -344,8 +344,8 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   let density = 1;
   function resize(viewport) {
     const safe = viewport.readSafeArea();
-    const next = [viewport.w, viewport.h, safe.top, safe.right, safe.bottom, safe.left];
-    const key = `${next}/${viewport.dpr}`;
+    const next = [viewport.w, viewport.h, viewport.dpr, safe.top, safe.right, safe.bottom, safe.left];
+    const key = `${next}`;
     if (key === shown) return;
     shown = key;
     density = viewport.dpr;
@@ -355,7 +355,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     start(viewport) {
       if (!mod._neovaldi_init_native(viewport.w, viewport.h, viewport.dpr)) throw new Error('neovaldi_init_native returned 0');
       app.__main_argc_argv(0, 0);
-      if (!app.swiftui_start(viewport.w, viewport.h, dark.matches ? 1 : 0)) throw new Error('The app shows nothing');
+      if (!app.swiftui_start(viewport.w, viewport.h, viewport.dpr, dark.matches ? 1 : 0)) throw new Error('The app shows nothing');
       dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
       document.addEventListener('visibilitychange', () => app.swiftui_set_active(document.hidden ? 0 : 1));
       // A file dropped on the page is opened by the app, as one that it is started with.

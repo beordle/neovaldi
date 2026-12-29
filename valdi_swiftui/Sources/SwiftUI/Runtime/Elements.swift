@@ -144,11 +144,10 @@ struct Shadow {
     var css: String { "\(Double(x)) \(Double(y)) \(Double(radius)) \(color)" }
 }
 
-/// The corners of a box: continuous, as the engine draws them unless told otherwise, but round
-/// where they take up all of a side, as those of a capsule and a circle do.
-func cornerAttributes(_ radius: CGFloat, _ size: CGSize, style: RoundedCornerStyle = .continuous) -> [String: AttributeValue] {
-    let isRound = style == .circular || radius >= min(size.width, size.height) / 2 - 0.01
-    return ["borderRadius": .number(Double(radius)), "squircleN": .number(isRound ? 2 : 4)]
+/// The corners of a box: continuous, as the engine draws them unless told otherwise. Where they take
+/// up all of a side, as those of a capsule do, the engine rounds that side and eases into the other.
+func cornerAttributes(_ radius: CGFloat, style: RoundedCornerStyle = .continuous) -> [String: AttributeValue] {
+    ["borderRadius": .number(Double(radius)), "squircleN": .number(style == .circular ? 2 : 4)]
 }
 
 /// Writes edits as `NativeTree.hpp` reads them.

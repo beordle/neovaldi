@@ -32,7 +32,7 @@ extension ToolbarItem where ID == () {
 public struct ToolbarItemGroup<Content: View>: ToolbarContent {
     nonisolated(unsafe) let entry: _ToolbarEntry
     nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) {
-        entry = _ToolbarEntry(placement: placement, view: HStack(spacing: 16, content: content))
+        entry = _ToolbarEntry(placement: placement, view: HStack(spacing: 8, content: content))
     }
     public var _entries: [_ToolbarEntry] { [entry] }
 }
@@ -125,7 +125,7 @@ private struct BarButtonLabel: View {
     @Environment(\.isEnabled) private var isEnabled
     var body: some View {
         configuration.label.foregroundStyle(!isEnabled ? Color.tertiary : configuration.role == .destructive ? .red : .primary)
-            .opacity(configuration.isPressed ? 0.5 : 1).fontWeight(isStrong ? .semibold : nil).padding(.horizontal, 14).frame(minWidth: 44, minHeight: 44)
+            .opacity(configuration.isPressed ? 0.5 : 1).fontWeight(isStrong ? .semibold : .medium).imageScale(.large).padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
     }
 }
 
@@ -320,10 +320,10 @@ private struct BarredView<Content: View>: ContainerView {
         let environment = node.environment
         // On the glass of a sheet, a second pane would show nothing behind it.
         if environment.isInSheet {
-            pass.add(id, "view", place, ["background": .string(Color.raised.resolved(in: environment).css), "borderRadius": .number(Double(row / 2)), "squircleN": .number(2), "touchEnabled": .bool(false)])
+            pass.add(id, "view", place, ["background": .string(Color.raised.resolved(in: environment).css), "borderRadius": .number(Double(row / 2)), "squircleN": .number(4), "touchEnabled": .bool(false)])
             return
         }
         guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { return }
-        pass.add(id, "LiquidGlassView", place, glass.attributes.merging(["borderRadius": .number(Double(row / 2)), "squircleN": .number(2), "touchEnabled": .bool(false)]) { a, _ in a })
+        pass.add(id, "LiquidGlassView", place, glass.attributes.merging(["borderRadius": .number(Double(row / 2)), "squircleN": .number(4), "touchEnabled": .bool(false)]) { a, _ in a })
     }
 }

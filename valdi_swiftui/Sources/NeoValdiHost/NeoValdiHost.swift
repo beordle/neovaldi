@@ -117,13 +117,13 @@ public func swiftuiVideoPicture(_ decoder: Int32, _ picture: UInt32, _ width: In
 // What the engine's host calls, all on the one thread that the app has.
 
 @_expose(wasm, "swiftui_start") @_cdecl("swiftui_start")
-public func swiftuiStart(_ width: Float, _ height: Float, _ dark: Int32) -> Int32 {
+public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ dark: Int32) -> Int32 {
     MainActor.assumeIsolated {
         guard let root = AppRoot.current else { return 0 }
         UIDisplay._request = { Host.backend.requestUpdate() }
         if neovaldi_app_draws_meshes() != 0 { UIDisplay._renderer = NeoValdiMeshRenderer() }
         UIDisplay._makeVideoDecoder = { NeoValdiVideoDecoder($0, $1, $2) }
-        let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), backend: Host.backend) { root.view }
+        let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), displayScale: CGFloat(scale), backend: Host.backend) { root.view }
         session.setColorScheme(dark != 0 ? .dark : .light)
         Host.session = session
         session.update()
@@ -148,12 +148,12 @@ public func swiftuiRendererWasReset() { MainActor.assumeIsolated { UIDisplay._re
 public func swiftuiRedraw() { MainActor.assumeIsolated { UIDisplay._redraw() } }
 
 @_expose(wasm, "swiftui_resize") @_cdecl("swiftui_resize")
-public func swiftuiResize(_ width: Float, _ height: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float) {
+public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float) {
     MainActor.assumeIsolated {
         Host.backend.forgetMeasures()
         UIDisplay._redraw()
         Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)),
-                             safeArea: EdgeInsets(top: CGFloat(top), leading: CGFloat(left), bottom: CGFloat(bottom), trailing: CGFloat(right)))
+                             safeArea: EdgeInsets(top: CGFloat(top), leading: CGFloat(left), bottom: CGFloat(bottom), trailing: CGFloat(right)), displayScale: CGFloat(scale))
     }
 }
 

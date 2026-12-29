@@ -131,7 +131,8 @@ private struct TabItemModifier: PrimitiveModifier {
 }
 private struct TabLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        VStack(spacing: 2) { configuration.icon.font(.system(size: 22)).symbolVariant(.fill); configuration.title.font(.system(size: 10, weight: .medium)).lineLimit(1) }
+        // The titles are on one line, however high their icons are.
+        VStack(spacing: 0.5) { configuration.icon.font(.system(size: 22.8, weight: .medium)).symbolVariant(.fill).frame(height: 27); configuration.title.font(.system(size: 10, weight: .medium)).lineLimit(1) }
     }
 }
 extension View {
@@ -181,12 +182,12 @@ private struct TabStack: ContainerView {
         let items = node.content.items, width = min(each * CGFloat(items.count), frame.width - 2 * margin), one = (width - 2 * (inset + reach)) / CGFloat(items.count)
         let bar = CGRect(x: frame.midX - width / 2, y: isAbove ? frame.minY + margin / 4 : end - height, width: width, height: height)
         guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { return }
-        pass.add(elementID("tabs"), "LiquidGlassView", bar, glass.attributes.merging(["borderRadius": .number(Double(height / 2)), "squircleN": .number(2), "accessibilityCategory": .string("tab-list")]) { a, _ in a },
+        pass.add(elementID("tabs"), "LiquidGlassView", bar, glass.attributes.merging(["borderRadius": .number(Double(height / 2)), "squircleN": .number(4), "accessibilityCategory": .string("tab-list")]) { a, _ in a },
                  // What lies between the tabs is the bar's, not the page's behind it.
                  handlers: ["onTap": { _ in }]) { inside in
             if let index = items.firstIndex(where: { $0 === chosen }) {
                 inside.add(elementID("thumb"), "view", CGRect(x: inset + CGFloat(index) * one, y: inset, width: one + 2 * reach, height: height - 2 * inset), [
-                    "background": .string(Color.tabThumb.resolved(in: environment).css), "borderRadius": .number(Double(height / 2 - inset)), "squircleN": .number(2), "touchEnabled": .bool(false),
+                    "background": .string(Color.tabThumb.resolved(in: environment).css), "borderRadius": .number(Double(height / 2 - inset)), "squircleN": .number(4), "touchEnabled": .bool(false),
                 ])
             }
             for (index, item) in items.enumerated() {

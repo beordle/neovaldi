@@ -66,10 +66,10 @@ export function lighten(hex: string, amount: number): string {
 // ---------------------------------------------------------------------------------------------
 // What a colour looks like once the renderer has drawn it.
 //
-// The renderer blends in linear light: a view's fill, a label and a glass tint are all
-// `mix(below, colour, alpha)` on linear RGB (`valdi_glass.wgsl`: sprites write premultiplied
-// linear colour, glass does `mix(backdrop, tint.rgb, tint.a)`), and the frame is encoded to sRGB
-// only when it is presented. An alpha tuned by eye in sRGB therefore lands elsewhere: black at
+// The renderer blends in linear light: a view's fill and a label are `mix(below, colour, alpha)` on
+// linear RGB (`valdi_glass.wgsl`: sprites write premultiplied linear colour), and the frame is
+// encoded to sRGB only when it is presented. A liquid glass is the exception: it lays its tint over
+// what is behind it in display values (`liquid_body`, and `glassOver` here). An alpha tuned by eye in sRGB therefore lands elsewhere: black at
 // 0.56 over a light card leaves 44% of the card's *light*, which is a mid grey, not a dark one,
 // and a mid-tone accent at 0.62 over a bright backdrop is a pastel. Every token of a theme is
 // chosen against the colour these functions predict, never against the token's own RGB.
@@ -122,31 +122,16 @@ export function renderedOver(foreground: string, background: string): string {
 }
 
 /**
- * How a glass treats its backdrop before tinting it, as the shader's adaptive vibrancy does with
- * the default optics: saturation raised about its luminance and a small lift, both smaller on a
- * bright backdrop.
- */
-const GLASS_SATURATION = 1.38;
-const GLASS_LIFT = 0.014;
-
-/**
- * The colour a glass surface tinted `tint` shows as over a `backdrop` it blurs: the backdrop
- * after the glass's vibrancy, mixed with the tint in linear light. The rim, the bevel and the
- * sheen at the top of a surface are left out; they brighten its edge, not the field text sits on.
+ * The colour a glass surface tinted `tint` shows as over a `backdrop` it blurs: the two mixed by the
+ * tint's alpha in display values, as the renderer mixes a liquid glass whatever the scene blends in.
+ * The rim, the glow and the bend at the edge are left out: they are not the field text sits on.
  */
 export function glassOver(tint: string, backdrop: string): string {
-  const bg = parse(backdrop).rgb;
-  const luma = 0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2];
-  const t = Math.max(0, Math.min(1, (luma - 0.62) / (0.96 - 0.62)));
-  const bright = t * t * (3 - 2 * t);
-  const saturation = GLASS_SATURATION * 1.06 + (Math.max(Math.min(GLASS_SATURATION, 1.12), GLASS_SATURATION * 0.9) - GLASS_SATURATION * 1.06) * bright;
-  const lift = GLASS_LIFT + 0.014 + (GLASS_LIFT * 0.55 - (GLASS_LIFT + 0.014)) * bright;
-  const seen: Linear = [
-    Math.max(0, luma + (bg[0] - luma) * saturation + lift),
-    Math.max(0, luma + (bg[1] - luma) * saturation + lift),
-    Math.max(0, luma + (bg[2] - luma) * saturation + lift),
-  ];
-  return renderedOver(tint, toHex(seen));
+  const over = parse(tint);
+  const under = parse(backdrop).rgb;
+  const mixed = (channel: 0 | 1 | 2): number =>
+    decode(encode(under[channel]) + (encode(over.rgb[channel]) - encode(under[channel])) * over.alpha);
+  return toHex([mixed(0), mixed(1), mixed(2)]);
 }
 
 /**

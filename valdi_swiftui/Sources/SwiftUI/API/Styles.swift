@@ -184,12 +184,14 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
     static let tertiary = Color(0x3C3C43, 0xEBEBF5, (0.3, 0.3)), quaternary = Color(0x3C3C43, 0xEBEBF5, (0.18, 0.16))
     static let background = Color(0xFFFFFF, 0x000000)
     static let fill = Color(0x787880, 0x787880, (0.2, 0.36))
+    /// Behind what is large: a search field, the segments of a picker.
+    static let faintFill = Color(0x787880, 0x787880, (0.12, 0.24))
     /// Behind the chosen tab.
-    static let tabThumb = Color(0x787880, 0x000000, (0.16, 0.55))
+    static let tabThumb = Color(0x787880, 0x02070F, (0.16, 0.6))
     /// The pane of a sheet, and what stands out on it.
     static let sheet = Color(0xF7F7FA, 0x2C2D31), raised = Color(0xFFFFFF, 0xFFFFFF, (0.7, 0.1))
     static let separator = Color(0x3C3C43, 0x545458, (0.29, 0.6))
-    static let groupedBackground = Color(0xF2F2F7, 0x000000), card = Color(0xFFFFFF, 0x1C1C1E), thumb = Color(0xFFFFFF, 0x636366)
+    static let groupedBackground = Color(0xF2F2F7, 0x000000), card = Color(0xFFFFFF, 0x1C1C1E), thumb = Color(0xFFFFFF, 0xFFFFFF, (1, 0.27))
     /// The tint of the environment, where nothing set one.
     public static let accentColor = blue.asTint
 

@@ -36,7 +36,7 @@ struct EffectModifier: PrimitiveModifier, Equatable {
             wrap(frame, proposal, &pass, attributes)
         case .clip(let corner):
             let radius = min(corner ?? .infinity, min(frame.width, frame.height) / 2)
-            wrap(frame, proposal, &pass, cornerAttributes(radius, frame.size).merging(["slowClipping": .bool(true)]) { a, _ in a })
+            wrap(frame, proposal, &pass, cornerAttributes(radius).merging(["slowClipping": .bool(true)]) { a, _ in a })
         case .shadow(let color, let radius, let x, let y):
             let css = color.resolved(in: node.environment).css
             wrap(frame, proposal, &pass, [:])

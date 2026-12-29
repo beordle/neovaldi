@@ -171,7 +171,7 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
                       entering: [String: AttributeValue], handlers: [String: Element.Handler] = [:], over: @escaping (inout RenderPass) -> Void = { _ in }) {
         let size = content.measure(offered)
         var look: [String: AttributeValue] = ["background": .string(background.resolved(in: environment).css)]
-        if let opacity = glass { look = GlassPaint(tint: background.opacity(opacity).resolved(in: environment), blur: 4, bevel: opacity < 1 ? 10 : 0, refraction: opacity < 1 ? 10 : 0, rim: opacity < 1 ? 0.6 : 0).attributes }
+        if let opacity = glass { look = GlassPaint(tint: background.opacity(opacity).resolved(in: environment), blur: 4, bevel: opacity < 1 ? 20 : 0, refraction: opacity < 1 ? 22 : 0, rim: opacity < 1 ? 1 : 0).attributes }
         switch presentation.kind {
         case .alert: look["accessibilityCategory"] = .string("alert")
         case .sheet, .cover: look["accessibilityCategory"] = .string("dialog")

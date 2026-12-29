@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 
 /// A symbol as it is drawn: an icon of the engine, and what its name says around it.
-struct SymbolDrawing: Equatable {
+struct SymbolDrawing: Hashable {
     enum Plate { case circle, square }
     var icon: String
     var isFilled = false
@@ -21,7 +21,7 @@ struct SymbolDrawing: Equatable {
         "circle.lefthalf.filled": "contrast", "face.smiling": "smile", "hand.thumbsup": "thumbsUp", "flame": "flame", "record.circle": "record",
         "square.grid.2x2": "grid", "bubble.left": "chat", "checklist": "checklist", "mic": "mic", "waveform": "waveform", "list.bullet": "list",
         "trash": "trash", "exclamationmark.triangle": "warning", "info": "info", "questionmark": "question", "exclamationmark": "exclamation",
-        "ellipsis": "ellipsis", "paintpalette": "palette", "cube": "cube", "cube.transparent": "cube", "shippingbox": "cube", "folder": "folder",
+        "ellipsis": "ellipsis", "paintpalette": "palette", "cube": "cube", "cube.transparent": "cubeOpen", "shippingbox": "cube", "folder": "folder",
         "square.and.arrow.up": "share", "square.and.arrow.down": "download", "arrow.uturn.backward": "undo", "arrow.uturn.forward": "redo",
         "slider.horizontal.3": "sliders", "printer": "printer", "terminal": "terminal", "lock": "lock", "house": "house", "eye": "eye",
         "fanblades": "fan", "doc": "document", "paperplane": "send", "cpu": "chip", "memorychip": "chip", "lock.shield": "shield", "bolt.shield": "shield", "globe": "globe",
@@ -39,8 +39,8 @@ struct SymbolDrawing: Equatable {
         "point.topleft.down.to.point.bottomright.curvepath": "path", "ruler": "ruler", "safari": "compass", "scalemass": "scale", "sidebar.trailing": "sidebar",
         "snowflake": "snowflake", "square.grid.3x3": "gridSmall", "stop": "stop", "thermometer.medium": "thermometer", "tree": "tree", "viewfinder": "viewfinder",
         "wind": "wind", "wrench.and.screwdriver": "wrench", "checkmark.seal": "seal", "checkmark.shield": "shieldCheck", "printer.filled.and.paper": "printer",
-        "printer.dotmatrix.filled.and.paper": "printer", "square.2.layers.3d.top.filled": "layers", "square.2.layers.3d": "layers",
-        "square.stack.3d.down.right": "layers", "square.and.arrow.up.on.square": "share", "square.and.arrow.down.on.square": "download",
+        "printer.dotmatrix.filled.and.paper": "printer", "square.2.layers.3d.top.filled": "layersTwo", "square.2.layers.3d": "layersTwo",
+        "square.stack.3d.down.right": "layers", "square.and.arrow.up.on.square": "share", "square.and.arrow.down.on.square": "downloadStack",
         "exclamationmark.bubble": "chat", "arrow.up.doc": "document", "doc.zipper": "archive",
         "cursorarrow": "cursor", "cursorarrow.and.square.on.square.dashed": "selection", "scissors": "scissors", "rotate.3d": "orbit",
         "exclamationmark.shield": "shieldAlert", "gauge.with.dots.needle.50percent": "gauge", "hare": "hare", "tortoise": "tortoise",
@@ -68,14 +68,17 @@ extension SymbolDrawing {
             }
         }
         icon = Self.icons[parts.joined(separator: ".")]!
-        (isFilled, isSlashed, self.plate) = (filled, slashed, plate)
+        // Here it is part of the name, not a variant of it.
+        (isFilled, isSlashed, self.plate) = (filled || name == "square.2.layers.3d.top.filled", slashed, plate)
     }
 
     /// What a filled symbol is made of: closed parts are filled, what lies inside of one is drawn on it, and the rest are lines.
     struct Parts: Equatable { var filled = "", lines = "", onTop = "" }
     /// Those whose lines do not tell what is to be filled.
     private static let filledIcons = [
-        "printer": Parts(filled: "R 7 3.5 10 2 0.5 R 3.5 8 17 8.5 2 R 7 12.5 10 8 1.5", onTop: "M6 16.8 L6 11.6 L18 11.6 L18 16.8 M9.5 15 L14.5 15 M9.5 18 L14.5 18"),
+        "printer": Parts(filled: "R 7 3 10 1.4 0.5 R 2.9 8.2 18.2 8.3 2 R 7 13 10 8 1.4", onTop: "M5.9 17 L5.9 11.7 L18.1 11.7 L18.1 17 M9.6 15.2 L14.4 15.2 M9.6 18.4 L14.4 18.4"),
+        "folder": Parts(filled: iconOutlines["folder"]!, onTop: "M5 9.9 L19 9.9"),
+        "building": Parts(filled: "R 3.8 2.3 10 19.4 1.6 R 13.8 8.2 6.4 13.5 1.6", onTop: "M7.2 6.6 L7.3 6.6 M10.3 6.6 L10.4 6.6 M7.2 10.6 L7.3 10.6 M10.3 10.6 L10.4 10.6 M7.2 14.6 L7.3 14.6 M10.3 14.6 L10.4 14.6 M17.4 12.4 L17.5 12.4 M17.4 16.6 L17.5 16.6"),
     ]
     /// Whether there is a filled one of an icon, which `symbolVariant(.fill)` has to know: a cross stays a cross.
     var hasFill: Bool {
@@ -100,6 +103,20 @@ extension SymbolDrawing {
             else { parts.lines += piece + " " }
         }
         return parts
+    }
+
+    /// How much of the grid is an em of the font a symbol stands in.
+    static let em: CGFloat = 18.4
+    /// The shape around the icon, and how much smaller the icon is inside of it.
+    static func outline(of plate: Plate) -> String { plate == .circle ? "O 12 12 8.2" : "R 4.1 4.1 15.8 15.8 3.8" }
+    static let shareOfPlate: CGFloat = 0.6
+    /// What of the grid is drawn on, without the width of the lines.
+    var box: CGRect {
+        let grid = CGRect(x: 0, y: 0, width: 24, height: 24)
+        if let plate { return Self.path(Self.outline(of: plate), in: grid).boundingRect }
+        let outline = iconOutlines[icon] ?? "", parts = isFilled ? Self.parts(of: icon, outline) : Parts(lines: outline)
+        let box = [parts.filled, parts.lines].filter { !$0.isEmpty }.map { Self.path($0, in: grid).boundingRect }.reduce(CGRect.null) { $0.union($1) }
+        return isSlashed ? box.union(CGRect(x: 4, y: 4, width: 16, height: 16)) : box
     }
 
     /// The path of an outline of the engine, whose grid is 24 by 24, in `rect`.
@@ -229,32 +246,67 @@ public struct Image: View, Equatable {
         (self.node, self.name) = (node, name)
         super.init(node.graph)
     }
-    /// A symbol is a little higher than the text it stands in.
-    private var side: CGFloat {
+    /// The size of the font, as the scale of the image has it.
+    private var em: CGFloat {
         let scale: CGFloat = switch node.environment.imageScale { case .small: 0.8; case .medium: 1; case .large: 1.28 }
-        return ((node.environment.font ?? .body).size * 1.2 * scale).rounded()
+        return (node.environment.font ?? .body).size * scale
     }
+    private var symbol: SymbolDrawing? {
+        guard let symbol = SymbolDrawing(systemName: name)?.with(node.environment.symbolVariants), iconOutlines[symbol.icon] != nil else { return nil }
+        return symbol
+    }
+    /// Lines that lie close to each other are finer.
+    private static let finelyDrawn: Set = ["list", "sliders", "textLines"]
+    /// The width of the lines, of an em.
+    private var line: CGFloat {
+        let width: CGFloat = switch (node.environment.fontWeight ?? node.environment.font?.weight ?? .regular).rawValue {
+        case ..<Font.Weight.regular.rawValue: 0.07
+        case ..<Font.Weight.medium.rawValue: 0.095
+        case ..<Font.Weight.semibold.rawValue: 0.112
+        case ..<Font.Weight.bold.rawValue: 0.129
+        case ..<Font.Weight.heavy.rawValue: 0.142
+        default: 0.158
+        }
+        return symbol.map { Self.finelyDrawn.contains($0.icon) } == true ? width * 0.82 : width
+    }
+    /// Every layout asks for it, and the same few symbols are all over an app.
+    private static var boxes: [SymbolDrawing: CGRect] = [:]
+    private func box(of symbol: SymbolDrawing) -> CGRect {
+        if let box = Self.boxes[symbol] { return box }
+        let box = symbol.box
+        Self.boxes[symbol] = box
+        return box
+    }
+    /// What is drawn on, in ems: a symbol is as high as its drawing.
+    private var ink: CGSize {
+        guard let box = symbol.map(box(of:)) else { return .zero }
+        return CGSize(width: box.width / SymbolDrawing.em + line, height: box.height / SymbolDrawing.em + line)
+    }
+    /// The room at either side of the drawing, in ems, as the letters of a font have it.
+    private let bearing: CGFloat = 0.09
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
-        let own = CGSize(width: side, height: side)
+        let ink = ink, own = CGSize(width: (ink.width + 2 * bearing) * em, height: ink.height * em)
         return node.view.isResizable ? proposal.replacingUnspecifiedDimensions(by: own) : own
     }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
-        // It stands on the line with the text beside it.
+        // Its middle is that of the capitals beside it, whatever its scale.
         guard key.id == ObjectIdentifier(FirstTextBaselineID.self) || key.id == ObjectIdentifier(LastTextBaselineID.self) else { return nil }
-        return dimensions.height * 0.82
+        return dimensions.height / 2 + 0.352 * (node.environment.font ?? .body).size
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        guard let symbol = SymbolDrawing(systemName: name)?.with(node.environment.symbolVariants), let outline = iconOutlines[symbol.icon] else {
+        guard let symbol, let outline = iconOutlines[symbol.icon] else {
             // As on iOS: nothing is drawn, and the log says why.
             if Self.missing.insert(name).inserted { print("No symbol named '\(name)' found") }
             return
         }
-        let bounds = CGRect(origin: .zero, size: frame.size), side = min(frame.width, frame.height)
+        let ink = ink, box = box(of: symbol)
+        guard ink.width > 0, ink.height > 0 else { return }
+        // Where an em is drawn as so many points, the drawing is as large as the frame lets it.
+        let em = min(frame.width / (ink.width + 2 * bearing), frame.height / ink.height), unit = em / SymbolDrawing.em, line = line * em
+        let grid = CGRect(x: frame.width / 2 - box.midX * unit, y: frame.height / 2 - box.midY * unit, width: 24 * unit, height: 24 * unit)
         let tint = ForegroundStyle()._resolve(in: node.environment).paint.color, color = tint.css
         // What is drawn on a filled part has to be seen on it.
         let onTop = tint.isLight || node.environment.colorScheme == .dark ? "rgba(0, 0, 0, 0.75)" : "white"
-        let weight = (node.environment.fontWeight ?? node.environment.font?.weight ?? .regular).rawValue
-        let line = side * (weight > Font.Weight.medium.rawValue ? 0.1 : 0.075)
         func shape(_ purpose: String, _ path: Path, stroke: String?, fill: String? = nil, width: CGFloat) {
             var attributes: [String: AttributeValue] = ["path": .numbers(path.numbers(frame.size))]
             if let fill { attributes["fillColor"] = .string(fill) }
@@ -270,15 +322,15 @@ public struct Image: View, Equatable {
         guard let plate = symbol.plate else {
             if symbol.isFilled {
                 let parts = SymbolDrawing.parts(of: symbol.icon, outline)
-                shape("icon", SymbolDrawing.path(parts.filled, in: bounds), stroke: color, fill: color, width: line)
-                if !parts.lines.isEmpty { shape("lines", SymbolDrawing.path(parts.lines, in: bounds), stroke: color, width: line) }
-                if !parts.onTop.isEmpty { shape("onTop", SymbolDrawing.path(parts.onTop, in: bounds), stroke: onTop, width: line) }
-            } else { shape("icon", SymbolDrawing.path(outline, in: bounds), stroke: color, width: line) }
-            if symbol.isSlashed { shape("slash", SymbolDrawing.path("M4 4 L20 20", in: bounds), stroke: color, width: line) }
+                shape("icon", SymbolDrawing.path(parts.filled, in: grid), stroke: color, fill: color, width: line)
+                if !parts.lines.isEmpty { shape("lines", SymbolDrawing.path(parts.lines, in: grid), stroke: color, width: line) }
+                if !parts.onTop.isEmpty { shape("onTop", SymbolDrawing.path(parts.onTop, in: grid), stroke: onTop, width: line) }
+            } else { shape("icon", SymbolDrawing.path(outline, in: grid), stroke: color, width: line) }
+            if symbol.isSlashed { shape("slash", SymbolDrawing.path("M4 4 L20 20", in: grid), stroke: color, width: line) }
             return
         }
-        shape("plate", SymbolDrawing.path(plate == .circle ? "O 12 12 9.5" : "R 3 3 18 18 4", in: bounds), stroke: color, fill: symbol.isFilled ? color : nil, width: line)
-        shape("icon", SymbolDrawing.path(outline, in: bounds.insetBy(dx: side * 0.22, dy: side * 0.22)), stroke: symbol.isFilled ? onTop : color, width: line)
+        shape("plate", SymbolDrawing.path(SymbolDrawing.outline(of: plate), in: grid), stroke: color, fill: symbol.isFilled ? color : nil, width: line)
+        shape("icon", SymbolDrawing.path(outline, in: grid.insetBy(dx: grid.width * (1 - SymbolDrawing.shareOfPlate) / 2, dy: grid.height * (1 - SymbolDrawing.shareOfPlate) / 2)), stroke: symbol.isFilled ? onTop : color, width: line)
     }
 }
 

@@ -407,7 +407,7 @@ extension LayoutItem {
                     trim: (start: CGFloat, end: CGFloat)? = nil, isEvenOdd: Bool = false) {
         // A box is a view: it is the cheapest for the engine, and its size animates as a frame does.
         if stroke == nil, let radius = path.boxRadius(frame.size) {
-            let corners = cornerAttributes(radius, frame.size)
+            let corners = cornerAttributes(radius)
             if case .glass(let glass) = paint {
                 pass.add(elementID("glass" + purpose), "LiquidGlassView", frame, glass.attributes.merging(corners) { a, _ in a })
             } else {

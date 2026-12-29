@@ -114,8 +114,17 @@ public struct BorderedButtonStyle: ButtonStyle {
 public struct BorderedProminentButtonStyle: ButtonStyle {
     nonisolated public init() {}
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(Color.white).modifier(ControlPadding())
-            .background(RoleStyle(role: configuration.role), in: Capsule()).opacity(configuration.isPressed ? 0.7 : 1)
+        Prominent(configuration: configuration)
+    }
+    /// White on the color of its role; what cannot be pressed is only a trace of a button.
+    private struct Prominent: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var isEnabled
+        var body: some View {
+            configuration.label.foregroundStyle(isEnabled ? Color.white : Color.tertiary).modifier(ControlPadding())
+                .background(isEnabled ? AnyShapeStyle(RoleStyle(role: configuration.role)) : AnyShapeStyle(Color.faintFill), in: Capsule())
+                .opacity(configuration.isPressed ? 0.7 : 1)
+        }
     }
 }
 public typealias BorderlessButtonStyle = DefaultButtonStyle
@@ -447,7 +456,7 @@ struct _TextFieldCore: View {
         var attributes: [String: AttributeValue] = [
             "value": .string(view.value), "placeholder": .string(view.title), "accessibilityLabel": .string(view.title), "font": .string(font),
             "color": .string(ForegroundStyle()._resolve(in: environment).paint.color.css),
-            "placeholderColor": .string(Color.tertiary.resolved(in: environment).css),
+            "placeholderColor": .string((environment.isSearchField ? Color.secondary : .tertiary).resolved(in: environment).css),
             "enabled": .bool(environment.isEnabled), "accessibilityStateDisabled": .bool(!environment.isEnabled), "returnKeyText": .string(environment.submitLabel.rawValue),
         ]
         if let type = view.isSecure ? "password" : environment.fieldContentType ?? (environment.autocorrectionDisabled ? "noSuggestions" : nil) { attributes["contentType"] = .string(type) }
@@ -490,7 +499,8 @@ public struct Divider: View {
     }
     override func join(stackAlong axis: Axis) { isUpright = axis == .horizontal }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
-        isUpright ? CGSize(width: 0.5, height: proposal.height ?? 10) : CGSize(width: proposal.width ?? 10, height: 0.5)
+        let line = node.environment.pixelLength
+        return isUpright ? CGSize(width: line, height: proposal.height ?? 10) : CGSize(width: proposal.width ?? 10, height: line)
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         pass.add(elementID("line"), "view", frame, ["background": .string(Color.separator.resolved(in: node.environment).css)])

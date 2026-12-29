@@ -2724,15 +2724,63 @@ const OPT_GLASS_PRESS: bool = true;
 @group(0) @binding(3) var t_tex0: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
 
-// How a glass shows its backdrop (GLASS_MODE_*), from its flags. The scene builder states it;
-// no stage works it out from the blur.
 // What is behind the glass, in linear light.
 fn backdrop(uv: vec2<f32>, lod: f32) -> vec4<f32> {
     return from_layer(textureSampleLevel(t_tex0, s_linear, uv, lod));
 }
 
+// How a glass shows its backdrop (GLASS_MODE_*), from its flags. The scene builder states it;
+// no stage works it out from the blur.
 fn glass_surface_mode(flags: u32) -> u32 {
     return (flags >> GLASS_FLAG_SURFACE_MODE_SHIFT) & GLASS_FLAG_SURFACE_MODE_MASK;
+}
+
+fn is_liquid(flags: u32) -> bool {
+    return ((flags >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK) == GLASS_PROFILE_LIQUID;
+}
+
+// How swollen a pressed glass is: resting glass stays taut, an active press swells it.
+fn glass_press(g: GlassInstance) -> f32 {
+    return clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0);
+}
+
+// How far in from the edge a glass bends what is behind it, before a press swells it. A thin one
+// has no room for all of it; a liquid one is a lens for a third of the way through.
+fn glass_bevel(g: GlassInstance) -> f32 {
+    let share = select(0.22, 0.34, is_liquid(g.flags));
+    return min(max(g.bevel_width, 1.0), max(min(g.bounds.z, g.bounds.w) * share, 2.5));
+}
+
+// ---- Liquid glass. It is reckoned in display values whatever the scene blends in, so that it is
+// the same glass in both. The numbers were measured off a display.
+//
+// The body lets what is behind it through with its hue, and lays its tint over that. Two things
+// brighten its edge, both seen where the edge faces up or down and hardly at the sides: a hairline a
+// point wide, and a glow that runs out with the bevel. Outside, it casts only a line that hugs it.
+const LIQUID_HAIRLINE: f32 = 0.25;
+const LIQUID_HAIRLINE_PT: f32 = 1.2;
+const LIQUID_GLOW: f32 = 0.065;
+const LIQUID_SHADE: f32 = 0.26;
+const LIQUID_SHADE_PT: f32 = 1.8;
+
+fn liquid_body(behind: vec3<f32>, g: GlassInstance) -> vec3<f32> {
+    let through = srgb_encode(apply_vibrancy_matrix(behind, g.saturation, g.vibrancy_lift));
+    return mix(through, srgb_encode(g.tint.rgb), g.tint.a);
+}
+
+// How much white the edge lays over the body, `inward` points in.
+fn liquid_edge(g: GlassInstance, normal: vec2<f32>, inward: f32, bevel: f32, aa: f32) -> f32 {
+    let toward = safe_normalize(vec2<f32>(0.0, -1.0) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.35, vec2<f32>(0.0, -1.0));
+    let facing = dot(normal, toward);
+    let lit = mix(0.12, 1.0, facing * facing);
+    let out = 1.0 - clamp(inward / bevel, 0.0, 1.0);
+    let hairline = LIQUID_HAIRLINE * smoothstep(max(LIQUID_HAIRLINE_PT, 1.6 * aa), 0.0, inward);
+    return clamp((hairline + LIQUID_GLOW * out * out * out) * lit * g.rim_intensity, 0.0, 1.0);
+}
+
+// How dark the line around it is, `outward` points out.
+fn liquid_shade(g: GlassInstance, outward: f32) -> f32 {
+    return LIQUID_SHADE * smoothstep(LIQUID_SHADE_PT, 0.0, outward) * min(g.rim_intensity, 1.0);
 }
 
 // How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
@@ -3101,7 +3149,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     var bmax = vec2<f32>(-1e9);
     for (var i = 0u; i < u_glass.batch_count; i++) {
         let g = s_glasses[base_offset + i];
-        let has_sh = glass_surface_mode(g.flags) == GLASS_MODE_FROSTED;
+        let has_sh = glass_surface_mode(g.flags) == GLASS_MODE_FROSTED && !is_liquid(g.flags);
         let pad_min = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 12.0), has_sh);
         let pad_max = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 24.0), has_sh);
         bmin = min(bmin, g.bounds.xy - pad_min);
@@ -3132,9 +3180,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     var use_hollow = false;
     if (u_glass.batch_count == 1u && !tilted) {
         let g = g0;
-        let press_pulse = clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0);
-        let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
-        let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
+        let outer_bevel = glass_bevel(g) * (1.0 + 0.18 * glass_press(g));
         let margin = g.radius * 0.34 + outer_bevel + 3.0;
         var hmin = g.bounds.xy + vec2<f32>(margin);
         var hmax = g.bounds.xy + g.bounds.zw - vec2<f32>(margin);
@@ -3180,9 +3226,7 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
     if (u_glass.batch_count == 1u && !is_tilted(s_glasses[base_offset].clip_id)) {
         let g = s_glasses[base_offset];
         let clip_box = clip_chain_box(g.clip_id);
-        let press_pulse = clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0);
-        let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
-        let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
+        let outer_bevel = glass_bevel(g) * (1.0 + 0.18 * glass_press(g));
         let margin = g.radius * 0.34 + outer_bevel + 3.0;
         var hmin = clamp(g.bounds.xy + vec2<f32>(margin), vec2<f32>(0.0), u_glass.viewport_pts);
         var hmax = clamp(g.bounds.xy + g.bounds.zw - vec2<f32>(margin), vec2<f32>(0.0), u_glass.viewport_pts);
@@ -3237,8 +3281,13 @@ fn glass_interior(in: GlassOut) -> vec4<f32> {
     if (g.roughness > 0.001) {
         behind = mix(behind, ground_backdrop(in.uv, in.position.xy, lod, g.roughness, uv_min, uv_max), ground_share(g.roughness));
     }
-    let bg = apply_vibrancy_matrix(behind, adapt_sat, adapt_lift);
-    var glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
+    let liquid = is_liquid(g.flags);
+    var glass_rgb: vec3<f32>;
+    if (liquid) {
+        glass_rgb = srgb_decode(liquid_body(behind, g));
+    } else {
+        glass_rgb = mix(apply_vibrancy_matrix(behind, adapt_sat, adapt_lift), g.tint.rgb, g.tint.a);
+    }
     if (g.roughness > 0.001) {
         glass_rgb = ground_face(glass_rgb, in.position.xy, g.roughness);
     }
@@ -3248,7 +3297,7 @@ fn glass_interior(in: GlassOut) -> vec4<f32> {
     }
     // Match glass_bg_fs top ambient sky-sheen & clamp limit exactly for zero 9-slice seam!
     let inv_y = 1.0 - clamp((in.world_pt.y - g.bounds.y) / max(g.bounds.w, 1.0), 0.0, 1.0);
-    glass_rgb += vec3<f32>((inv_y * inv_y * mix(1.0, inv_y, 0.2)) * (0.009 + 0.014 * bright_adapt));
+    glass_rgb += vec3<f32>(select((inv_y * inv_y * mix(1.0, inv_y, 0.2)) * (0.009 + 0.014 * bright_adapt), 0.0, liquid));
     let out_rgb = preserve_hue_clamp(glass_rgb, 2.2) + tpdf_ign_dither(in.position.xy);
     return vec4<f32>(out_rgb, 1.0);
 }
@@ -3538,8 +3587,14 @@ fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
     let vp_uv_max = vec2<f32>(1.0) - vp_uv_min;
     let uv_min = select(vp_uv_min, clamp((g.bounds.xy + vec2<f32>(1.0)) * u_glass.inv_viewport_pts, vp_uv_min, vp_uv_max), no_bleed);
     let uv_max = select(vp_uv_max, clamp((g.bounds.xy + g.bounds.zw - vec2<f32>(1.0)) * u_glass.inv_viewport_pts, uv_min, vp_uv_max), no_bleed);
+    let liquid = profile_mode == GLASS_PROFILE_LIQUID;
     if (cov <= 0.001) {
         if (surface_mode != GLASS_MODE_FROSTED) { discard; }
+        if (liquid) {
+            let shade = liquid_shade(g, dist);
+            if (shade <= 0.0015) { discard; }
+            return vec4<f32>(0.0, 0.0, 0.0, shade * clip_cov);
+        }
         if (OPT_GLASS_MERGE) {
             let sh_m = eval_apple_transmissive_shadow(in.uv, in.world_pt, normal_f, g, u_glass.inv_viewport_pts, uv_min, uv_max, -1.0);
             if (sh_m.a <= 0.0015) { discard; }
@@ -3572,14 +3627,14 @@ fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
     let coarse_bg = backdrop(clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
     var sh_col = vec4<f32>(0.0);
-    if (OPT_GLASS_MERGE && dist > -1.0 && surface_mode == GLASS_MODE_FROSTED) {
+    if (liquid && surface_mode == GLASS_MODE_FROSTED) {
+        sh_col = vec4<f32>(0.0, 0.0, 0.0, liquid_shade(g, max(dist, 0.0)));
+    } else if (OPT_GLASS_MERGE && dist > -1.0 && surface_mode == GLASS_MODE_FROSTED) {
         sh_col = eval_apple_transmissive_shadow(in.uv, in.world_pt, normal_f, g, u_glass.inv_viewport_pts, uv_min, uv_max, bright_adapt);
     }
     let refract_scale = select(1.0, 0.35, is_nested_flag);
-    // Press Refraction Pulse: resting glass stays taut & wafer-thin (bevel <= 22% of thickness); active press swells!
-    let press_pulse = select(0.0, clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0), OPT_GLASS_PRESS);
-    let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
-    let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
+    let press_pulse = select(0.0, glass_press(g), OPT_GLASS_PRESS);
+    let outer_bevel = glass_bevel(g) * (1.0 + 0.18 * press_pulse);
     let t_outer = clamp(-dist / outer_bevel, 0.0, 1.0);
     // Adaptive Material Polarity: smoothly modulate saturation & luminance lift across dark <-> bright backdrops
     let adapt_sat = mix(g.saturation * 1.06, max(min(g.saturation, 1.12), g.saturation * 0.90), bright_adapt);
@@ -3739,28 +3794,37 @@ fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
         } else if (OPT_GLASS_EXTENDED && profile_mode == GLASS_PROFILE_FROST) {
             behind = frost_body(base_uv, in.world_pt, dist, outer_bevel, lod, uv_min, uv_max);
         }
-        let bg = apply_vibrancy_matrix(behind, adapt_sat, adapt_lift);
-        glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
+        if (liquid) {
+            glass_rgb = srgb_decode(liquid_body(behind, g));
+        } else {
+            glass_rgb = mix(apply_vibrancy_matrix(behind, adapt_sat, adapt_lift), g.tint.rgb, g.tint.a);
+        }
     } else {
         let inner_bevel = max(g.inner_bevel_width, 1.0);
         let t_inner = clamp(-dist / max(inner_bevel * 2.2, 1.0), 0.0, 1.0);
+        // A liquid edge is one lens: it bends more the nearer the edge, so much that it shows what
+        // is behind the bevel mirrored. The others lay a second, narrower bend over the first.
+        let is_one_lens = is_lens || liquid;
         let bend_inner = select(bevel_arc(t_outer), eval_bevel_profile(t_outer, profile_mode), OPT_GLASS_EXTENDED);
         let bend_outer = select(bevel_arc(t_inner), eval_bevel_profile(t_inner, profile_mode), OPT_GLASS_EXTENDED);
         let r_str = g.refract_strength * refract_scale * (1.0 + 0.22 * press_pulse);
-        let disp_in = bend_inner * r_str * 0.55;
+        let disp_in = bend_inner * r_str * select(0.55, 1.15, liquid && !is_lens);
         let disp_out = bend_outer * r_str * 1.15;
         // Exact piecewise inverse of apple_blur_radius_to_lod: 0->0->0, 1->2->1, 3->8->3!
         let clod = clamp(g.blur_lod, 0.0, 3.0);
         let base_blur_r = select(exp2(clod), (exp2(clod) - 1.0) * 2.0, clod < 1.0);
-        let lod_in  = apple_refract_blur_lod(dist + disp_in,  base_blur_r, outer_bevel);
+        // The lens of a liquid edge is in better focus than the middle, but in no sharp one.
+        let lod_in = select(apple_refract_blur_lod(dist + disp_in, base_blur_r, outer_bevel), clod * mix(0.62, 1.0, t_outer), liquid && !is_lens);
         let lod_out = apple_refract_blur_lod(dist + disp_out, base_blur_r, outer_bevel);
         let uv_in = clamp(base_uv - normal_f * disp_in * u_glass.inv_viewport_pts, uv_min, uv_max);
         let off_out = -normal_f * disp_out * u_glass.inv_viewport_pts;
         let raw_in = backdrop(uv_in, lod_in);
         let c_in = raw_in.rgb / max(raw_in.a, 1e-4);
-        let is_small_pill = OPT_GLASS_EXTENDED && (is_compact || is_lens);
-        var c_out: vec3<f32>;
-        if ((is_small_pill || profile_mode == GLASS_PROFILE_CRYSTAL) && !zero_disp) {
+        let is_small_pill = OPT_GLASS_EXTENDED && (is_compact || is_lens) && !liquid;
+        var c_out = c_in;
+        if (is_one_lens) {
+            // Nothing is laid over the one bend.
+        } else if ((is_small_pill || profile_mode == GLASS_PROFILE_CRYSTAL) && !zero_disp) {
             let disp = select(0.08, 0.055, profile_mode == GLASS_PROFILE_CRYSTAL) * bend_outer * refract_scale;
             let uv_r = clamp(base_uv + off_out * (1.0 + disp), uv_min, uv_max);
             let uv_g = clamp(base_uv + off_out, uv_min, uv_max);
@@ -3776,8 +3840,7 @@ fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
             let raw_out = backdrop(clamp(base_uv + off_out, uv_min, uv_max), lod_out);
             c_out = raw_out.rgb / max(raw_out.a, 1e-4);
         }
-        // A lens uses single-channel continuous refraction (zero double-vision!)
-        var mixed_bg = select(mix(c_in, c_out, smoothstep(0.0, 0.85, bend_outer) * 0.78), c_in, is_lens);
+        var mixed_bg = select(mix(c_in, c_out, smoothstep(0.0, 0.85, bend_outer) * 0.78), c_in, is_one_lens);
         if (is_ground) {
             let ground_uv = base_uv - normal_f * disp_in * u_glass.inv_viewport_pts;
             mixed_bg = mix(mixed_bg, ground_backdrop(ground_uv, in.position.xy, clod, g.roughness, uv_min, uv_max), ground_share(g.roughness));
@@ -3805,29 +3868,33 @@ fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
                 mixed_bg = mix(mixed_bg, mb_rgb, smoothstep(0.15, 0.95, t_outer));
             }
         }
-        // Apple QuartzCore Edge Bleed (skip texture fetch when bleed weight is negligible or NoBleed is set!)
-        let bleed_strength = select(0.085, 0.14, is_small_pill);
-        let bleed_w = select(smoothstep(outer_bevel * 0.88, 0.0, max(-dist, 0.0)) * bleed_strength * (1.0 - bright_adapt * 0.45), 0.0, no_bleed);
-        if (bleed_w > 0.002) {
-            let bleed_uv = clamp(in.uv + normal_f * (11.0 * refract_scale) * u_glass.inv_viewport_pts, uv_min, uv_max);
-            let bleed_raw = backdrop(bleed_uv, min(g.blur_lod + 1.4, 3.0));
-            let bleed_rgb = apply_vibrancy_matrix(bleed_raw.rgb / max(bleed_raw.a, 1e-4), 1.32, 0.0);
-            mixed_bg = mix(mixed_bg, bleed_rgb, bleed_w);
+        if (liquid) {
+            glass_rgb = srgb_decode(liquid_body(mixed_bg, g));
+        } else {
+            // Apple QuartzCore Edge Bleed (skip texture fetch when bleed weight is negligible or NoBleed is set!)
+            let bleed_strength = select(0.085, 0.14, is_small_pill);
+            let bleed_w = select(smoothstep(outer_bevel * 0.88, 0.0, max(-dist, 0.0)) * bleed_strength * (1.0 - bright_adapt * 0.45), 0.0, no_bleed);
+            if (bleed_w > 0.002) {
+                let bleed_uv = clamp(in.uv + normal_f * (11.0 * refract_scale) * u_glass.inv_viewport_pts, uv_min, uv_max);
+                let bleed_raw = backdrop(bleed_uv, min(g.blur_lod + 1.4, 3.0));
+                let bleed_rgb = apply_vibrancy_matrix(bleed_raw.rgb / max(bleed_raw.a, 1e-4), 1.32, 0.0);
+                mixed_bg = mix(mixed_bg, bleed_rgb, bleed_w);
+            }
+            // Apple QuartzCore bleed_darken (glass side-wall absorption) + SDR edge contrast toe
+            let rim_absorb = smoothstep(outer_bevel * 0.42, 0.0, max(-dist, 0.0));
+            let bleed_darken = mix(0.13, 0.07, bright_adapt);
+            let sdr_toe = smoothstep(outer_bevel * 0.24, 0.0, max(-dist, 0.0)) * mix(0.05, 0.10, bright_adapt);
+            mixed_bg *= max(1.0 - rim_absorb * bleed_darken - sdr_toe, 0.72);
+            let bg = apply_vibrancy_matrix(mixed_bg, adapt_sat, adapt_lift);
+            glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
+            if (is_small_pill) {
+                let caustic_uv = clamp(in.uv + normal_f * (bend_inner * r_str * 0.42) * u_glass.inv_viewport_pts, uv_min, uv_max);
+                glass_rgb += backdrop(caustic_uv, 1.0).rgb * (bend_inner * bend_inner * (0.45 + 0.55 * bend_outer) * 0.09 * g.rim_intensity);
+            }
+            let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.7, vec2<f32>(-0.46, -0.89));
+            let shoulder = smoothstep(0.0, 0.30, t_outer) * (1.0 - smoothstep(0.30, 0.92, t_outer));
+            glass_rgb += vec3<f32>(1.0) * (shoulder * (0.006 + 0.018 * clamp(dot(normal_f, key_dir), 0.0, 1.0)) * g.rim_intensity);
         }
-        // Apple QuartzCore bleed_darken (glass side-wall absorption) + SDR edge contrast toe
-        let rim_absorb = smoothstep(outer_bevel * 0.42, 0.0, max(-dist, 0.0));
-        let bleed_darken = mix(0.13, 0.07, bright_adapt);
-        let sdr_toe = smoothstep(outer_bevel * 0.24, 0.0, max(-dist, 0.0)) * mix(0.05, 0.10, bright_adapt);
-        mixed_bg *= max(1.0 - rim_absorb * bleed_darken - sdr_toe, 0.72);
-        let bg = apply_vibrancy_matrix(mixed_bg, adapt_sat, adapt_lift);
-        glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
-        if (is_small_pill) {
-            let caustic_uv = clamp(in.uv + normal_f * (bend_inner * r_str * 0.42) * u_glass.inv_viewport_pts, uv_min, uv_max);
-            glass_rgb += backdrop(caustic_uv, 1.0).rgb * (bend_inner * bend_inner * (0.45 + 0.55 * bend_outer) * 0.09 * g.rim_intensity);
-        }
-        let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.7, vec2<f32>(-0.46, -0.89));
-        let shoulder = smoothstep(0.0, 0.30, t_outer) * (1.0 - smoothstep(0.30, 0.92, t_outer));
-        glass_rgb += vec3<f32>(1.0) * (shoulder * (0.006 + 0.018 * clamp(dot(normal_f, key_dir), 0.0, 1.0)) * g.rim_intensity);
     }
     // LightVela Soft Vinyl Macaron (profile_mode == GLASS_PROFILE_VINYL):
     // Large containers stay crisp clear-acrylic showcases; compact pills/controls gain puffy dome Wrap-SSS matte vinyl shading!
@@ -3913,9 +3980,13 @@ fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
     }
     // Apple iOS 26 Top Ambient Sky-Sheen + Ripple Crest + Mosaic Facet + QuartzCore Holding Tone
     let inv_y = 1.0 - clamp((in.world_pt.y - g.bounds.y) / max(g.bounds.w, 1.0), 0.0, 1.0);
-    let sky_sheen = (inv_y * inv_y * mix(1.0, inv_y, 0.2)) * (0.009 + 0.014 * bright_adapt);
+    let sky_sheen = select((inv_y * inv_y * mix(1.0, inv_y, 0.2)) * (0.009 + 0.014 * bright_adapt), 0.0, liquid);
     glass_rgb = max(glass_rgb + vec3<f32>(sky_sheen + ripple_spec + mosaic_facet), vec3<f32>(0.0));
-    let hold_weight = select(max(g.outer_stroke_alpha, bright_adapt * 0.08) * bright_adapt, 0.0, g.outer_stroke_alpha <= 0.01);
+    if (liquid) {
+        let white = liquid_edge(g, normal_f, max(-dist, 0.0), outer_bevel, aa);
+        glass_rgb = srgb_decode(mix(srgb_encode(glass_rgb), vec3<f32>(1.0), white));
+    }
+    let hold_weight = select(max(g.outer_stroke_alpha, bright_adapt * 0.08) * bright_adapt, 0.0, liquid || g.outer_stroke_alpha <= 0.01);
     let out_prem = apply_holding_tone(vec4<f32>(glass_rgb * cov, cov), dist, hold_weight, -outer_bevel * 0.65, 0.0, 0.975);
     let final_rgb = preserve_hue_clamp(out_prem.rgb / max(out_prem.a, 1e-4), 2.2) + tpdf_ign_dither(in.position.xy);
     let glass_out = vec4<f32>(final_rgb * out_prem.a, out_prem.a);
@@ -3952,7 +4023,7 @@ fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     if (clip_cov <= 0.001) { discard; }
     let inward = max(-dist, 0.0);
     let inner_bevel = max(g.inner_bevel_width, 1.0);
-    let press_bloom = select(0.0, clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0), OPT_GLASS_PRESS);
+    let press_bloom = select(0.0, glass_press(g), OPT_GLASS_PRESS);
     if (inward > inner_bevel * 1.45 && press_bloom < 0.005) { discard; }
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
     if (cov <= 0.001) { discard; }
@@ -3968,7 +4039,9 @@ fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     // Apple edge_start/edge_end rim taper: peak ~0.65px inside edge so bright 1px highlight never aliases on silhouette!
     let rim_outer_taper = smoothstep(0.0, 0.65 * aa, inward);
     let contour_1px = smoothstep(select(select(1.45, 1.75, profile_mode == GLASS_PROFILE_VINYL), 1.15, profile_mode == GLASS_PROFILE_ACRYLIC), 0.15 * aa, inward) * rim_outer_taper;
-    let spec_mask = (0.14 + 0.86 * (key_spec + fill_spec)) * (contour_1px * 0.85 + inner_arc * inner_arc * 0.34);
+    // The rim of liquid glass is part of its body (liquid_edge); here it has only what a press lights up.
+    let liquid = profile_mode == GLASS_PROFILE_LIQUID;
+    let spec_mask = select((0.14 + 0.86 * (key_spec + fill_spec)) * (contour_1px * 0.85 + inner_arc * inner_arc * 0.34), 0.0, liquid);
     var touch_glow = 0.0;
     var rim_touch = 0.0;
     if (OPT_GLASS_PRESS && press_bloom >= 0.005) {
@@ -4001,7 +4074,7 @@ fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     // Early-out: skip 7-tap spectral dispersion fetches when inner_arc contribution is invisible (< 0.0005 alpha)
     var fg_refract_rgb = vec3<f32>(0.0);
     var fg_refract_src_a = 0.0;
-    if (inner_arc >= 0.06) {
+    if (inner_arc >= 0.06 && !liquid) {
         let uv_min = u_glass.inv_viewport_pts * 2.0;
         let uv_max = vec2<f32>(1.0) - uv_min;
         let fg_off = -normal * (inner_arc * 3.2) * u_glass.inv_viewport_pts;

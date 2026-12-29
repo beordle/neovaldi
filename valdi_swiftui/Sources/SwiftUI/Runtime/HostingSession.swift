@@ -11,14 +11,16 @@ import Foundation
     private let rootElement: UInt32
     private var size: CGSize
     private var safeArea = EdgeInsets()
+    private var displayScale: CGFloat
     private var colorScheme = ColorScheme.light
     private var scenePhase = ScenePhase.active
     private let openedURLs = OpenedURLs()
     private let makeRoot: () -> any View
 
-    public init<V: View>(size: CGSize, backend: any ElementBackend, @ViewBuilder root: @escaping () -> V) {
+    public init<V: View>(size: CGSize, displayScale: CGFloat = 1, backend: any ElementBackend, @ViewBuilder root: @escaping () -> V) {
         self.backend = backend
         self.size = size
+        self.displayScale = displayScale
         graph = ViewGraph(backend: backend)
         rootElement = graph.makeElementID()
         makeRoot = root
@@ -27,11 +29,15 @@ import Foundation
         item = OverlapItem(graph) { [unowned self] in self.root.items }
     }
 
-    public func resize(_ size: CGSize, safeArea: EdgeInsets = EdgeInsets()) {
-        guard size != self.size || safeArea != self.safeArea else { return }
+    public func resize(_ size: CGSize, safeArea: EdgeInsets = EdgeInsets(), displayScale: CGFloat? = nil) {
+        let displayScale = displayScale ?? self.displayScale
+        guard size != self.size || safeArea != self.safeArea || displayScale != self.displayScale else { return }
         self.size = size
         self.safeArea = safeArea
-        if sizeClass != shownSizeClass { updateEnvironment() }
+        if sizeClass != shownSizeClass || displayScale != self.displayScale {
+            self.displayScale = displayScale
+            updateEnvironment()
+        }
         graph.invalidateLayout()
         backend.requestUpdate()
     }
@@ -63,6 +69,7 @@ import Foundation
         environment.colorScheme = colorScheme
         environment.scenePhase = scenePhase
         environment.horizontalSizeClass = sizeClass
+        environment.displayScale = displayScale
         environment.openedURLs = openedURLs
         environment.isTintDimmed = isTintDimmed
         environment.files = FileAccess(backend: backend)

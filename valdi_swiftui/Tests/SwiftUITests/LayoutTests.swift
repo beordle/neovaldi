@@ -14,10 +14,10 @@ import Testing
 
     @Test func dividersStandAcrossTheirStack() {
         let row = Screen { HStack(spacing: 0) { Color.red.frame(width: 50, height: 20); Divider().frame(height: 18); Divider().padding(.horizontal, 4) }.frame(height: 40) }
-        #expect(row.boxes(.separator).map(\.size) == [CGSize(width: 0.5, height: 18), CGSize(width: 0.5, height: 40)])
+        #expect(row.boxes(.separator).map(\.size) == [CGSize(width: 1, height: 18), CGSize(width: 1, height: 40)])
         let column = Screen { VStack(spacing: 0) { Color.red.frame(height: 20); Divider(); HStack { VStack { Divider() } } } }
-        #expect(column.boxes(.separator).map(\.size) == [CGSize(width: 200, height: 0.5), CGSize(width: 200, height: 0.5)])
-        #expect(Screen { ZStack { Divider() } }.boxes(.separator).map(\.size) == [CGSize(width: 200, height: 0.5)])
+        #expect(column.boxes(.separator).map(\.size) == [CGSize(width: 200, height: 1), CGSize(width: 200, height: 1)])
+        #expect(Screen { ZStack { Divider() } }.boxes(.separator).map(\.size) == [CGSize(width: 200, height: 1)])
     }
 
     @Test func aSpacerTakesWhatTheOthersLeave() {
@@ -125,5 +125,28 @@ import Testing
     @Test func nothingTakesNoRoom() {
         let screen = Screen { VStack { Color.red.frame(height: 10); if false { Color.blue }; EmptyView(); Color.green.frame(height: 10) } }
         #expect(screen.boxes(.green)[0].minY - screen.boxes(.red)[0].maxY == 8)
+    }
+
+    /// Of an em, in a semibold font: what these symbols measure on iOS 26.
+    @Test("Symbols are as large as on iOS", arguments: [
+        ("plus", 0.82, 0.82), ("ellipsis", 0.93, 0.2), ("scissors", 1.31, 0.975), ("cursorarrow.and.square.on.square.dashed", 1.17, 1.22),
+        ("arrow.up.left.and.arrow.down.right", 0.94, 0.94), ("square.and.arrow.down.on.square", 1.11, 1.275), ("square.and.arrow.down", 0.9, 1.06),
+        ("slider.horizontal.3", 1.02, 0.89), ("arrow.up.arrow.down", 1.19, 0.98), ("list.bullet", 1.02, 0.75), ("folder.fill", 1.135, 0.92),
+        ("cube", 1.0, 1.11), ("building.2", 1.02, 1.19), ("iphone", 0.69, 1.11), ("globe", 1.02, 1.02), ("printer", 1.125, 1.11),
+        ("chevron.right", 0.44, 0.86), ("paintpalette", 1.18, 0.98), ("circle.hexagongrid", 1.08, 1.01), ("magnifyingglass", 0.96, 0.96),
+        ("rotate.3d", 1.05, 1.05), ("plus.circle.fill", 1.02, 1.02),
+    ])
+    func sizesOfSymbols(_ name: String, _ width: Double, _ height: Double) {
+        let drawn = Screen { Image(systemName: name).font(.system(size: 100, weight: .semibold)) }.all.first { $0.attributes["path"] != nil }!.place
+        // The room at the sides of a symbol belongs to it, as it does to a letter.
+        #expect(abs(drawn.width - 18 - width * 100) < 7 && abs(drawn.height - height * 100) < 7, "\(name) is \((drawn.width - 18) / 100) by \(drawn.height / 100)")
+    }
+
+    @Test("A line is one pixel wide, also after the window went to another display") func pixels() {
+        let screen = Screen { VStack { Divider(); Text(verbatim: "a") } }
+        #expect(screen.boxes(.separator).map(\.height) == [1])
+        screen.session.resize(CGSize(width: 200, height: 400), displayScale: 4)
+        screen.session.update()
+        #expect(screen.boxes(.separator).map(\.height) == [0.25])
     }
 }

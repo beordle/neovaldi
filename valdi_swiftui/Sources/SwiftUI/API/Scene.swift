@@ -24,11 +24,15 @@ public enum UserInterfaceSizeClass: Hashable, Sendable { case compact, regular }
 
 private enum ScenePhaseKey: EnvironmentKey { static let defaultValue = ScenePhase.active }
 private enum SizeClassKey: EnvironmentKey { static let defaultValue: UserInterfaceSizeClass? = nil }
+private enum DisplayScaleKey: EnvironmentKey { static let defaultValue: CGFloat = 1 }
 private enum OpenURLKey: EnvironmentKey { static var defaultValue: OpenURLAction { MainActor.assumeIsolated { UncheckedBox(OpenURLAction { _ in .discarded }) }.value } }
 private enum OpenedURLsKey: EnvironmentKey { static var defaultValue: OpenedURLs? { nil } }
 extension EnvironmentValues {
     public var scenePhase: ScenePhase { get { self[ScenePhaseKey.self] } set { self[ScenePhaseKey.self] = newValue } }
     public var horizontalSizeClass: UserInterfaceSizeClass? { get { self[SizeClassKey.self] } set { self[SizeClassKey.self] = newValue } }
+    /// The pixels to a point, and the width of one.
+    public var displayScale: CGFloat { get { self[DisplayScaleKey.self] } set { self[DisplayScaleKey.self] = newValue } }
+    public var pixelLength: CGFloat { 1 / displayScale }
     public var openURL: OpenURLAction { get { self[OpenURLKey.self] } set { self[OpenURLKey.self] = newValue } }
     var openedURLs: OpenedURLs? { get { self[OpenedURLsKey.self] } set { self[OpenedURLsKey.self] = newValue } }
 }

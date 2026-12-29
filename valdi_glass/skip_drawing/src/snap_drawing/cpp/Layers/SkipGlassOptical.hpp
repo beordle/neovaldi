@@ -115,10 +115,10 @@ struct SkipOpticalState {
     float blur_lod = 1.5f;
     valdi_glass::Vec4 glass_tint = {1.0f, 1.0f, 1.0f, 0.12f};
     float rim_intensity = 0.80f;
-    float saturation = 1.34f;
+    float saturation = 1.0f;
     uint32_t merge_group = 0;       // >0 smoothly fuses sibling glass nodes (smin Metaball)
     float inner_bevel_width = 2.8f;
-    float vibrancy_lift = 0.014f;
+    float vibrancy_lift = 0.0f;
     float edr_specular_gain = 1.35f;
     float inner_shadow_strength = 0.06f;
     float outer_stroke_alpha = 0.0f;

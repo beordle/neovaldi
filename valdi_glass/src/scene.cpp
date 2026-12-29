@@ -797,7 +797,7 @@ bool in_rounded_rect(float x, float y, float rx, float ry, float rw, float rh, f
 }
 
 // The body of a glass over a backdrop of one colour, as glass_interior_fs draws it: the backdrop
-// through the vibrancy matrix, under the tint, with the sheen that fades down the glass. A blurred
+// through the vibrancy matrix, under the tint, with the sheen that fades down any but a liquid one. A blurred
 // backdrop of one colour is that colour; what else lies under the glass (content, another glass's
 // rim) is not known here, nor are the bevel, the rim light and the grain.
 Rgb glass_body_color(const GlassInstance& g, Rgb bg, float v) {
@@ -806,6 +806,14 @@ Rgb glass_body_color(const GlassInstance& g, Rgb bg, float v) {
     const float sat = g.saturation * 1.06f + (std::max(std::min(g.saturation, 1.12f), g.saturation * 0.90f) - g.saturation * 1.06f) * bright;
     const float lift = (g.vibrancy_lift + 0.014f) + (g.vibrancy_lift * 0.55f - (g.vibrancy_lift + 0.014f)) * bright;
     const auto vibrant = [&](float c) { return std::max(luma + (c - luma) * sat + lift, -0.75f); };
+    if (((g.flags >> kGlassProfileShift) & kGlassProfileMask) == static_cast<uint32_t>(GlassProfile::Liquid)) {
+        // liquid_body
+        const auto channel = [&](float c, float tint) {
+            const float through = srgb_encode(std::max(luma + (c - luma) * g.saturation + g.vibrancy_lift, 0.0f));
+            return srgb_to_linear(through + (srgb_encode(tint) - through) * g.tint_a, 0.0f, 0.0f).r;
+        };
+        return {channel(bg.r, g.tint_r), channel(bg.g, g.tint_g), channel(bg.b, g.tint_b)};
+    }
     const Rgb through{vibrant(bg.r), vibrant(bg.g), vibrant(bg.b)};
     Rgb c = mix(through, {g.tint_r, g.tint_g, g.tint_b}, g.tint_a);
     const float inv = 1.0f - std::clamp(v, 0.0f, 1.0f);

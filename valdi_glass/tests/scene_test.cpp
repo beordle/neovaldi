@@ -403,10 +403,9 @@ TEST(GlassSceneEdgeColors, AGlassOverAnEdgeShowsItsTintedBody) {
     const SurfaceEdgeColors edges = scene.edge_colors();
     // Linear 0.04 is sRGB 56.
     expectSrgb(edges.top, 56.0f, 56.0f, 56.0f);
-    // The saturation of a dark backdrop is times 1.06 and its lift 0.014: a grey stays grey, at
-    // 0.054; under the tint 0.054 * 0.2 + 0.9 * 0.8 = 0.7308, which is sRGB 222. The sheen is
-    // nothing this far down the glass. The sheet covers fourteen of the sixteen places.
-    const float mean = (14.0f * 222.06f + 2.0f * 56.0f) / 16.0f;
+    // The tint of a liquid glass is laid over it in display values: 0.9 is sRGB 243.4, so
+    // 56.4 * 0.2 + 243.4 * 0.8 = 206. The sheet covers fourteen of the sixteen places.
+    const float mean = (14.0f * 206.0f + 2.0f * 56.0f) / 16.0f;
     expectSrgb(edges.bottom, mean, mean, mean);
 }
 
@@ -761,7 +760,7 @@ TEST(BlurKernels, ShaderHasTheShapeThePlannerCountedWith) {
     EXPECT_NE(glass.find("let r_str = g.refract_strength * refract_scale * (1.0 + 0.22 * press_pulse);"), std::string::npos);
     EXPECT_NE(glass.find("let refract_scale = select(1.0, 0.35, is_nested_flag);"), std::string::npos);
     EXPECT_NE(glass.find("let disp_out = bend_outer * r_str * 1.15;"), std::string::npos);
-    EXPECT_NE(glass.find("let disp_in = bend_inner * r_str * 0.55;"), std::string::npos);
+    EXPECT_NE(glass.find("let disp_in = bend_inner * r_str * select(0.55, 1.15, liquid && !is_lens);"), std::string::npos);
     EXPECT_NE(glass.find("let disp = select(0.08, 0.055, profile_mode == GLASS_PROFILE_CRYSTAL) * bend_outer * refract_scale;"), std::string::npos);
     EXPECT_DOUBLE_EQ(FramePlanner::kGlassRefractReachPerStrength, 1.22 * 1.15 * 1.08);
     const std::string jfa = body("jfa_comp_fs");

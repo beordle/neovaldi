@@ -83,19 +83,24 @@ private struct SearchModifier: PrimitiveModifier {
     }
     override func unmount() { side.unmount() }
 }
+private enum SearchFieldKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// What it asks for is easier to read there than in other fields.
+    var isSearchField: Bool { get { self[SearchFieldKey.self] } set { self[SearchFieldKey.self] = newValue } }
+}
 private struct SearchField: View {
     let text: Binding<String>
     let prompt: String
     @Environment(\.locale) private var locale
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").imageScale(.small).foregroundStyle(Color.secondary)
-            TextField(prompt.isEmpty ? (locale.identifier.hasPrefix("zh") ? "搜索" : "Search") : prompt, text: text).submitLabel(.search)
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.primary)
+            TextField(prompt.isEmpty ? (locale.identifier.hasPrefix("zh") ? "搜索" : "Search") : prompt, text: text).submitLabel(.search).environment(\.isSearchField, true)
             if !text.wrappedValue.isEmpty {
                 Button { text.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").imageScale(.small).foregroundStyle(Color.secondary) }.accessibilityLabel(locale.identifier.hasPrefix("zh") ? "清除" : "Clear")
             }
         }
-        .padding(.horizontal, 10).frame(height: 36).background(Color.fill, in: Capsule()).padding(.horizontal, 16).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 12).frame(height: 44).background(Color.faintFill, in: Capsule()).padding(.horizontal, 16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.groupedBackground)
     }
 }

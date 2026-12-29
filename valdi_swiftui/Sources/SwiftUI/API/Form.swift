@@ -226,7 +226,7 @@ private struct SectionStack<Content: View>: ContainerView {
                 for (index, row) in places.rows.enumerated() {
                     show(row.item, row.traits, row.frame.offsetBy(dx: -places.card.minX, dy: -places.card.minY), row.place, offer(frame.width, row.traits.insets ?? Self.inset), &card)
                     if index > 0 {
-                        card.add(row.item.elementID("separator"), "view", CGRect(x: Self.inset.leading, y: row.frame.minY - places.card.minY, width: row.frame.width - Self.inset.leading, height: 0.5),
+                        card.add(row.item.elementID("separator"), "view", CGRect(x: Self.inset.leading, y: row.frame.minY - places.card.minY, width: row.frame.width - Self.inset.leading, height: environment.pixelLength),
                                  ["background": .string(Color.separator.resolved(in: environment).css)])
                     }
                 }

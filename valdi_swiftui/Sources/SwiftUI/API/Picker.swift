@@ -78,12 +78,12 @@ private struct Segments<Content: View>: ContainerView {
         guard !items.isEmpty else { return }
         let each = frame.width / CGFloat(items.count)
         pass.add(elementID("track"), "view", frame, [
-            "background": .string(Color.fill.resolved(in: environment).css), "borderRadius": .number(Double(height / 2)), "squircleN": .number(2),
+            "background": .string(Color.faintFill.resolved(in: environment).css), "borderRadius": .number(Double(height / 2)), "squircleN": .number(4),
             "opacity": .number(environment.isEnabled ? 1 : 0.5), "accessibilityCategory": .string("radio-group"),
         ]) { track in
             if let index = items.firstIndex(where: { $0.tag() == node.view.selected }) {
                 track.add(elementID("thumb"), "view", CGRect(x: CGFloat(index) * each + inset, y: inset, width: each - 2 * inset, height: height - 2 * inset), [
-                    "background": .string(Color.thumb.resolved(in: environment).css), "borderRadius": .number(Double(height / 2 - inset)), "squircleN": .number(2),
+                    "background": .string(Color.thumb.resolved(in: environment).css), "borderRadius": .number(Double(height / 2 - inset)), "squircleN": .number(4),
                     "boxShadow": .string("0 2 6 rgba(0, 0, 0, 0.12)"),
                 ])
             }

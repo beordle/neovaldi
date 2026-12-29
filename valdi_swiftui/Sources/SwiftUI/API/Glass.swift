@@ -15,10 +15,8 @@ struct GlassPaint: Equatable {
             "glassMode": .string("frosted"), "glassTint": .string(tint.css), "glassBlurRadius": .number(blur), "bevelWidth": .number(bevel),
             "refractStrength": .number(refraction), "rimIntensity": .number(rim), "hasShadow": .bool(hasShadow),
         ]
-        if bevel == 0 {
-            attributes["edrSpecularGain"] = .number(0)
-            attributes["innerShadowStrength"] = .number(0)
-        }
+        attributes["innerShadowStrength"] = .number(0)
+        if bevel == 0 { attributes["edrSpecularGain"] = .number(0) }
         if opacity < 1 { attributes["opacity"] = .number(opacity) }
         return attributes
     }
@@ -57,11 +55,11 @@ struct GlassStyle: ShapeStyle {
     let glass: Glass
     func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
         let isDark = environment.colorScheme == .dark
-        let base = isDark ? Color(white: 0.12, opacity: glass.isClear ? 0.16 : 0.5) : Color(white: 1, opacity: glass.isClear ? 0.12 : 0.62)
+        let base = isDark ? Color(white: 1, opacity: glass.isClear ? 0.04 : 0.125) : Color(white: 1, opacity: glass.isClear ? 0.12 : 0.62)
         let tint = glass.color.map { $0.opacity(glass.isClear ? 0.35 : 0.7) } ?? base
         let isPressed = glass.isInteractive && environment.isPressed
-        return _ResolvedStyle(paint: .glass(GlassPaint(tint: tint.resolved(in: environment), blur: glass.isClear ? 0.4 : 1.45, bevel: 10,
-                                                       refraction: isPressed ? 19 : 10, rim: isPressed ? 1.2 : 0.85, hasShadow: true)))
+        return _ResolvedStyle(paint: .glass(GlassPaint(tint: tint.resolved(in: environment), blur: glass.isClear ? 0.4 : 3, bevel: 20,
+                                                       refraction: isPressed ? 30 : 22, rim: isPressed ? 1.3 : 1)))
     }
 }
 private enum IsPressedKey: EnvironmentKey { static let defaultValue = false }

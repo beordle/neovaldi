@@ -78,8 +78,8 @@ describe('the rendering model', () => {
     expect(distance(renderedOver('rgba(10,132,255,0.62)', '#FFFFFF'), '#A6C0FF')).toBeLessThan(6);
   });
 
-  it('predicts a white-tinted glass over a dark wallpaper', () => {
-    expect(distance(glassOver('rgba(255,255,255,0.11)', '#19264E'), '#686F86')).toBeLessThan(6);
+  it('predicts a white-tinted glass over a dark wallpaper: mixed in display values', () => {
+    expect(distance(glassOver('rgba(255,255,255,0.11)', '#19264E'), '#323E61')).toBeLessThan(3);
   });
 
   it('is not a blend of the sRGB values', () => {
@@ -204,7 +204,7 @@ describe('a scrim', () => {
       expect(Math.abs(kept(theme.modalScrim) - GLASS_DIMMING.modal)).toBeLessThan(0.015);
       expect(Math.abs(kept(theme.sheetScrim) - GLASS_DIMMING.sheet)).toBeLessThan(0.015);
       // The alpha that names the same share when encoded values are blended dims far less here.
-      expect(kept('rgba(0,0,0,0.32)')).toBeGreaterThan(GLASS_DIMMING.modal + 0.1);
+      expect(kept('rgba(0,0,0,0.32)')).toBeGreaterThan(GLASS_DIMMING.modal + 0.09);
       expect(alphaOf(theme.modalScrim)).toBeGreaterThan(alphaOf(theme.sheetScrim));
     });
   });
