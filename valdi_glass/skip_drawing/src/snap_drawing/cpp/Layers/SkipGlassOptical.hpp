@@ -3,8 +3,10 @@
 #include "valdi_glass/external_texture.hpp"
 #include "valdi_glass/scene.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace snap::drawing {
@@ -123,6 +125,10 @@ struct SkipOpticalState {
     float bevel_width = 10.0f;
     float refract_strength = 10.0f;
     float blur_lod = 1.5f;
+    // The larger of the blurs that an animation goes from and to. A spring swings past its end, but
+    // a glass is not blurred further than it was asked to be: a little past the usual levels would
+    // cost the frame a deeper capture (valdi_glass::FramePlanner::kUsualBlurLod).
+    float most_blur_lod = std::numeric_limits<float>::infinity();
     valdi_glass::Vec4 glass_tint = {1.0f, 1.0f, 1.0f, 0.12f};
     float rim_intensity = 0.80f;
     float saturation = 1.0f;
@@ -232,6 +238,8 @@ struct SkipOpticalState {
     float prev_abs_x = 0.0f;
     float prev_abs_y = 0.0f;
     uint64_t motion_pass = 0;
+
+    float drawn_blur_lod() const { return std::min(blur_lod, most_blur_lod); }
 
     // Whether the glass is a clear lens rather than frosted. `glassMode` says so. Content that
     // does not set it gets the legacy default, by its blur (valdi_glass::legacy_glass_is_lens).

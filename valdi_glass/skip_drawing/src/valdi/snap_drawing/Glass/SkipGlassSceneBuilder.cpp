@@ -515,7 +515,7 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     // ends at the bare backdrop needs an opacity field in the instance; until then the tint,
     // bend and edge lighting fade and the blur holds.
     g.refract_strength = space.length(opt.refract_strength) * effOpacity;
-    g.blur_lod = opt.blur_lod;
+    g.blur_lod = opt.drawn_blur_lod();
     g.tint_r = opt.glass_tint.r;
     g.tint_g = opt.glass_tint.g;
     g.tint_b = opt.glass_tint.b;
@@ -1296,7 +1296,7 @@ void SceneWriter::drawJfaGlass(const DrawnLayer& d) {
     }
     jg.bevel_width = d.at.space.length(opt.bevel_width);
     jg.refract_strength = d.at.space.length(opt.refract_strength) * d.glassOpacity;
-    jg.blur_lod = opt.blur_lod;
+    jg.blur_lod = opt.drawn_blur_lod();
     jg.rim_intensity = opt.rim_intensity * d.glassOpacity;
     jg.tint_r = opt.glass_tint.r;
     jg.tint_g = opt.glass_tint.g;
