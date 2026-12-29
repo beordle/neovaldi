@@ -140,7 +140,7 @@ private struct Searchable: ViewModifier {
             ForEach(tokens) { token in Button { token.act(); text.wrappedValue = "" } label: { token.view.frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.plain) }
             if let suggestions = settings.suggestions { suggestions }
         }
-        .listStyle(.plain).environment(\.completeSearch) { text.wrappedValue = $0; isDone = true; isFocused = false }
+        .listStyle(.plain).environment(\.searchSuggestionsPlacement, .content).environment(\.completeSearch) { text.wrappedValue = $0; isDone = true; isFocused = false }
     }
 }
 private enum SearchIsOnGlassKey: EnvironmentKey { static let defaultValue = false }
@@ -256,6 +256,17 @@ extension View {
     nonisolated public func searchable<S: StringProtocol>(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S) -> some View {
         modifier(Searchable(text, isPresented, placement, String(prompt)))
     }
+    /// In older code the suggestions are given with the field.
+    nonisolated public func searchable<S: View>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder suggestions: () -> S) -> some View {
+        searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions)
+    }
+    nonisolated public func searchable<S: View>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder suggestions: () -> S) -> some View {
+        searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions)
+    }
+    @_disfavoredOverload
+    nonisolated public func searchable<V: View, S: StringProtocol>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder suggestions: () -> V) -> some View {
+        searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions)
+    }
 
     // MARK: Tokens
     nonisolated private func searchable<C: RandomAccessCollection & RangeReplaceableCollection>(_ text: Binding<String>, _ tokens: Binding<C>, _ suggested: Binding<C>?, _ given: Binding<Bool>?, _ placement: SearchFieldPlacement,
@@ -338,6 +349,11 @@ extension View {
     }
     nonisolated public func searchToolbarBehavior(_ behavior: SearchToolbarBehavior) -> some View { search { $0.isMinimized = behavior.isMinimized } }
     nonisolated public func searchPresentationToolbarBehavior(_ behavior: SearchPresentationToolbarBehavior) -> some View { search { $0.keepsBar = behavior.keepsBar } }
+}
+private enum SuggestionsPlacementKey: EnvironmentKey { static var defaultValue: SearchSuggestionsPlacement { .automatic } }
+extension EnvironmentValues {
+    /// In what a search proposes, where that stands.
+    public internal(set) var searchSuggestionsPlacement: SearchSuggestionsPlacement { get { self[SuggestionsPlacementKey.self] } set { self[SuggestionsPlacementKey.self] = newValue } }
 }
 public struct SearchSuggestionsPlacement: Equatable, Sendable {
     let value: Int

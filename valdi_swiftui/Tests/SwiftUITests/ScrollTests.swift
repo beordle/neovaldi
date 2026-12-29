@@ -119,7 +119,7 @@ import Testing
         // It waits below the spinner.
         #expect(screen.text("count 0").minY == place + 60)
         open.yield()
-        for _ in 0..<100 where !screen.texts.contains("count 1") { try await Task.sleep(for: .milliseconds(5)); screen.session.update() }
+        for _ in 0..<100 where !(screen.texts.contains("count 1") && screen.text("count 1").minY == place) { try await Task.sleep(for: .milliseconds(5)); screen.session.update() }
         #expect(screen.text("count 1").minY == place)
     }
 }

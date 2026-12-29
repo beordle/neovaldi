@@ -26,7 +26,8 @@ public struct TableColumn<RowValue: Identifiable, Sort: SortComparator, Content:
     public typealias TableRowValue = RowValue
     public typealias TableColumnSortComparator = Sort
     public typealias TableColumnBody = Never
-    nonisolated(unsafe) private let label: Label, content: (RowValue) -> Content, comparator: Sort?
+    nonisolated(unsafe) private let label: Label, content: (RowValue) -> Content
+    private let comparator: Sort?
     private var least: CGFloat?, most: CGFloat?
     nonisolated fileprivate init(label: Label, comparator: Sort?, content: @escaping (RowValue) -> Content) { (self.label, self.comparator, self.content) = (label, comparator, content) }
     public var _parts: [_TableColumnPart<RowValue>] { [_TableColumnPart(label: AnyView(label), cell: { AnyView(content($0)) }, comparator: comparator, least: least, most: most)] }
