@@ -1,5 +1,7 @@
 import { GlassAnchor, anchorOfTap } from 'glass_kit/src/GlassAnchor';
 import { GlassDeferred } from 'glass_kit/src/GlassDeferred';
+import { GlassDisclosure } from 'glass_kit/src/GlassDisclosure';
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
@@ -205,6 +207,57 @@ export class GlassDeferredSpecimen extends StatefulComponent<{}, DeferredSpecime
         flexBasis={0}
       />
     </layout>;
+  }
+}
+
+// --- GlassDisclosure ---
+
+const DISCLOSED_LINES = ['内容第一次展开时才构建，', '高度由它自己量出，', '展开途中可以再点一次收回。'];
+/** The row and what it discloses: the place is kept, since a specimen does not change its height. */
+const DISCLOSURE_HEIGHT = height.control + spacing.gap + noteHeight(DISCLOSED_LINES.length);
+
+export const GLASS_DISCLOSURE_SPECIMEN_HEIGHT = rowsHeight(DISCLOSURE_HEIGHT);
+
+interface DisclosureSpecimenState {
+  open: boolean;
+}
+
+/** A row that discloses three lines under it. */
+export class GlassDisclosureSpecimen extends StatefulComponent<{}, DisclosureSpecimenState> {
+  private readonly themeSource = new GlassThemeSource(this);
+  state: DisclosureSpecimenState = { open: true };
+
+  private onToggle = (): void => {
+    this.setState({ open: !this.state.open });
+  };
+
+  onRender(): void {
+    const { open } = this.state;
+    const { primaryText } = this.themeSource.resolve();
+    <SpecimenRow height={DISCLOSURE_HEIGHT} last={true}>
+      <SpecimenCase caption={`open=${open}`} height={DISCLOSURE_HEIGHT} last={true}>
+        <layout width="100%" height={DISCLOSURE_HEIGHT} flexDirection="column">
+          <GlassPlatter
+            height={height.control}
+            borderRadius={radius.inset}
+            paddingLeft={spacing.tilePadding}
+            paddingRight={spacing.tilePadding}
+            marginBottom={spacing.gap}
+            flexDirection="row"
+            alignItems="center"
+            justifyContent="space-between"
+            accessibilityLabel={open ? '收起' : '展开'}
+            onTap={this.onToggle}
+          >
+            <label {...type.body} value="展开的一段内容" color={primaryText} />
+            <GlassIcon name={open ? 'chevronUp' : 'chevronDown'} size={type.body.height} color={primaryText} />
+          </GlassPlatter>
+          <GlassDisclosure open={open}>
+            <SpecimenNote lines={DISCLOSED_LINES} />
+          </GlassDisclosure>
+        </layout>
+      </SpecimenCase>
+    </SpecimenRow>;
   }
 }
 

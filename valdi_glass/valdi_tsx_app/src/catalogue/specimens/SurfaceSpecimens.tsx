@@ -1,5 +1,7 @@
 import { GLASS_JFA_SHAPES, GlassJfaShapeKind, GlassMaterial } from 'glass_kit/src/GlassAttributes';
 import { rgbNumber } from 'glass_kit/src/GlassColor';
+import { GlassEdgeFadeEdge } from 'glass_kit/src/GlassEdgeFade';
+import { GlassEdgeFadeScrim } from 'glass_kit/src/GlassEdgeFadeScrim';
 import { GlassMaterialName, GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { JfaGlass, LiquidGlass, MeshGradient, OpticalView, VariableBlur } from 'glass_kit/src/GlassSurface';
@@ -222,6 +224,38 @@ export class VariableBlurSpecimen extends Component {
           <VariableBlur height={BLUR_BAND_HEIGHT} borderRadius={radius.inset} varBlurMaxLod={level} justifyContent="center">
             <label {...type.labelStrong} value="Aa 文字" textAlign="center" color={theme.primaryText} />
           </VariableBlur>
+        </SpecimenCase>;
+      })}
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassEdgeFadeScrim ---
+
+const FADE_STAGE_HEIGHT = height.control * 3;
+const FADE_BAND_HEIGHT = height.control;
+const FADE_EDGES: GlassEdgeFadeEdge[] = ['top', 'bottom'];
+const FADE_LINES = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 行 · 可滚动`);
+
+export const GLASS_EDGE_FADE_SCRIM_SPECIMEN_HEIGHT = rowsHeight(FADE_STAGE_HEIGHT);
+
+/** The band over the top and over the bottom of a list that scrolls under it. */
+export class GlassEdgeFadeScrimSpecimen extends Component {
+  private readonly themeSource = new GlassThemeSource(this);
+
+  onRender(): void {
+    const theme = this.themeSource.resolve();
+    <SpecimenRow height={FADE_STAGE_HEIGHT} last={true}>
+      {FADE_EDGES.forEach((edge, index) => {
+        <SpecimenCase caption={`edge=${edge}`} height={FADE_STAGE_HEIGHT} last={index === FADE_EDGES.length - 1}>
+          <view width="100%" height={FADE_STAGE_HEIGHT} borderRadius={radius.inset} slowClipping={true}>
+            <scroll width="100%" height={FADE_STAGE_HEIGHT}>
+              {FADE_LINES.forEach(line => {
+                <label key={line} {...type.labelStrong} value={line} textAlign="center" color={theme.primaryText} />;
+              })}
+            </scroll>
+            <GlassEdgeFadeScrim edge={edge} height={FADE_BAND_HEIGHT} dark={!theme.isLight} />
+          </view>
         </SpecimenCase>;
       })}
     </SpecimenRow>;

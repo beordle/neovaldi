@@ -71,8 +71,8 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 材质 | `GlassMaterials.ts` | 按角色命名的光学预设 |
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
-| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassWheelPicker`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassCoverFlow`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassTable`、`GlassGauge`、`GlassSpinner`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
-| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassMenuHost.tsx`、`GlassMenuStore.ts`、`GlassMenuMorph.ts`、`GlassPopover.tsx`、`GlassMatchedPortal.tsx`、`GlassMatchedGeometry.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
+| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassWheelPicker`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassCoverFlow`、`GlassFluidShellWall`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassTable`、`GlassGauge`、`GlassSpinner`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
+| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassMenuHost.tsx`、`GlassMenuStore.ts`、`GlassMenuMorph.ts`、`GlassPopover.tsx`、`GlassMatchedPortal.tsx`、`GlassMatchedGeometry.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassDisclosure.tsx`、`GlassDisclosurePhase.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
@@ -200,6 +200,16 @@ export class SaveBar extends Component<SaveBarViewModel> {
 ```tsx
 <VariableBlur width="100%" height={46} varBlurMaxLod={2.2} />;
 ```
+
+### `GlassEdgeFadeScrim`、`GlassEdgeFadeScrimViewModel`、`GlassEdgeFadeEdge`
+
+滚动内容在视口上缘或下缘渐渐模糊、褪去的一条带子，放在滚动视图的后面、同一个父元素里；它不接触摸。必填 `edge`（`'top'` 或 `'bottom'`）和 `height`（带子多高，点）。可选：`offset`（离那条边多远，如安全区，默认 0）、`dark`（周围是否深色，决定默认的罩色）、`tintColor`（`"245, 247, 253"` 这样的 RGB，或完整的颜色）、`maxLod`（最深处的模糊级别，默认 2.6）。
+
+```tsx
+<GlassEdgeFadeScrim edge="top" height={64} offset={safeTop} dark={!theme.isLight} />;
+```
+
+`resolveEdgeFadeScrim(viewModel)`（→ `ResolvedEdgeFadeScrim`）给出它交给 `VariableBlur` 的渐变方向、模糊级别与罩色；它在不含 JSX 的 `GlassEdgeFade.ts` 里，可单独测试。
 
 ### `OpticalImage`
 
@@ -740,6 +750,23 @@ private onSort = (sort: GlassTableSort): void => {
 
 排法是纯函数，自己做样子不同的封面流时也能用：`computeCoverFlowLayout(viewportWidth, options?)`（`GlassCoverFlowLayoutOptions` → `GlassCoverFlowLayout`：每张的宽高、间距、步距、两边留空）、`coverFlowCardPose(index, scrollX, stride, pressed, options?)`（`GlassCoverFlowPoseOptions` → `GlassCoverFlowPose`：大小、斜度、下沉、不透明度、边缘亮度）、`coverFlowNearestIndex(scrollX, stride, count)`、`coverFlowProjectedIndex(scrollX, velocityX, stride, count)`（带速度松手后停在哪张）。
 
+### `GlassFluidShellWall`、`GlassFluidShellWallViewModel`、`GlassFluidShellItemContext`
+
+一墙卡片共用一块玻璃：焦点到哪张，玻璃就流到哪张，后面拖着的一块稍后跟上，两块在途中融成一体。必填 `count` 和 `renderItem(ctx)`（画第几张的内容；`ctx` 是 `GlassFluidShellItemContext`：`index`、`focused`、`width`、`height`、`radius`、`palette`）。
+
+- 墙自己决定高度：宽度取 `width`，不给就量出来；`columns` 不给时窄处 3 列、宽处 4 列。
+- `focusedIndex`（受控）或 `initialFocusedIndex`；`onFocusChange`。`activateMode` 默认 `'second-tap'`：第一下让玻璃过来，再点一下才 `onActivateItem(index, rect)`；`'immediate'` 一下就打开。`onLongPressItem`。
+- `scrubEnabled`：手指划过墙面时玻璃一路跟着。墙放在竖向滚动视图里时不要开，否则抢走滚动。
+- `itemKeys`：稳定的键，也决定每张分到的配色。`dark`、`tokens`（盖过默认令牌的一部分）、`mergeGroup`（同屏有别的融合玻璃时换一个号）、`reduceMotion`。
+
+```tsx
+<GlassFluidShellWall count={SITES.length} itemKeys={SITE_IDS} dark={!theme.isLight} onActivateItem={this.onOpen} renderItem={this.renderSite} />;
+```
+
+令牌（`GlassFluidShellTokens`，其中玻璃的光学是 `GlassFluidShellOptics`）由 `fluidShellTokens(dark?, overrides?)` 给出，两套默认是 `GLASS_FLUID_SHELL_TOKENS_DARK` 和 `GLASS_FLUID_SHELL_TOKENS_LIGHT`。配色 `GlassFluidShellPalette` 由 `fluidShellPaletteFor(key)` 从 `GLASS_FLUID_SHELL_PALETTES` 里取，同一个键总是同一套。
+
+排法是纯函数：`computeFluidShellGridLayout(width, count, tokens, overrides?)`（→ `GlassFluidShellGridLayout`，含总高 `totalHeight`）、`fluidShellCellRect(layout, index)`（→ `GlassFluidShellRect`）、`fluidShellIndexAt(layout, count, x, y)`（手指下面是第几张）、`fluidShellRectAround(cell, tokens)` 与 `fluidShellTailRect(shell, tokens)`（壳与跟在后面那块的位置）。
+
 ### `GlassPickUp`、`GlassPickUpViewModel`、`GlassHeld`、`GlassPickUpId`、`GlassTurn`、`GLASS_PICK_UP_VEIL`
 
 一堆东西里拿起一件细看，再放回原处：作品、商品、模板的列表进大图。铺满所在元素；拿起的那件浮到一层纱上面，其余变暗变虚，手指能转动它，点一下任意处或按 Escape 就放回去。摆成什么样、画什么，都由你定。
@@ -955,6 +982,18 @@ this.places.launch({ id: message.id, from: composerRect, payload: message });
 `GlassSelectStore` 是一个 `GlassStore<GlassSelectPresentation | undefined>`，装着打开着的（或正在离场的）那一列：属于哪个选择框（`source`，一个 `GlassSelectSource`）、`anchor`、`options`、`value`、`highlighted`、`open`，以及每次打开都不同的 `serial`。同一时刻只有一列开着，所以一个应用一个。它打开时把自己放上 `glassKeys` 的栈顶，关闭时取下。`present(source, anchor, options, value)` 打开，`update` 跟上选项的变化，`choose(index)` 选中并关闭，`highlight(index)`、`dismiss(source?)`、`isOpenFor(source)`。`GlassSelect` 已经用好了它；自己写一个样子不同的字段（比如工具栏里的图标）时，实现 `GlassSelectSource` 并调 `present` 就能用同一个列表。
 
 `selectListHeight(content, anchor, bounds, gap)`：内容高 `content` 的列表挂在 `anchor` 旁边时的高度，两边都放不下时是较宽裕那边的空间。
+
+### `GlassDisclosure`、`GlassDisclosureViewModel`
+
+展开与收起的一段内容：展开时先量出内容的自然高度，再用弹簧把高度走过去；停住后高度放开，里面还能再展开别的。必填 `open`，内容写成子元素；收起后内容不在树里。可选：`spring`（默认 `DEFAULT_DISCLOSURE_SPRING`）、`slideOffset`（收起时内容上移多少，默认 -6）、`resetKey`（变了就直接到位、不走动画，用于被复用的列表行）、`onPhaseChange(phase)`。
+
+```tsx
+<GlassDisclosure open={this.state.open}>
+  <label {...GLASS_METRICS.type.body} value="细节" color={theme.primaryText} />
+</GlassDisclosure>;
+```
+
+它处在 `GlassDisclosurePhase` 的五个阶段之一：`closed`、`measuring`、`anchoring`、`animating`、`open`。途中又改了主意时下一步怎么走，由纯函数 `transitionDisclosureOnToggle(phase, open, lastHeight)`（→ `GlassDisclosureTransition`）决定，在不含 JSX 的 `GlassDisclosurePhase.ts` 里。
 
 ## 8. 主题
 
