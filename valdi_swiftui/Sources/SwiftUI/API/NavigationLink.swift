@@ -22,11 +22,10 @@ public struct NavigationLink<Label: View, Destination: View>: View {
     public var body: some View {
         let _ = follow()
         if isInForm, !isInBar {
-            HStack(spacing: 8) {
-                label.frame(maxWidth: .infinity, alignment: .leading)
-                if indicator != .hidden { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.tertiary).accessibilityHidden(true) }
-            }
-            .opacity(isLive ? 1 : 0.4)
+            label.frame(maxWidth: .infinity, alignment: .leading).opacity(isLive ? 1 : 0.4)
+            .modifier(RowModifier(part: .arrow(Group {
+                if indicator != .hidden { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.tertiary).opacity(isLive ? 1 : 0.4).accessibilityHidden(true) }
+            })))
             .modifier(RowModifier(part: .tap(isLive ? open : nil, value: value.map { AnyHashable($0) })))
         } else { Button(action: open) { label }.disabled(!isLive) }
     }

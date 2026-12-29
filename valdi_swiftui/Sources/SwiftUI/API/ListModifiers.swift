@@ -135,15 +135,13 @@ private struct BadgeModifier: ViewModifier {
     @Environment(\.badgeProminence) private var prominence
     func body(content: Content) -> some View {
         if isInForm {
-            HStack(spacing: 8) {
-                content
+            content.modifier(RowModifier(part: .badge(Group {
                 if let text {
-                    Spacer(minLength: 0)
                     if prominence == .increased {
                         Text(verbatim: text).font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 8).frame(minWidth: 24, minHeight: 24).background(Color.red, in: Capsule())
                     } else { Text(verbatim: text).foregroundStyle(prominence == .decreased ? Color.tertiary : .secondary) }
                 }
-            }
+            })))
         } else { content.modifier(TabBadgeModifier(text: text)) }
     }
 }
