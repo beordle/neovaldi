@@ -9,16 +9,16 @@ extension View {
         alertCard(Text(titleKey), isPresented, actions(), message())
     }
     nonisolated public func alert<A: View, T>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View {
-        alertCard(Text(titleKey), isPresented.with(data), data.map(actions), nil)
+        alertCard(Text(titleKey), isPresented.with(data), data.map(actions), nil, keeps: true)
     }
     nonisolated public func alert<A: View, M: View, T>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        alertCard(Text(titleKey), isPresented.with(data), data.map(actions), data.map(message))
+        alertCard(Text(titleKey), isPresented.with(data), data.map(actions), data.map(message), keeps: true)
     }
     nonisolated public func alert<A: View, T>(_ titleKey: LocalizedStringKey, item data: Binding<T?>, @ViewBuilder actions: (T) -> A) -> some View {
-        alertCard(Text(titleKey), data.isThere, data.wrappedValue.map(actions), nil)
+        alertCard(Text(titleKey), data.isThere, data.wrappedValue.map(actions), nil, keeps: true)
     }
     nonisolated public func alert<A: View, M: View, T>(_ titleKey: LocalizedStringKey, item data: Binding<T?>, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        alertCard(Text(titleKey), data.isThere, data.wrappedValue.map(actions), data.wrappedValue.map(message))
+        alertCard(Text(titleKey), data.isThere, data.wrappedValue.map(actions), data.wrappedValue.map(message), keeps: true)
     }
     @_disfavoredOverload
     nonisolated public func alert<S: StringProtocol, A: View>(_ title: S, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View {
@@ -30,19 +30,19 @@ extension View {
     }
     @_disfavoredOverload
     nonisolated public func alert<S: StringProtocol, A: View, T>(_ title: S, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View {
-        alertCard(Text(title), isPresented.with(data), data.map(actions), nil)
+        alertCard(Text(title), isPresented.with(data), data.map(actions), nil, keeps: true)
     }
     @_disfavoredOverload
     nonisolated public func alert<S: StringProtocol, A: View, M: View, T>(_ title: S, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        alertCard(Text(title), isPresented.with(data), data.map(actions), data.map(message))
+        alertCard(Text(title), isPresented.with(data), data.map(actions), data.map(message), keeps: true)
     }
     @_disfavoredOverload
     nonisolated public func alert<S: StringProtocol, A: View, T>(_ title: S, item data: Binding<T?>, @ViewBuilder actions: (T) -> A) -> some View {
-        alertCard(Text(title), data.isThere, data.wrappedValue.map(actions), nil)
+        alertCard(Text(title), data.isThere, data.wrappedValue.map(actions), nil, keeps: true)
     }
     @_disfavoredOverload
     nonisolated public func alert<S: StringProtocol, A: View, M: View, T>(_ title: S, item data: Binding<T?>, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        alertCard(Text(title), data.isThere, data.wrappedValue.map(actions), data.wrappedValue.map(message))
+        alertCard(Text(title), data.isThere, data.wrappedValue.map(actions), data.wrappedValue.map(message), keeps: true)
     }
     nonisolated public func alert<A: View>(_ title: Text, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View {
         alertCard(title, isPresented, actions(), nil)
@@ -51,16 +51,16 @@ extension View {
         alertCard(title, isPresented, actions(), message())
     }
     nonisolated public func alert<A: View, T>(_ title: Text, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View {
-        alertCard(title, isPresented.with(data), data.map(actions), nil)
+        alertCard(title, isPresented.with(data), data.map(actions), nil, keeps: true)
     }
     nonisolated public func alert<A: View, M: View, T>(_ title: Text, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        alertCard(title, isPresented.with(data), data.map(actions), data.map(message))
+        alertCard(title, isPresented.with(data), data.map(actions), data.map(message), keeps: true)
     }
     nonisolated public func alert<A: View, T>(_ title: Text, item data: Binding<T?>, @ViewBuilder actions: (T) -> A) -> some View {
-        alertCard(title, data.isThere, data.wrappedValue.map(actions), nil)
+        alertCard(title, data.isThere, data.wrappedValue.map(actions), nil, keeps: true)
     }
     nonisolated public func alert<A: View, M: View, T>(_ title: Text, item data: Binding<T?>, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        alertCard(title, data.isThere, data.wrappedValue.map(actions), data.wrappedValue.map(message))
+        alertCard(title, data.isThere, data.wrappedValue.map(actions), data.wrappedValue.map(message), keeps: true)
     }
     /// What the error says of itself: its title is what went wrong.
     nonisolated public func alert<E: LocalizedError, A: View>(isPresented: Binding<Bool>, error: E?, @ViewBuilder actions: () -> A) -> some View {
@@ -83,16 +83,16 @@ extension View {
         dialogCard(Text(titleKey), isPresented, titleVisibility, actions(), message())
     }
     nonisolated public func confirmationDialog<A: View, T>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View {
-        dialogCard(Text(titleKey), isPresented.with(data), titleVisibility, data.map(actions), nil)
+        dialogCard(Text(titleKey), isPresented.with(data), titleVisibility, data.map(actions), nil, keeps: true)
     }
     nonisolated public func confirmationDialog<A: View, M: View, T>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        dialogCard(Text(titleKey), isPresented.with(data), titleVisibility, data.map(actions), data.map(message))
+        dialogCard(Text(titleKey), isPresented.with(data), titleVisibility, data.map(actions), data.map(message), keeps: true)
     }
     nonisolated public func confirmationDialog<A: View, T>(_ titleKey: LocalizedStringKey, item data: Binding<T?>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: (T) -> A) -> some View {
-        dialogCard(Text(titleKey), data.isThere, titleVisibility, data.wrappedValue.map(actions), nil)
+        dialogCard(Text(titleKey), data.isThere, titleVisibility, data.wrappedValue.map(actions), nil, keeps: true)
     }
     nonisolated public func confirmationDialog<A: View, M: View, T>(_ titleKey: LocalizedStringKey, item data: Binding<T?>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        dialogCard(Text(titleKey), data.isThere, titleVisibility, data.wrappedValue.map(actions), data.wrappedValue.map(message))
+        dialogCard(Text(titleKey), data.isThere, titleVisibility, data.wrappedValue.map(actions), data.wrappedValue.map(message), keeps: true)
     }
     @_disfavoredOverload
     nonisolated public func confirmationDialog<S: StringProtocol, A: View>(_ title: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A) -> some View {
@@ -104,19 +104,19 @@ extension View {
     }
     @_disfavoredOverload
     nonisolated public func confirmationDialog<S: StringProtocol, A: View, T>(_ title: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View {
-        dialogCard(Text(title), isPresented.with(data), titleVisibility, data.map(actions), nil)
+        dialogCard(Text(title), isPresented.with(data), titleVisibility, data.map(actions), nil, keeps: true)
     }
     @_disfavoredOverload
     nonisolated public func confirmationDialog<S: StringProtocol, A: View, M: View, T>(_ title: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        dialogCard(Text(title), isPresented.with(data), titleVisibility, data.map(actions), data.map(message))
+        dialogCard(Text(title), isPresented.with(data), titleVisibility, data.map(actions), data.map(message), keeps: true)
     }
     @_disfavoredOverload
     nonisolated public func confirmationDialog<S: StringProtocol, A: View, T>(_ title: S, item data: Binding<T?>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: (T) -> A) -> some View {
-        dialogCard(Text(title), data.isThere, titleVisibility, data.wrappedValue.map(actions), nil)
+        dialogCard(Text(title), data.isThere, titleVisibility, data.wrappedValue.map(actions), nil, keeps: true)
     }
     @_disfavoredOverload
     nonisolated public func confirmationDialog<S: StringProtocol, A: View, M: View, T>(_ title: S, item data: Binding<T?>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        dialogCard(Text(title), data.isThere, titleVisibility, data.wrappedValue.map(actions), data.wrappedValue.map(message))
+        dialogCard(Text(title), data.isThere, titleVisibility, data.wrappedValue.map(actions), data.wrappedValue.map(message), keeps: true)
     }
     nonisolated public func confirmationDialog<A: View>(_ title: Text, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A) -> some View {
         dialogCard(title, isPresented, titleVisibility, actions(), nil)
@@ -125,23 +125,23 @@ extension View {
         dialogCard(title, isPresented, titleVisibility, actions(), message())
     }
     nonisolated public func confirmationDialog<A: View, T>(_ title: Text, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A) -> some View {
-        dialogCard(title, isPresented.with(data), titleVisibility, data.map(actions), nil)
+        dialogCard(title, isPresented.with(data), titleVisibility, data.map(actions), nil, keeps: true)
     }
     nonisolated public func confirmationDialog<A: View, M: View, T>(_ title: Text, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, presenting data: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        dialogCard(title, isPresented.with(data), titleVisibility, data.map(actions), data.map(message))
+        dialogCard(title, isPresented.with(data), titleVisibility, data.map(actions), data.map(message), keeps: true)
     }
     nonisolated public func confirmationDialog<A: View, T>(_ title: Text, item data: Binding<T?>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: (T) -> A) -> some View {
-        dialogCard(title, data.isThere, titleVisibility, data.wrappedValue.map(actions), nil)
+        dialogCard(title, data.isThere, titleVisibility, data.wrappedValue.map(actions), nil, keeps: true)
     }
     nonisolated public func confirmationDialog<A: View, M: View, T>(_ title: Text, item data: Binding<T?>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View {
-        dialogCard(title, data.isThere, titleVisibility, data.wrappedValue.map(actions), data.wrappedValue.map(message))
+        dialogCard(title, data.isThere, titleVisibility, data.wrappedValue.map(actions), data.wrappedValue.map(message), keeps: true)
     }
 
-    nonisolated fileprivate func alertCard(_ title: Text, _ isPresented: Binding<Bool>, _ actions: (any View)?, _ message: (any View)?) -> some View {
-        modifier(DialogModifier(isPresented: isPresented, isAnchored: false, title: title, message: message.map { AnyView(anyView: $0) }, actions: actions.map { AnyView(anyView: $0) }))
+    nonisolated fileprivate func alertCard(_ title: Text, _ isPresented: Binding<Bool>, _ actions: (any View)?, _ message: (any View)?, keeps: Bool = false) -> some View {
+        modifier(DialogModifier(isPresented: isPresented, isAnchored: false, title: title, message: message.map { AnyView(anyView: $0) }, actions: actions.map { AnyView(anyView: $0) }, keeps: keeps))
     }
-    nonisolated fileprivate func dialogCard(_ title: Text, _ isPresented: Binding<Bool>, _ titleVisibility: Visibility, _ actions: (any View)?, _ message: (any View)?) -> some View {
-        modifier(DialogModifier(isPresented: isPresented, isAnchored: true, title: titleVisibility == .visible ? title : nil, message: message.map { AnyView(anyView: $0) }, actions: actions.map { AnyView(anyView: $0) }))
+    nonisolated fileprivate func dialogCard(_ title: Text, _ isPresented: Binding<Bool>, _ titleVisibility: Visibility, _ actions: (any View)?, _ message: (any View)?, keeps: Bool = false) -> some View {
+        modifier(DialogModifier(isPresented: isPresented, isAnchored: true, title: titleVisibility == .visible ? title : nil, message: message.map { AnyView(anyView: $0) }, actions: actions.map { AnyView(anyView: $0) }, keeps: keeps))
     }
 }
 extension Binding where Value == Bool {
@@ -161,7 +161,7 @@ extension Optional: OptionalValue { nonisolated static var nothing: Self { nil }
 /// What a touch beside a dialog does.
 @MainActor final class CancelBox { var action: Element.Handler?; var isCancelling = false; nonisolated init() {} }
 
-/// An alert in the middle of the window, or a dialog that comes out of the view. While it shows, it says what it said when it came.
+/// An alert in the middle of the window, or a dialog that comes out of the view.
 private struct DialogModifier: ViewModifier {
     let isPresented: Binding<Bool>
     let isAnchored: Bool
@@ -169,14 +169,20 @@ private struct DialogModifier: ViewModifier {
     nonisolated(unsafe) let message: AnyView?, actions: AnyView?
     /// What follows on any of its buttons but the one that cancels.
     nonisolated(unsafe) var after: (() -> Void)?
+    /// Whether it says what it said when it came for as long as it shows: one about a value does, whatever becomes of that.
+    let keeps: Bool
     @State private var cancel = CancelBox()
-    nonisolated init(isPresented: Binding<Bool>, isAnchored: Bool, title: Text?, message: AnyView?, actions: AnyView?, after: (() -> Void)? = nil) {
-        self.after = after
+    @State private var said = Said()
+    private final class Said { var words: (title: Text?, message: AnyView?, actions: AnyView?)?; nonisolated init() {} }
+    nonisolated init(isPresented: Binding<Bool>, isAnchored: Bool, title: Text?, message: AnyView?, actions: AnyView?, after: (() -> Void)? = nil, keeps: Bool = false) {
+        (self.after, self.keeps) = (after, keeps)
         (self.isPresented, self.isAnchored, self.title, self.message, self.actions) = (isPresented, isAnchored, title, message, actions)
     }
     func body(content: Content) -> some View {
         let isPresented = isPresented, cancel = cancel, after = after, close = { isPresented.wrappedValue = false; if !cancel.isCancelling { after?() } }
-        PresentingView(content: content, presentation: isPresented.wrappedValue ? Presentation(kind: isAnchored ? .dialog : .alert, view: AlertCard(title: title, message: message, actions: actions, cancel: isAnchored ? cancel : nil, closes: after != nil), dismiss: close, cancel: {
+        if !isPresented.wrappedValue { said.words = nil } else if said.words == nil || !keeps { said.words = (title, message, actions) }
+        let (title, message, actions) = said.words ?? (title, message, actions)
+        return PresentingView(content: content, presentation: isPresented.wrappedValue ? Presentation(kind: isAnchored ? .dialog : .alert, view: AlertCard(title: title, message: message, actions: actions, cancel: isAnchored ? cancel : nil, closes: after != nil), dismiss: close, cancel: {
             // The action that cancels closes by itself.
             cancel.isCancelling = true
             defer { cancel.isCancelling = false }
