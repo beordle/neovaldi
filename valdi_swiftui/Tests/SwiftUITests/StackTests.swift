@@ -227,4 +227,12 @@ import Testing
         screen.send("onTap", toNamed: "返回")
         #expect(!screen.texts.contains("detail b") && screen.texts.contains("row b"))
     }
+    @Test func anItemOfABarCanBeHidden() {
+        struct Page: View { @State var isThere = false
+            var body: some View { NavigationStack { Button("more") { isThere = true }.toolbar { ToolbarItem(placement: .topBarTrailing) { Button("extra") {} }.hidden(!isThere) } } } }
+        let screen = Screen(CGSize(width: 400, height: 600)) { Page() }
+        #expect(!screen.texts.contains("extra"))
+        screen.send("onTap", to: "more")
+        #expect(screen.texts.contains("extra"))
+    }
 }

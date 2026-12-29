@@ -78,6 +78,8 @@ struct SafeArea { var inner, outer: CGRect }
     var targets: [AnyHashable] = []
     /// Views that want to know how much of them can be seen.
     var watched: [(place: CGRect, tell: (Double) -> Void)] = []
+    /// The sections of a list that its index leads to.
+    var index: [(label: Text, id: AnyHashable)] = []
 }
 
 /// The elements of a layout, gathered from the root down.

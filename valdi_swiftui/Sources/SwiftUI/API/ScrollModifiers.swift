@@ -30,6 +30,7 @@ struct ScrollSettings {
     var position: Position?
     var listeners: [Listener] = []
 
+    var paged: Bool { ((behavior as? AnyScrollTargetBehavior)?.base ?? behavior) is PagingScrollTargetBehavior }
     /// For the scroll views in the content of one.
     var inside: ScrollSettings {
         var settings = self
@@ -305,7 +306,33 @@ public struct ScrollTarget {
 }
 public protocol ScrollTargetBehavior {
     typealias TargetContext = ScrollTargetBehaviorContext
+    typealias Properties = ScrollTargetBehaviorProperties
+    typealias PropertiesContext = ScrollTargetBehaviorPropertiesContext
     @MainActor func updateTarget(_ target: inout ScrollTarget, context: TargetContext)
+    @MainActor func properties(context: PropertiesContext) -> Properties
+}
+extension ScrollTargetBehavior { public func properties(context: PropertiesContext) -> Properties { Properties() } }
+public struct ScrollTargetBehaviorProperties: Sendable {
+    /// Whether it prefers to come to rest sooner.
+    public var limitsScrolls = false
+    public init() {}
+}
+public struct ScrollTargetBehaviorPropertiesContext {
+    public let axes: Axis.Set
+    public let environment: EnvironmentValues
+}
+extension ScrollTargetBehavior {
+    /// Whether it says where to come to rest even where scrolling would by itself.
+    var alwaysRests: Bool {
+        let base: any ScrollTargetBehavior = (self as? AnyScrollTargetBehavior)?.base ?? self
+        return base is ViewAlignedScrollTargetBehavior || base is PagingScrollTargetBehavior
+    }
+}
+public struct AnyScrollTargetBehavior: ScrollTargetBehavior {
+    public var base: any ScrollTargetBehavior
+    public init(_ base: some ScrollTargetBehavior) { self.base = (base as? AnyScrollTargetBehavior)?.base ?? base }
+    public func updateTarget(_ target: inout ScrollTarget, context: TargetContext) { base.updateTarget(&target, context: context) }
+    public func properties(context: PropertiesContext) -> Properties { base.properties(context: context) }
 }
 public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
     public init() {}

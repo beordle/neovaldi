@@ -67,6 +67,8 @@ private enum LeastHeaderKey: EnvironmentKey { static let defaultValue: CGFloat? 
 private enum HeaderProminenceKey: EnvironmentKey { static let defaultValue = Prominence.standard }
 private enum SectionLinesKey: EnvironmentKey { static let defaultValue = SectionLines() }
 private enum ItemTintKey: EnvironmentKey { static var defaultValue: Color? { nil } }
+private enum IndexLabelKey: EnvironmentKey { static var defaultValue: Text? { nil } }
+private enum IndexVisibilityKey: EnvironmentKey { static let defaultValue = Visibility.automatic }
 private enum BadgeProminenceKey: EnvironmentKey { static let defaultValue = BadgeProminence.standard }
 extension EnvironmentValues {
     var listLook: ListLook {
@@ -78,6 +80,8 @@ extension EnvironmentValues {
     var listSectionSpacing: CGFloat? { get { self[SectionSpacingKey.self] } set { self[SectionSpacingKey.self] = newValue } }
     var listSectionMargins: RowTraits.Insets { get { self[SectionMarginsKey.self] } set { self[SectionMarginsKey.self] = newValue } }
     var sectionLines: SectionLines { get { self[SectionLinesKey.self] } set { self[SectionLinesKey.self] = newValue } }
+    var sectionIndexLabel: Text? { get { self[IndexLabelKey.self] } set { self[IndexLabelKey.self] = newValue } }
+    var sectionIndexVisibility: Visibility { get { self[IndexVisibilityKey.self] } set { self[IndexVisibilityKey.self] = newValue } }
     /// The color of the symbols in the rows of a list.
     var listItemTint: Color? { get { self[ItemTintKey.self] } set { self[ItemTintKey.self] = newValue } }
     public var defaultMinListRowHeight: CGFloat { get { self[LeastRowKey.self] } set { self[LeastRowKey.self] = newValue } }
@@ -101,6 +105,11 @@ extension View {
         })
     }
     nonisolated public func headerProminence(_ prominence: Prominence) -> some View { environment(\.headerProminence, prominence) }
+    /// What stands for the section at the edge of the list, for a finger to go there.
+    nonisolated public func sectionIndexLabel(_ label: Text?) -> some View { environment(\.sectionIndexLabel, label) }
+    @_disfavoredOverload
+    nonisolated public func sectionIndexLabel<S: StringProtocol>(_ label: S?) -> some View { environment(\.sectionIndexLabel, label.map { Text($0) }) }
+    nonisolated public func listSectionIndexVisibility(_ visibility: Visibility) -> some View { environment(\.sectionIndexVisibility, visibility) }
     nonisolated public func listItemTint(_ tint: ListItemTint?) -> some View { environment(\.listItemTint, tint?.color) }
     nonisolated public func listItemTint(_ tint: Color?) -> some View { environment(\.listItemTint, tint) }
 }

@@ -200,4 +200,17 @@ import Testing
         let colors = screen.all.filter { $0.name == "shape" }.compactMap { ($0.attributes["fillColor"] ?? $0.attributes["strokeColor"]) as? String }
         #expect(colors.count == 2 && colors[0] != colors[1])
     }
+    @Test func theIndexLeadsToASection() {
+        func page(_ visibility: Visibility) -> Screen {
+            Screen(CGSize(width: 400, height: 600)) {
+                List(["A", "B", "C"], id: \.self) { letter in Section { ForEach(0..<20) { Text(verbatim: "\(letter)\($0)") } }.sectionIndexLabel(letter) }.listSectionIndexVisibility(visibility)
+            }
+        }
+        let screen = page(.automatic), first = screen.text("C0").minY
+        screen.send("onTap", toNamed: "分区索引", #"{"x":10,"y":40}"#)
+        // The section begins at the top of the list.
+        let offset = screen.all.first { $0.name == "scroll" }!.attributes["contentOffsetY"] as! Double
+        #expect(first - offset > 0 && first - offset < 40)
+        #expect(!page(.hidden).texts.contains("A"))
+    }
 }

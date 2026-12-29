@@ -117,6 +117,7 @@ extension ToolbarContent {
     public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent {
         _ToolbarContents(_entries: _entries.map { var entry = $0; entry.hasPane = visibility != .hidden; return entry })
     }
+    nonisolated public func hidden(_ hidden: Bool = true) -> some ToolbarContent { MainActor.assumeIsolated { UncheckedBox(_ToolbarContents(_entries: hidden ? [] : _entries)) }.value }
 }
 extension Optional: ToolbarContent where Wrapped: ToolbarContent { public var _entries: [_ToolbarEntry] { self?._entries ?? [] } }
 extension _ConditionalContent: ToolbarContent where TrueContent: ToolbarContent, FalseContent: ToolbarContent {

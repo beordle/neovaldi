@@ -61,6 +61,9 @@ struct SectionStack<Content: View>: ContainerView {
     }
 }
 
+/// A section that the index of its list leads to.
+struct SectionID: Hashable { let element: UInt32 }
+
 /// A header, rows on one card with lines between them, and a footer.
 @MainActor final class SectionItem: LayoutItem {
     private static let inset = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16), noteGap: CGFloat = 7
@@ -149,6 +152,11 @@ struct SectionStack<Content: View>: ContainerView {
         if !swiped.isEmpty {
             let there = Set(places.rows.map { $0.item.elementID("swipe") })
             swiped = swiped.filter { there.contains($0.key) }
+        }
+        if let label = environment.sectionIndexLabel, let scroll = pass.scroll {
+            let id = AnyHashable(SectionID(element: elementID("section")))
+            scroll.places.places[id] = frame.offsetBy(dx: scroll.origin.x, dy: scroll.origin.y)
+            scroll.places.index.append((label, id))
         }
         if let place = places.header { header.render(place.offsetBy(dx: frame.minX, dy: frame.minY), note, &pass) }
         if !places.rows.isEmpty {
