@@ -25,6 +25,19 @@ import Testing
         Screen(CGSize(width: 400, height: 800)) { Page(box: box, locale: locale, content: content) }
     }
 
+    /// In the order and the words of each language.
+    @Test func theWordsOfADateAreThoseOfTheLanguage() {
+        func texts(_ locale: String) -> DateTexts {
+            var environment = EnvironmentValues()
+            (environment.locale, environment.calendar, environment.timeZone) = (Locale(identifier: locale), Calendar(identifier: .gregorian), Self.zone)
+            return DateTexts(environment)
+        }
+        let english = texts("en_US"), chinese = texts("zh_CN"), date = Self.date(2026, 12, 9)
+        #expect(english.months.count == 12 && english.months[4] == "May" && english.halves == ["AM", "PM"] && english.weekdays == ["S", "M", "T", "W", "T", "F", "S"])
+        #expect(english.order(.wholeDate) == [.month, .day, .year] && english.order(.time) == [.hour, .minute, .amPM] && english.countsToTwelve)
+        #expect(chinese.halves == ["上午", "下午"] && chinese.order(.wholeDate) == [.year, .month, .day] && chinese.order(.time) == [.hour, .minute] && !chinese.countsToTwelve)
+        #expect(english.text(date, .wholeDay) == "Wednesday, December 9, 2026" && chinese.text(date, .wholeDay) == "2026年12月9日 星期三" && chinese.text(date, .shortDay) == "12月9日 周三")
+    }
     @Test func aCompactPickerShowsADateAndATime() {
         let box = Box(Self.date(2026, 12, 9))
         let english = screen(box) { DatePicker("Due", selection: $0) }

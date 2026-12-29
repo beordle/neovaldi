@@ -301,7 +301,13 @@ void ScrollLayer::onScrollEnded(const Point& contentOffset, const Vector& veloci
     }
 
     if (targetContentOffsetOverride) {
-        setContentOffset(targetContentOffsetOverride.value(), velocity, true);
+        const Point target(clampContentOffsetX(targetContentOffsetOverride->x),
+                           clampContentOffsetY(targetContentOffsetOverride->y));
+        if (target == _contentOffset) {
+            onScrollAnimationEnded();
+        } else {
+            setContentOffset(target, velocity, true);
+        }
     } else {
         setContentOffset(contentOffset, velocity, false);
 

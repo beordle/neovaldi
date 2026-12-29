@@ -13,29 +13,41 @@ import Foundation
     }
     var locale: Locale { calendar.locale! }
 
-    private struct Kind: Hashable { let template: String; let calendar: Calendar.Identifier; let locale, zone: String }
-    /// Making one takes a millisecond, and a month asks for dozens.
-    private static var known: [Kind: DateFormatter] = [:]
-    private func formatter(_ template: String) -> DateFormatter {
-        let kind = Kind(template: template, calendar: calendar.identifier, locale: locale.identifier, zone: calendar.timeZone.identifier)
-        if let formatter = Self.known[kind] { return formatter }
-        let formatter = DateFormatter()
-        (formatter.locale, formatter.calendar, formatter.timeZone) = (locale, calendar, calendar.timeZone)
-        formatter.setLocalizedDateFormatFromTemplate(template)
-        Self.known[kind] = formatter
-        return formatter
+    /// What is said of a date in one place.
+    enum Shape { case date, time, shortDay, month, wholeDay, wholeDate }
+    private var plain: Date.FormatStyle { Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone) }
+    private func style(_ shape: Shape) -> Date.FormatStyle {
+        switch shape {
+        case .date: plain.year().month(.abbreviated).day()
+        case .time: plain.hour().minute()
+        case .shortDay: plain.month(.abbreviated).day().weekday(.abbreviated)
+        case .month: plain.year().month(.wide)
+        case .wholeDate: plain.year().month(.wide).day()
+        case .wholeDay: plain.year().month(.wide).day().weekday(.wide)
+        }
     }
-    func text(_ date: Date, _ template: String) -> String { formatter(template).string(from: date) }
-    /// Its letters say the order of the parts of a date.
-    func pattern(_ template: String) -> String { formatter(template).dateFormat ?? template }
+    func text(_ date: Date, _ shape: Shape) -> String { style(shape).format(date) }
+    /// The order in which the language writes the parts of a date.
+    func order(_ shape: Shape) -> [Part] {
+        style(shape).attributed.format(Date(timeIntervalSinceReferenceDate: 0)).runs.compactMap(\.dateField)
+    }
+    typealias Part = AttributeScopes.FoundationAttributes.DateFieldAttribute.Field
+    private func symbol(_ format: Date.FormatString, _ date: Date) -> String {
+        Date.VerbatimFormatStyle(format: format, locale: locale, timeZone: calendar.timeZone, calendar: calendar).format(date)
+    }
 
-    var countsToTwelve: Bool { pattern("jmm").contains("a") }
-    var months: [String] { formatter("MMMM").standaloneMonthSymbols }
-    var halves: [String] { [formatter("jmm").amSymbol, formatter("jmm").pmSymbol] }
+    var countsToTwelve: Bool { order(.time).contains(.amPM) }
+    var months: [String] {
+        (calendar.maximumRange(of: .month) ?? 1..<13).compactMap { calendar.date(from: DateComponents(year: 2024, month: $0, day: 1)) }.map { symbol("\(standaloneMonth: .wide)", $0) }
+    }
+    var halves: [String] {
+        let day = calendar.startOfDay(for: Date(timeIntervalSinceReferenceDate: 0))
+        return [1, 13].map { symbol("\(dayPeriod: .standard(.abbreviated))", day.addingTimeInterval($0 * 3600)) }
+    }
     /// From the first day of the week.
     var weekdays: [String] {
-        let days = formatter("MMMM").veryShortStandaloneWeekdaySymbols, first = calendar.firstWeekday - 1
-        return Array(days[first...] + days[..<first])
+        let start = calendar.dateInterval(of: .weekOfYear, for: Date(timeIntervalSinceReferenceDate: 0))?.start ?? Date(timeIntervalSinceReferenceDate: 0)
+        return (0..<7).map { symbol("\(standaloneWeekday: .narrow)", calendar.date(byAdding: .day, value: $0, to: start) ?? start) }
     }
     func name(_ chinese: String, _ english: String) -> String { isChinese ? chinese : english }
 }
