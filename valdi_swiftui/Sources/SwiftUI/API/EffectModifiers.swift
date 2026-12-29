@@ -6,7 +6,6 @@ struct EffectModifier: PrimitiveModifier, Equatable {
     enum Effect: Equatable {
         case opacity(Double), scale(CGSize, UnitPoint), rotation(Angle, UnitPoint), hidden, zIndex(Double), noTouches
         case clip(corner: CGFloat?), shadow(Color, radius: CGFloat, x: CGFloat, y: CGFloat)
-        case accessibility([String: AttributeValue]), accessibilityGroup(AccessibilityChildBehavior)
     }
     var effect: Effect
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { EffectItem(self, inner, node) }
@@ -20,7 +19,7 @@ struct EffectModifier: PrimitiveModifier, Equatable {
         }
         switch modifier.effect {
         case .opacity(let value): wrap(frame, proposal, &pass, ["opacity": .number(value)])
-        case .hidden: wrap(frame, proposal, &pass, ["opacity": .number(0), "touchEnabled": .bool(false)])
+        case .hidden: wrap(frame, proposal, &pass, ["opacity": .number(0), "touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored")])
         case .noTouches: wrap(frame, proposal, &pass, ["touchEnabled": .bool(false)])
         case .zIndex(let value): wrap(frame, proposal, &pass, ["zIndex": .number(value)])
         case .scale(let scale, let anchor):
@@ -41,42 +40,7 @@ struct EffectModifier: PrimitiveModifier, Equatable {
             let css = color.resolved(in: node.environment).css
             wrap(frame, proposal, &pass, [:])
             pass.elements[pass.elements.count - 1].castShadow(Shadow(x: x, y: y, radius: radius, color: css))
-        case .accessibilityGroup(let children):
-            wrap(frame, proposal, &pass, ["accessibilityNavigation": .string(children == .contain ? "group" : "leaf")])
-            if children == .combine, let text = pass.elements.last?.spokenText { pass.elements[pass.elements.count - 1].attributes["accessibilityLabel"] = .string(text) }
-        case .accessibility(let attributes):
-            if attributes["accessibilityCategory"] == nil {
-                // Said of a control, it is the control that says it.
-                wrap(frame, proposal, &pass, [:])
-                pass.elements[pass.elements.count - 1].describe(attributes)
-                return
-            }
-            wrap(frame, proposal, &pass, attributes)
-            if !node.environment.isEnabled { pass.elements[pass.elements.count - 1].attributes["accessibilityStateDisabled"] = .bool(true) }
-            // A control without a name of its own is called what is in it.
-            if attributes["accessibilityCategory"] != nil, attributes["accessibilityLabel"] == nil, let name = pass.elements.last?.controlName {
-                pass.elements[pass.elements.count - 1].attributes["accessibilityLabel"] = .string(name)
-            }
-            // What is in a control is read as the control, so what the app calls that is what it calls this.
-            if let identifier = pass.elements[pass.elements.count - 1].takeInnerIdentifier() { pass.elements[pass.elements.count - 1].attributes["accessibilityId"] = identifier }
         }
-    }
-}
-
-public struct AccessibilityChildBehavior: Hashable, Sendable {
-    private let number: Int
-    public static let ignore = AccessibilityChildBehavior(number: 0), contain = AccessibilityChildBehavior(number: 1), combine = AccessibilityChildBehavior(number: 2)
-}
-public struct AccessibilityTraits: OptionSet, Sendable {
-    public let rawValue: Int
-    public init(rawValue: Int) { self.rawValue = rawValue }
-    public static let isButton = AccessibilityTraits(rawValue: 1), isHeader = AccessibilityTraits(rawValue: 2), isSelected = AccessibilityTraits(rawValue: 4)
-    public static let isLink = AccessibilityTraits(rawValue: 8), isImage = AccessibilityTraits(rawValue: 16)
-    var attributes: [String: AttributeValue] {
-        var attributes: [String: AttributeValue] = [:]
-        for (trait, name) in [(Self.isImage, "image"), (.isHeader, "header"), (.isLink, "link"), (.isButton, "button")] where contains(trait) { attributes["accessibilityCategory"] = .string(name) }
-        if contains(.isSelected) { attributes["accessibilityStateSelected"] = .bool(true) }
-        return attributes
     }
 }
 
@@ -148,19 +112,8 @@ extension View {
     nonisolated public func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some View {
         modifier(EffectModifier(effect: .shadow(color, radius: radius, x: x, y: y)))
     }
-    nonisolated public func accessibilityLabel(_ label: String) -> some View { accessibility(["accessibilityLabel": .string(label)]) }
-    nonisolated public func accessibilityIdentifier(_ identifier: String) -> some View { accessibility(["accessibilityId": .string(identifier)]) }
-    nonisolated public func accessibilityLabel(_ label: Text) -> some View { accessibility(["accessibilityLabel": .string(label.text)]) }
-    nonisolated public func accessibilityValue(_ value: Text) -> some View { accessibility(["accessibilityValue": .string(value.text)]) }
-    nonisolated public func accessibilityValue<S: StringProtocol>(_ value: S) -> some View { accessibility(["accessibilityValue": .string(String(value))]) }
-    nonisolated public func accessibilityHint<S: StringProtocol>(_ hint: S) -> some View { accessibility(["accessibilityHint": .string(String(hint))]) }
-    nonisolated public func accessibilityHidden(_ hidden: Bool) -> some View { accessibility(hidden ? ["accessibilityNavigation": .string("ignored")] : [:]) }
-    nonisolated public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> some View { accessibility(traits.attributes) }
-    /// Whether what is in the view is read as one, one by one, or not at all.
-    nonisolated public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { modifier(EffectModifier(effect: .accessibilityGroup(children))) }
     /// A gesture here always takes the whole frame of its view.
     nonisolated public func contentShape<S: Shape>(_ shape: S, eoFill: Bool = false) -> some View { self }
-    nonisolated func accessibility(_ attributes: [String: AttributeValue]) -> some View { modifier(EffectModifier(effect: .accessibility(attributes))) }
 
     nonisolated public func environment<V>(_ keyPath: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some View {
         modifier(EnvironmentModifier(value: value) { $0[keyPath: keyPath] = $1 })

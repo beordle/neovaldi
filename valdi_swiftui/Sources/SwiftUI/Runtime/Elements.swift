@@ -83,14 +83,17 @@ struct Element {
 
     /// Says these attributes of the one thing in here that a screen reader stops at: the only control, or the only text where
     /// there is no control. Where there are several, they are said of this element, around them.
-    mutating func describe(_ given: [String: AttributeValue]) {
+    mutating func describe(_ given: [String: AttributeValue], removing: [(String, AttributeValue)] = []) {
         let isOne = controlCount == 1 ? \Element.controlCount : controlCount == 0 && textCount == 1 ? \Element.textCount : nil
         if let isOne, !isControl, !isText, let index = children.firstIndex(where: { $0[keyPath: isOne] == 1 }) {
-            children[index].describe(given)
+            children[index].describe(given, removing: removing)
         } else if attributes["accessibilityId"] == nil, children.count == 1, children[0].isNamed {
             // What was said of the same view just before went to an element of its own.
-            children[0].describe(given)
-        } else { attributes.merge(given) { _, new in new } }
+            children[0].describe(given, removing: removing)
+        } else {
+            for (name, value) in removing where attributes[name] == value { attributes[name] = nil }
+            attributes.merge(given) { _, new in new }
+        }
     }
     /// Takes the first identifier in it away from what has it, but not from another control.
     mutating func takeInnerIdentifier() -> AttributeValue? {
@@ -98,6 +101,12 @@ struct Element {
             if let identifier = children[index].attributes.removeValue(forKey: "accessibilityId") ?? children[index].takeInnerIdentifier() { return identifier }
         }
         return nil
+    }
+    /// Takes what is said of the one thing that is in it, away from it.
+    mutating func takeDescription() -> [String: AttributeValue] {
+        let names = ["accessibilityLabel", "accessibilityValue", "accessibilityHint", "accessibilityId"].filter { attributes[$0] != nil }
+        guard names.isEmpty else { return names.reduce(into: [:]) { $0[$1] = attributes.removeValue(forKey: $1) } }
+        return children.count == 1 ? children[0].takeDescription() : [:]
     }
     private var isNamed: Bool { attributes["accessibilityId"] != nil || children.count == 1 && children[0].isNamed }
     /// A text, whether the engine laid it out as one label or it is several.
