@@ -37,7 +37,9 @@ let package = Package(
         .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi", .product(name: "WebTasks", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Common layouts, drawn by Apple's SwiftUI as well to compare the two (apple_reference/).
-        .target(name: "Specimens", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Those that are left out here use what is still to be merged.
+        .target(name: "Specimens", dependencies: ["SwiftUI"], exclude: ["Lists.swift", "Navigation.swift", "Layouts.swift", "Elements.swift"],
+                swiftSettings: [.swiftLanguageMode(.v5), .define("WITHOUT_LISTS"), .define("WITHOUT_NAVIGATION"), .define("WITHOUT_LAYOUTS"), .define("WITHOUT_ELEMENTS")]),
         .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // UI tests of an app on its web page, where Apple's XCUITest does not exist. Runs beside the browser, not in it.
         .target(name: "XCUITest", swiftSettings: [.swiftLanguageMode(.v5)]),

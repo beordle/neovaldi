@@ -18,9 +18,25 @@ version=$(xcrun --sdk iphonesimulator --show-sdk-version)
 echo "== Compiling for iOS $version"
 rm -rf "${app:?}" "${shots:?}"
 mkdir -p "$app" "$shots"
-xcrun -sdk iphonesimulator swiftc -swift-version 5 -parse-as-library -Onone -module-name Reference -sdk "$sdk" \
-  -target "$(uname -m)-apple-ios26.0-simulator" "$here"/ReferenceApp.swift "$here"/../Sources/Specimens/*.swift -o "$app/Reference" 2>&1 | tee "$work/compile.log" | grep -E 'error:' || true
-[ -x "$app/Reference" ] || { echo "It did not compile. Please send $work/compile.log"; exit 1; }
+compile() {
+  local flags=() files=() file area
+  for file in "$here"/../Sources/Specimens/*.swift; do
+    area=$(basename "$file" .swift)
+    case " $left_out " in *" $area "*) flags+=(-D "WITHOUT_$(echo "$area" | tr '[:lower:]' '[:upper:]')") ;; *) files+=("$file") ;; esac
+  done
+  xcrun -sdk iphonesimulator swiftc -swift-version 5 -parse-as-library -Onone -module-name Reference -sdk "$sdk" \
+    -target "$(uname -m)-apple-ios26.0-simulator" ${flags[@]+"${flags[@]}"} "$here/ReferenceApp.swift" "${files[@]}" -o "$app/Reference" > "$work/compile.txt" 2>&1
+}
+left_out=
+: > "$work/compile.log"
+until compile; do
+  cat "$work/compile.txt" >> "$work/compile.log"
+  grep -E 'error:' "$work/compile.txt" | sort -u | head -20 || true
+  broken=$(grep -E 'error:' "$work/compile.txt" | sed -n 's#.*/Specimens/\([A-Za-z]*\)\.swift:.*#\1#p' | sort -u | grep -v '^Specimen$' || true)
+  [ -n "$broken" ] || { echo "It did not compile. Please send $work/compile.log"; exit 1; }
+  echo "== Without $(echo $broken): please send the archive all the same, its compile.log says why"
+  left_out="$left_out $(echo $broken)"
+done
 cat > "$app/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

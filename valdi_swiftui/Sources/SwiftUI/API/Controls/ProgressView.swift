@@ -1,7 +1,9 @@
 import Foundation
 
 public struct ProgressView<Label: View, CurrentValueLabel: View>: View {
-    private enum Source { case fraction(Double?), progress(Progress), time(ClosedRange<Date>, countsDown: Bool), made(ProgressViewStyleConfiguration) }
+    private enum Source { case fraction(Double?), told(Teller), time(ClosedRange<Date>, countsDown: Bool), made(ProgressViewStyleConfiguration) }
+    /// Something that is asked how far it is.
+    private struct Teller { let id: ObjectIdentifier; let read: () -> Double?, isOver: () -> Bool, name: () -> String }
     private nonisolated(unsafe) let source: Source
     private nonisolated(unsafe) let label: Label?
     private nonisolated(unsafe) let current: CurrentValueLabel?
@@ -12,10 +14,8 @@ public struct ProgressView<Label: View, CurrentValueLabel: View>: View {
         switch source {
         case .fraction(let fraction): styled(style, fraction)
         case .made(let configuration): styled(style, configuration)
-        case .progress(let progress):
-            Followed(id: ObjectIdentifier(progress), read: { progress.isIndeterminate ? nil : pinned(progress.fractionCompleted) }, isOver: { progress.isFinished || progress.isCancelled }, pause: { 0.1 }) { fraction in
-                styled(style, fraction, name: progress.localizedDescription)
-            }
+        case .told(let teller):
+            Followed(id: teller.id, read: teller.read, isOver: teller.isOver, pause: { 0.1 }) { styled(style, $0, name: teller.name()) }
         case .time(let range, let countsDown):
             let span = range.upperBound.timeIntervalSince(range.lowerBound)
             // As often as a line of a few hundred points can show.
@@ -72,7 +72,13 @@ extension ProgressView {
     nonisolated public init<S: StringProtocol, V: BinaryFloatingPoint>(_ title: S, value: V?, total: V = 1.0) where Label == Text, CurrentValueLabel == EmptyView {
         self.init(Self.part(value, total), Text(title), nil)
     }
-    nonisolated public init(_ progress: Progress) where Label == EmptyView, CurrentValueLabel == EmptyView { self.init(.progress(progress), nil, nil) }
+    // Foundation has no `Progress` on a web page.
+    #if !os(WASI)
+    nonisolated public init(_ progress: Progress) where Label == EmptyView, CurrentValueLabel == EmptyView {
+        self.init(.told(Teller(id: ObjectIdentifier(progress), read: { progress.isIndeterminate ? nil : pinned(progress.fractionCompleted) },
+                               isOver: { progress.isFinished || progress.isCancelled }, name: { progress.localizedDescription })), nil, nil)
+    }
+    #endif
     nonisolated public init(_ configuration: ProgressViewStyleConfiguration) where Label == ProgressViewStyleConfiguration.Label, CurrentValueLabel == ProgressViewStyleConfiguration.CurrentValueLabel {
         self.init(.made(configuration), nil, nil)
     }
