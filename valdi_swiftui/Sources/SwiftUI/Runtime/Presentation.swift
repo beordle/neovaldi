@@ -214,6 +214,8 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
         look.merge(["borderRadius": lowCorner.map { .string("\(corner) \(corner) \($0) \($0)") } ?? .number(Double(corner)), "slowClipping": .bool(true)]) { _, own in own }
         pass.add(elementID("card"), "LiquidGlassView", frame, look, handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
             let width = offered.width ?? size.width
+            card.container = ContainerShape(shape: UnevenRoundedRectangle(topLeadingRadius: corner, bottomLeadingRadius: lowCorner ?? corner, bottomTrailingRadius: lowCorner ?? corner, topTrailingRadius: corner),
+                                            frame: CGRect(origin: .zero, size: frame.size))
             card.safeArea = SafeArea(inner: CGRect(x: 0, y: 0, width: width, height: offered.height ?? size.height), outer: CGRect(origin: .zero, size: CGSize(width: frame.width / (scale ?? 1), height: frame.height / (scale ?? 1))))
             let place = CGRect(x: (width - size.width) / 2, y: 0, width: size.width, height: size.height)
             if case .menu = self.presentation.kind {

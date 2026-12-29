@@ -70,6 +70,8 @@ struct Element {
     var children: [Element]
     /// The symbol it draws, which names a control that shows nothing else.
     var symbolName: String?
+    /// For the glass that a view stands on, which other glass may flow into.
+    var glass: GlassTag?
 
     /// What a control is called that was given no name.
     var controlName: String? { spokenText ?? firstSymbol }

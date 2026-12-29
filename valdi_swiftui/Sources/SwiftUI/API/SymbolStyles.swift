@@ -64,8 +64,11 @@ struct SymbolLayers {
     /// Whether what stands on something is drawn over it, and is no hole in it.
     var areApart: Bool { mode == .palette || mode == .hierarchical || own.count > 1 }
 
+    /// Of a layer that is not on.
+    static let off = -1
     subscript(layer: Int) -> _ResolvedStyle {
         var style: _ResolvedStyle
+        if layer == Self.off { return ForegroundStyle()._level(2, in: environment) }
         if own.indices.contains(layer) { style = own[layer]._resolve(in: environment) }
         else { style = areApart ? ForegroundStyle()._level(layer, in: environment) : own.first?._resolve(in: environment) ?? ForegroundStyle()._resolve(in: environment) }
         if isGradient, case .color(let color) = style.paint {
@@ -102,6 +105,9 @@ extension SymbolDrawing {
         }
         // Waves go outwards, and those of a sound to the right.
         func order(_ part: String) -> CGFloat { let box = Self.path(part, in: grid).boundingRect; return icon == "waveform" ? box.midX : max(abs(box.maxX - 12), abs(box.minX - 12)) }
-        return parts.sorted { order($0) < order($1) }
+        return parts.sorted { order($0) < order($1) }.reduce(into: []) { steps, part in
+            // What is as far out on the other side is the same wave.
+            if icon == "antenna", let last = steps.last, abs(order(last) - order(part)) < 0.2 { steps[steps.count - 1] += " " + part } else { steps.append(part) }
+        }
     }
 }

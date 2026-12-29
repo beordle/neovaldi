@@ -47,10 +47,13 @@ extension ShapeStyle where Self == Material {
 
 public struct Glass: Equatable, Sendable {
     var isClear = false
+    /// None at all: the view is as it is.
+    var isIdentity = false
     var color: Color?
     var isInteractive = false
     public static var regular: Glass { Glass() }
     public static var clear: Glass { Glass(isClear: true) }
+    public static var identity: Glass { Glass(isIdentity: true) }
     public func tint(_ color: Color?) -> Glass { var glass = self; glass.color = color; return glass }
     /// It bulges while the button that it is in is pressed.
     public func interactive(_ isEnabled: Bool = true) -> Glass { var glass = self; glass.isInteractive = isEnabled; return glass }
@@ -70,9 +73,4 @@ private enum IsPressedKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     /// Whether the button that a view is in is pressed.
     var isPressed: Bool { get { self[IsPressedKey.self] } set { self[IsPressedKey.self] = newValue } }
-}
-extension View {
-    nonisolated public func glassEffect(_ glass: Glass = .regular, in shape: some Shape = Capsule()) -> some View {
-        modifier(SideViewModifier(view: shape.fill(GlassStyle(glass: glass)), alignment: .center, isBehind: true, isGlass: true))
-    }
 }

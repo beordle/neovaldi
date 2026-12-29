@@ -166,14 +166,11 @@ struct SideViewModifier: PrimitiveModifier {
     var view: any View
     var alignment: Alignment
     var isBehind: Bool
-    /// Whether it is the glass that the view stands on.
-    var isGlass = false
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { SideViewItem(self, inner, node) }
 }
 @MainActor private final class SideViewItem: ModifierItem<SideViewModifier> {
     private let side = SideView()
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        if modifier.isGlass, inner.isOpenMenu { return }
         if !modifier.isBehind { inner.render(frame, proposal, &pass) }
         side.render(modifier.view, modifier.alignment, node, frame, &pass)
         if modifier.isBehind { inner.render(frame, proposal, &pass) }

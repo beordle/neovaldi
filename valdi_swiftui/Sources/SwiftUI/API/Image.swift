@@ -376,7 +376,7 @@ public struct Image: View, Equatable {
                 let mode = node.view.symbolStyle.variableValue ?? node.environment.symbolVariableValueMode ?? .color
                 for (index, step) in steps.enumerated() {
                     let path = SymbolDrawing.path(step, in: grid), part = CGFloat(value) * CGFloat(steps.count) - CGFloat(index), isOn = mode == .draw ? part >= 1 : part > 0
-                    if !isOn { shape("off\(index)", path, layer: 3) }
+                    if !isOn { shape("off\(index)", path, layer: SymbolLayers.off) }
                     if isOn || mode == .draw && part > 0 { shape("step\(index)", isOn ? path : path.trimmedPath(from: 0, to: part)) }
                 }
             } else if symbol.isFilled {
