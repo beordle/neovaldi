@@ -113,8 +113,10 @@ private struct Card: Codable, Transferable, Identifiable, Equatable {
         finger.letGo()
         #expect(screen.texts.contains { $0.hasSuffix("ended(SwiftUI.DropOperation.cancel)") })
         #expect(screen.texts.count { $0 == "card" } == 2 && screen.backend.animated.contains("view.top"))
-        for _ in 0..<1000 where screen.session.graph.drags.current != nil { try await Task.sleep(nanoseconds: 10_000_000) }
-        screen.session.update()
+        for _ in 0..<1000 where screen.texts.count(where: { $0 == "card" }) > 1 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            screen.session.update()
+        }
         #expect(screen.texts.count { $0 == "card" } == 1)
     }
 
