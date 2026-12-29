@@ -113,7 +113,7 @@ private struct Card: Codable, Transferable, Identifiable, Equatable {
         finger.letGo()
         #expect(screen.texts.contains { $0.hasSuffix("ended(SwiftUI.DropOperation.cancel)") })
         #expect(screen.texts.count { $0 == "card" } == 2 && screen.backend.animated.contains("view.top"))
-        try await Task.sleep(nanoseconds: 400_000_000)
+        for _ in 0..<1000 where screen.session.graph.drags.current != nil { try await Task.sleep(nanoseconds: 10_000_000) }
         screen.session.update()
         #expect(screen.texts.count { $0 == "card" } == 1)
     }
@@ -125,7 +125,7 @@ private struct Card: Codable, Transferable, Identifiable, Equatable {
         let finger = Finger(screen, on: "card")
         finger.move(to: "texts")
         finger.letGo()
-        for _ in 0..<50 where got.texts.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        for _ in 0..<1000 where got.texts.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
         #expect(got.texts == ["name"])
         let card = Card(id: 3, name: "x")
         #expect(Card.exportedContentTypes() == [.json, .utf8PlainText] && Card.importedContentTypes() == [.json])

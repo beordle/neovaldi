@@ -16,7 +16,7 @@ func expandEntry(_ declaration: String, role: String, around: String) throws -> 
         }
         return head + "typealias Value = \(wrapped)\n}"
     }
-    guard let type = property.type else {
+    guard let type = property.type ?? property.value.flatMap(typeOfLiteral) else {
         // The value says what type it has.
         guard let value = property.value else { throw MacroError(description: "'@Entry' needs a type or a value") }
         return head + "nonisolated(unsafe) static let defaultValue = \(value)\n}"
@@ -25,6 +25,15 @@ func expandEntry(_ declaration: String, role: String, around: String) throws -> 
         throw MacroError(description: "'@Entry' needs a default value for a type that is not optional")
     }
     return head + "typealias Value = \(type)\nstatic var defaultValue: Value {\n\(value)\n}\n}"
+}
+
+/// The type of a plain literal, which then needs no storage of its own.
+private func typeOfLiteral(_ value: String) -> String? {
+    if value == "true" || value == "false" { return "Bool" }
+    if value.count > 1, value.first == "\"", value.last == "\"", !value.dropFirst().dropLast().contains(where: { $0 == "\"" || $0 == "\\" }) { return "String" }
+    let digits = value.first == "-" ? value.dropFirst() : value[...], parts = digits.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count < 3, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return nil }
+    return parts.count == 1 ? "Int" : "Double"
 }
 
 private func unwrapped(_ type: String) -> String? {
