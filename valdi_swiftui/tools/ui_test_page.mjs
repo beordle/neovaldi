@@ -31,7 +31,19 @@ async function allowServers(page) {
     }
   });
 }
+async function prepare(page) {
+  watchForACrash(page);
+  await allowServers(page);
+}
 let session;
+/** Fails once the app has crashed. Nothing it is asked for after that would ever be done. */
+let crash;
+function watchForACrash(page) {
+  crash = new Promise((_, reject) => page.on('console', message => {
+    if (message.text().startsWith('Engine stopped')) reject(new Error(`The app crashed: ${message.text().split('\n', 6).join('\n')}`));
+  }));
+  crash.catch(() => {});
+}
 /** What the app that ran last had in its home, by path, in base64: a device keeps it for the next launch. */
 let kept = {};
 const page = () => {
@@ -65,7 +77,7 @@ const commands = {
   async launch({ options, files }) {
     await commands.terminate();
     const contents = { ...kept, ...Object.fromEntries(files.map(path => [path, fs.readFileSync(path).toString('base64')])) };
-    session = await Session.open(browser, baseUrl, { ...PHONE, locale }, { appLaunch: { options, contents }, settles: false, prepare: allowServers, drawsOnlyWhenAsked: true });
+    session = await Session.open(browser, baseUrl, { ...PHONE, locale }, { appLaunch: { options, contents }, settles: false, prepare, drawsOnlyWhenAsked: true });
   },
   async terminate() {
     kept = (await session?.page.evaluate(async () => {
@@ -121,11 +133,16 @@ const commands = {
   logs: async () => ({ all: page().logs.map(entry => `${entry.type}: ${entry.text}`), bad: page().badLogs() }),
 };
 
+/** What does not need the app to go on. */
+const OF_THE_RUNNER = new Set(['launch', 'terminate', 'logs']);
 for await (const line of readline.createInterface({ input: process.stdin })) {
   const { do: name, ...given } = JSON.parse(line);
   let answer;
   try {
-    answer = { value: (await commands[name](given)) ?? null };
+    const done = Promise.resolve(commands[name](given));
+    // It may still fail after the crash that it did not live to see.
+    done.catch(() => {});
+    answer = { value: (await (OF_THE_RUNNER.has(name) ? done : Promise.race([crash, done]))) ?? null };
   } catch (error) {
     answer = { error: String(error.message ?? error) };
   }
