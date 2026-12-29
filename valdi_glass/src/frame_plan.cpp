@@ -303,7 +303,7 @@ size_t FramePlanner::overlap_span_end(const GlassScene& scene, size_t first) con
     return end;
 }
 
-// Copies target `from` into level 0 of `pyramid` and builds its blurred levels 1..3 from it.
+// Copies target `from` into level 0 of `pyramid` and builds its blurred levels from it.
 // `region`, when given, is the only part that will be read: just that part is refreshed and the
 // rest of the pyramid keeps what it had. A region covering most of the screen is captured whole.
 void FramePlanner::capture(FramePyramid pyramid, const PixelRect* region, FrameTarget from) {
@@ -348,34 +348,50 @@ void FramePlanner::capture(FramePyramid pyramid, const PixelRect* region, FrameT
     };
     static_assert(kBlurOffsetHalf < kBlurDownNarrowFromOffset && kBlurOffsetQuarter >= kBlurDownNarrowFromOffset);
     copy(from, 0, kPadLevel0);
+    const uint32_t pad_half = wide_blur_ ? kPadWideHalf : down_only_pyramid_ ? kPadDownOnlyHalf : kPadHalf;
+    const uint32_t pad_quarter = wide_blur_ ? kPadWideQuarter : down_only_pyramid_ ? kPadDownOnlyQuarter : kPadQuarter;
+    const uint32_t pad_eighth = wide_blur_ ? kPadWideEighth : down_only_pyramid_ ? kPadDownOnlyEighth : kPadEighth;
+    // The fourth level, from the third; the smoothing takes out the grid of the downsampling.
+    const auto widen = [&](FrameTarget eighth, FrameTarget level) {
+        if (!wide_blur_) return;
+        blur(FrameStepKind::BlurDown, eighth, FrameTarget::Sixteenth, kBlurOffsetSixteenth, 4, kPadSixteenth);
+        steps_.back().pyramid = static_cast<uint32_t>(pyramid);
+        blur(FrameStepKind::BlurUp, FrameTarget::Sixteenth, level, kBlurOffsetBlur4, 4, kPadBlur4);
+        steps_.back().pyramid = static_cast<uint32_t>(pyramid);
+    };
     if (down_only_pyramid_ && pyramid_levels_are_targets_) {
         // The same three passes, each into the level it is for.
         const auto into_level = [&](FrameTarget src, FrameTarget dst, float offset, uint32_t shift, uint32_t pad) {
             blur(FrameStepKind::BlurDown, src, dst, offset, shift, pad);
             steps_.back().pyramid = static_cast<uint32_t>(pyramid);
         };
-        into_level(from, FrameTarget::PyramidLevel1, kBlurOffsetHalf, 1, kPadDownOnlyHalf);
-        into_level(FrameTarget::PyramidLevel1, FrameTarget::PyramidLevel2, kBlurOffsetQuarter, 2, kPadDownOnlyQuarter);
-        into_level(FrameTarget::PyramidLevel2, FrameTarget::PyramidLevel3, kBlurOffsetEighth, 3, kPadDownOnlyEighth);
+        into_level(from, FrameTarget::PyramidLevel1, kBlurOffsetHalf, 1, pad_half);
+        into_level(FrameTarget::PyramidLevel1, FrameTarget::PyramidLevel2, kBlurOffsetQuarter, 2, pad_quarter);
+        into_level(FrameTarget::PyramidLevel2, FrameTarget::PyramidLevel3, kBlurOffsetEighth, 3, pad_eighth);
+        widen(FrameTarget::PyramidLevel3, FrameTarget::PyramidLevel4);
         return;
     }
     if (down_only_pyramid_) {
-        blur(FrameStepKind::BlurDown, from, FrameTarget::Half, kBlurOffsetHalf, 1, kPadDownOnlyHalf);
-        blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, kBlurOffsetQuarter, 2, kPadDownOnlyQuarter);
-        blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, kBlurOffsetEighth, 3, kPadDownOnlyEighth);
-        copy(FrameTarget::Half, 1, kPadDownOnlyHalf);
-        copy(FrameTarget::Quarter, 2, kPadDownOnlyQuarter);
-        copy(FrameTarget::Eighth, 3, kPadDownOnlyEighth);
+        blur(FrameStepKind::BlurDown, from, FrameTarget::Half, kBlurOffsetHalf, 1, pad_half);
+        blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, kBlurOffsetQuarter, 2, pad_quarter);
+        blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, kBlurOffsetEighth, 3, pad_eighth);
+        widen(FrameTarget::Eighth, FrameTarget::Blur4);
+        copy(FrameTarget::Half, 1, pad_half);
+        copy(FrameTarget::Quarter, 2, pad_quarter);
+        copy(FrameTarget::Eighth, 3, pad_eighth);
+        if (wide_blur_) copy(FrameTarget::Blur4, 4, kPadBlur4);
         return;
     }
-    blur(FrameStepKind::BlurDown, from, FrameTarget::Half, kBlurOffsetHalf, 1, kPadHalf);
-    blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, kBlurOffsetQuarter, 2, kPadQuarter);
-    blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, kBlurOffsetEighth, 3, kPadEighth);
+    blur(FrameStepKind::BlurDown, from, FrameTarget::Half, kBlurOffsetHalf, 1, pad_half);
+    blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, kBlurOffsetQuarter, 2, pad_quarter);
+    blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, kBlurOffsetEighth, 3, pad_eighth);
+    widen(FrameTarget::Eighth, FrameTarget::Blur4);
     blur(FrameStepKind::BlurUp, FrameTarget::Eighth, FrameTarget::Blur2, kBlurOffsetBlur2, 2, kPadBlur2);
     blur(FrameStepKind::BlurUp, FrameTarget::Blur2, FrameTarget::Blur1, kBlurOffsetBlur1, 1, kPadBlur1);
     copy(FrameTarget::Blur1, 1, kPadBlur1);
     copy(FrameTarget::Blur2, 2, kPadBlur2);
-    copy(FrameTarget::Eighth, 3, kPadEighth);
+    copy(FrameTarget::Eighth, 3, pad_eighth);
+    if (wide_blur_) copy(FrameTarget::Blur4, 4, kPadBlur4);
 }
 
 // A glass batch, with the fragment variant that has the least in it and can still draw every
@@ -944,11 +960,15 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
     // what this frame would have left: another blur chain, a background at another resolution,
     // quads from another pipeline.
     const bool levels_are_targets = inputs.down_only_pyramid && inputs.pyramid_levels_are_targets;
-    if (inputs.down_only_pyramid != down_only_pyramid_ || inputs.simple_quad_pipeline != simple_quad_pipeline_ ||
+    const bool wide_blur = std::any_of(scene.glasses.begin(), scene.glasses.end(),
+                                       [](const GlassInstance& g) { return g.blur_lod > kUsualBlurLod; });
+    // A capture without the fourth level is none for a glass that reads it.
+    if ((wide_blur && !wide_blur_) || inputs.down_only_pyramid != down_only_pyramid_ || inputs.simple_quad_pipeline != simple_quad_pipeline_ ||
         inputs.quarter_res_wallpaper != quarter_res_wallpaper_ || levels_are_targets != pyramid_levels_are_targets_) {
         held_background_ = 0;
         forget_layers();
     }
+    wide_blur_ = wide_blur;
     down_only_pyramid_ = inputs.down_only_pyramid;
     simple_quad_pipeline_ = inputs.simple_quad_pipeline;
     quarter_res_wallpaper_ = inputs.quarter_res_wallpaper;
@@ -1359,7 +1379,7 @@ bool FramePlanner::redraw_background_in_part(const GlassScene& scene, size_t ove
         // Drawn small, it is not what it would be inside a rectangle.
         if (quarter_res_wallpaper_ && is_quarter_res_wallpaper(scene, b)) return false;
     }
-    const uint32_t reach = capture_reach_px(down_only_pyramid_);
+    const uint32_t reach = capture_reach_px(down_only_pyramid_, wide_blur_);
     const PixelRect reads = background_read_region(scene, overlay_first);
     // What of it has to be captured again: where it is stale, or all when not all is held. (The
     // pyramid still holds the background of the scene planned last, if it held that.)
@@ -1548,7 +1568,7 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
 
             // A capture of the content is no longer one where the content changed, as far as
             // a blur pass carries a pixel.
-            const uint32_t reach = capture_reach_px(down_only_pyramid_);
+            const uint32_t reach = capture_reach_px(down_only_pyramid_, wide_blur_);
             PixelRect stale;
             const auto grown = [&](const PixelRect& r) { return spread(r, reach); };
             for (const PixelRect& rect : content_damage_) pixels_add(stale, grown(rect));

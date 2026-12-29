@@ -157,7 +157,7 @@ struct alignas(16) GlassInstance {
     float radius;                      // squircle radius, with `corners`
     float bevel_width;                 // outer refractive bevel width in points (e.g. 18..28)
     float refract_strength;            // optical refraction displacement in points (e.g. 14..26)
-    float blur_lod;                    // continuous blur mipmap LOD (0..2)
+    float blur_lod;                    // continuous blur mipmap LOD (0..4)
     float tint_r, tint_g, tint_b, tint_a; // linear tint overlay
     float rim_intensity;               // Fresnel specular edge highlight strength
     float saturation;                  // 3x4 linear vibrancy saturation boost (e.g. 1.25..1.6)

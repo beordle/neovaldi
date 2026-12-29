@@ -142,6 +142,10 @@ public:
     static constexpr float kBlurOffsetHalf = 1.5f;
     static constexpr float kBlurOffsetQuarter = 2.2f;
     static constexpr float kBlurOffsetEighth = 2.5f;
+    static constexpr float kBlurOffsetSixteenth = 2.5f;
+    // Level 4 is Sixteenth smoothed at its own size, a blur of about 12 points on a screen of three
+    // pixels a point: fitted to what a phone shows through a menu.
+    static constexpr float kBlurOffsetBlur4 = 1.8f;
     static constexpr float kBlurOffsetBlur2 = 2.2f;
     static constexpr float kBlurOffsetBlur1 = 1.4f;
     // blur_down_fs: from this offset on, five taps, the far ones `offset` source texels from the
@@ -169,6 +173,9 @@ public:
         return (pad + 1u) / 2u + (static_cast<double>(whole) < tap ? whole + 1u : whole) + 1u;
     }
 
+    // The same for an upsampling kernel over a source with texels of the target's own size.
+    static constexpr uint32_t blur_level_source_pad(uint32_t pad, double offset) { return pad + blur_up_source_pad(0, offset); }
+
     // How far beyond the region being captured each blur pass renders, in texels of its own
     // target. A pass clears its target, so it must only ever read texels the pass before it
     // rendered. Working back from the last pass, with each kernel's reach in texels of its
@@ -182,6 +189,16 @@ public:
     static constexpr uint32_t kPadEighth = 9;
     static constexpr uint32_t kPadBlur2 = 6;
     static constexpr uint32_t kPadBlur1 = 2;
+    // A glass that blurs past this level makes every capture of its frame one level deeper, and
+    // each pass reach further. Blur4 is kept 2 texels beyond the region; it reaches 5 into
+    // Sixteenth, which has texels of the same size (7), Sixteenth 4 into Eighth (2 * 7 + 4, plus one
+    // for rounding: 19), Eighth 4 into Quarter (43) and Quarter 3 into Half (90).
+    static constexpr float kUsualBlurLod = 3.0f;
+    static constexpr uint32_t kPadWideHalf = 90;
+    static constexpr uint32_t kPadWideQuarter = 43;
+    static constexpr uint32_t kPadWideEighth = 19;
+    static constexpr uint32_t kPadSixteenth = 7;
+    static constexpr uint32_t kPadBlur4 = 2;
     // The same for a pyramid that is only downsampled (FramePlanInputs::down_only_pyramid),
     // where Eighth, Quarter and Half are the levels that are read: Eighth is kept 2 texels
     // beyond the region; it reaches 4 into Quarter (2 * 2 + 4, plus one for rounding: 9); Quarter
@@ -194,8 +211,8 @@ public:
     // scene pixels: the capture of a region is exact given the Half target kPadHalf texels
     // around it (above), and a texel of Half covers two scene pixels and reaches 3 beyond them;
     // the rest is for rounding.
-    static constexpr uint32_t capture_reach_px(bool down_only_pyramid) {
-        return 2u * (down_only_pyramid ? kPadDownOnlyHalf : kPadHalf) + 8u;
+    static constexpr uint32_t capture_reach_px(bool down_only_pyramid, bool wide_blur = false) {
+        return 2u * (wide_blur ? kPadWideHalf : down_only_pyramid ? kPadDownOnlyHalf : kPadHalf) + 8u;
     }
 
     // How far beyond its rectangle an instance can draw, in points; the numbers of the vertex
@@ -318,6 +335,8 @@ private:
     FrameTargetSize target_;
     // The capabilities of the plan being made (FramePlanInputs).
     bool down_only_pyramid_ = false;
+    // Whether the captures of the frame have a fourth level (kUsualBlurLod).
+    bool wide_blur_ = false;
     bool simple_quad_pipeline_ = false;
     bool quarter_res_wallpaper_ = false;
     bool pyramid_levels_are_targets_ = false;
@@ -387,6 +406,11 @@ private:
 // far as the pass reads it. Changing an offset or a kernel without the pads fails here.
 static_assert(FramePlanner::kPadBlur2 >= FramePlanner::blur_up_source_pad(FramePlanner::kPadBlur1, FramePlanner::kBlurOffsetBlur1));
 static_assert(FramePlanner::kPadEighth >= FramePlanner::blur_up_source_pad(FramePlanner::kPadBlur2, FramePlanner::kBlurOffsetBlur2));
+static_assert(FramePlanner::kPadSixteenth >= FramePlanner::blur_level_source_pad(FramePlanner::kPadBlur4, FramePlanner::kBlurOffsetBlur4));
+static_assert(FramePlanner::kPadWideEighth >= FramePlanner::blur_down_source_pad(FramePlanner::kPadSixteenth, FramePlanner::kBlurOffsetSixteenth));
+static_assert(FramePlanner::kPadWideQuarter >= FramePlanner::blur_down_source_pad(FramePlanner::kPadWideEighth, FramePlanner::kBlurOffsetEighth));
+static_assert(FramePlanner::kPadWideHalf >= FramePlanner::blur_down_source_pad(FramePlanner::kPadWideQuarter, FramePlanner::kBlurOffsetQuarter));
+static_assert(FramePlanner::capture_reach_px(true, true) >= FramePlanner::blur_down_source_pad(FramePlanner::kPadWideHalf, FramePlanner::kBlurOffsetHalf));
 static_assert(FramePlanner::kPadQuarter >= FramePlanner::blur_down_source_pad(FramePlanner::kPadEighth, FramePlanner::kBlurOffsetEighth));
 static_assert(FramePlanner::kPadHalf >= FramePlanner::blur_down_source_pad(FramePlanner::kPadQuarter, FramePlanner::kBlurOffsetQuarter));
 static_assert(FramePlanner::kPadDownOnlyQuarter >= FramePlanner::blur_down_source_pad(FramePlanner::kPadDownOnlyEighth, FramePlanner::kBlurOffsetEighth));

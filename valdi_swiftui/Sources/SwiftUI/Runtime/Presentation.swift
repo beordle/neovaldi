@@ -188,11 +188,10 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
         if case .menu(_, .inMenu) = graph.presented[index + 1].presentation.kind { return true }
         return false
     }
-    /// The glass of a menu and an alert. A phone blurs what is behind it about twice as far as the
-    /// engine's widest blur does; more of the tint keeps that as quiet under the text.
+    /// The glass of a menu and an alert. Nothing behind it can be read, only its light is seen.
     private var pane: GlassPaint {
-        let tint = environment.colorScheme == .dark ? Color(red: 68 / 255, green: 69 / 255, blue: 77 / 255, opacity: 0.64) : Color(white: 1, opacity: 0.78)
-        return GlassPaint(tint: tint.resolved(in: environment), blur: 3, bevel: 20, refraction: 22, rim: 1, hasShadow: true)
+        let tint = environment.colorScheme == .dark ? Color(red: 96 / 255, green: 97 / 255, blue: 103 / 255, opacity: 0.36) : Color(white: 1, opacity: 0.6)
+        return GlassPaint(tint: tint.resolved(in: environment), blur: GlassPaint.wideBlur(environment), bevel: 20, refraction: 22, rim: 1, hasShadow: true)
     }
     private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ glass: GlassPaint, _ corner: CGFloat, goesBackTo back: UnitPoint? = nil, _ pass: inout RenderPass,
                       entering: [String: AttributeValue], handlers: [String: Element.Handler] = [:], over: @escaping (inout RenderPass) -> Void = { _ in }) {

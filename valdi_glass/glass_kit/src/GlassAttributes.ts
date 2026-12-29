@@ -168,7 +168,10 @@ export interface OpticalAttributes {
 
 /** Refraction, blur and highlight parameters of a liquid glass surface. */
 export interface LiquidGlassOptics {
-  /** Backdrop blur, as a level of the shared blur pyramid (0 is sharp). */
+  /**
+   * Backdrop blur, as a level of the shared blur pyramid: 0 is sharp, 4 the widest. A frame with
+   * a glass past 3 has one more level made for it.
+   */
   glassBlurRadius?: number;
   /**
    * Whether the surface is frosted glass or a clear lens, which shows the backdrop sharp and

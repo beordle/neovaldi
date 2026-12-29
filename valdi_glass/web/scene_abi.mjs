@@ -57,18 +57,18 @@ export const QuadMode = Object.freeze({
   EdgeLight: 3, // Apple Intelligence SiriUICore-style animated perimeter light ribbon with organic noise modulation along the squircle edge
 });
 
-// A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
+// A blur pyramid: the scene as it was at some point of the frame at level 0, and blurred levels of it: three, and a fourth when a glass of the scene blurs that far (FramePlanner::kUsualBlurLod).
 export const FramePyramid = Object.freeze({
   Background: 0, // the finished Background layer; can outlive the frame
   Local: 1, // what was drawn so far, where the batches that follow read it
 });
 
 // A render target of the frame. Scene has the size FramePlanner::target_size gives; Half and Blur1
-// are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three.
+// are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three, Sixteenth and Blur4 four.
 // Content and Composite have the size of Scene and exist only in a renderer with retained layers,
 // which keeps them from frame to frame; a plan for one draws into them and leaves Scene alone.
-// PyramidLevel1..3 are levels 1..3 of the pyramid the step names in `pyramid`, as render targets, with
-// the sizes of Half, Quarter and Eighth; only in a plan for a renderer that renders its blur passes
+// PyramidLevel1..4 are levels 1..4 of the pyramid the step names in `pyramid`, as render targets, with
+// the sizes of Half, Quarter, Eighth and Sixteenth; only in a plan for a renderer that renders its blur passes
 // straight into them (FramePlanInputs::pyramid_levels_are_targets).
 export const FrameTarget = Object.freeze({
   Scene: 0,
@@ -83,6 +83,9 @@ export const FrameTarget = Object.freeze({
   PyramidLevel2: 9,
   PyramidLevel3: 10,
   Groups: 11, // what fades as one, each group drawn at its place and at full strength before it is drawn over the target; the size of Scene. Holds nothing between frames, and only a plan of a scene with groups names it
+  Sixteenth: 12,
+  PyramidLevel4: 13,
+  Blur4: 14,
 });
 
 // Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.

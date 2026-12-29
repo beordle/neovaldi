@@ -6,6 +6,9 @@ struct GlassPaint: Equatable {
     var opacity = 1.0
     /// How far what is behind is blurred; 1.5 is the engine's own.
     var blur: Double
+    /// About 12 points on any screen. The engine's levels are in pixels: the third blurs 9 of them, the
+    /// fourth 36, and between the two it goes from one to the other.
+    static func wideBlur(_ environment: EnvironmentValues) -> Double { 3 + min(max((12 * Double(environment.displayScale) - 9) / 27, 0), 1) }
     /// How the edge bends the light. None of it is a flat pane.
     var bevel = 0.0, refraction = 0.0, rim = 0.0
     var hasShadow = false

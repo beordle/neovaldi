@@ -165,14 +165,17 @@ export class SceneCompositor {
     const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1);
     const qw = Math.max(1, w >> 2), qh = Math.max(1, h >> 2);
     const ew = Math.max(1, w >> 3), eh = Math.max(1, h >> 3);
+    const sw = Math.max(1, w >> 4), sh = Math.max(1, h >> 4);
     const layer = (lw, lh) => this.device.createTarget(lw, lh, { format: LAYER_FORMAT });
     // Written by copies only.
-    const pyramid = () => this.device.createTarget(Math.max(8, w), Math.max(8, h), { format: LAYER_FORMAT, levels: 4, drawable: false });
+    const pyramid = () => this.device.createTarget(Math.max(16, w), Math.max(16, h), { format: LAYER_FORMAT, levels: 5, drawable: false });
     this.targets = {
       scene:       layer(w, h),
       half:        layer(hw, hh),
       qtr:         layer(qw, qh),
       eighth:      layer(ew, eh),
+      sixteenth:   layer(sw, sh),
+      blur4:       layer(sw, sh),
       blur1:       layer(hw, hh),
       blur2:       layer(qw, qh),
       bgMip:       pyramid(),
@@ -185,6 +188,8 @@ export class SceneCompositor {
     this._planTargets[FrameTarget.Half] = t.half;
     this._planTargets[FrameTarget.Quarter] = t.qtr;
     this._planTargets[FrameTarget.Eighth] = t.eighth;
+    this._planTargets[FrameTarget.Sixteenth] = t.sixteenth;
+    this._planTargets[FrameTarget.Blur4] = t.blur4;
     this._planTargets[FrameTarget.Blur2] = t.blur2;
     this._planTargets[FrameTarget.Blur1] = t.blur1;
     this._planPyramids = [];

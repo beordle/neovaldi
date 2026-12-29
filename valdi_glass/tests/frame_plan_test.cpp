@@ -117,6 +117,9 @@ const char* targetName(uint32_t target) {
         case FrameTarget::PyramidLevel1: return "Level1";
         case FrameTarget::PyramidLevel2: return "Level2";
         case FrameTarget::PyramidLevel3: return "Level3";
+        case FrameTarget::Sixteenth: return "Sixteenth";
+        case FrameTarget::PyramidLevel4: return "Level4";
+        case FrameTarget::Blur4: return "Blur4";
     }
     return "?";
 }
@@ -196,7 +199,7 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
             out << (static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown ? "down " : "up ");
             // A pyramid level is named with its pyramid: "Local.Level1".
             const auto name = [&s](uint32_t target) {
-                const bool level = target >= static_cast<uint32_t>(FrameTarget::PyramidLevel1);
+                const bool level = std::string(targetName(target)).rfind("Level", 0) == 0;
                 return (level ? std::string(pyramidName(s.pyramid)) + "." : std::string()) + targetName(target);
             };
             out << name(s.src) << ">" << name(s.dst);
@@ -765,6 +768,46 @@ TEST(FramePlanDownOnly, ARegionIsGrownByWhatTheShorterChainReaches) {
         "copy Eighth>Local.3 [5,30 32,57]",
     }));
     EXPECT_EQ(countOf(lines, "up "), 0u);
+}
+
+TEST(FramePlanDownOnly, AGlassThatBlursFurtherMakesTheCapturesALevelDeeper) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_quad(quadAt(20, 20, 100, 100));
+    scene.active_layer = CompositorLayer::Overlay;
+    GlassInstance g = glassAt(100, 300, 100, 100);
+    g.blur_lod = 4.0f;
+    pushGlassCard(scene, g);
+
+    // The pads are 16, 90, 43, 19, 7 and 2.
+    FramePlanner planner;
+    const Lines lines = planOf(planner, scene, downOnly());
+    Lines local;
+    for (const std::string& line : lines) {
+        if (line.find(">Local") != std::string::npos || line.rfind("down ", 0) == 0 || line.rfind("up ", 0) == 0) local.push_back(line);
+    }
+    ASSERT_EQ(local.size(), 15u);
+    EXPECT_EQ(Lines(local.begin() + 5, local.end()), (Lines{
+        "copy Scene>Local.0 [44,244 256,456]",
+        "down Scene>Half 1.5 [0,40 200,310]",
+        "down Half>Quarter 2.2 [0,22 100,153]",
+        "down Quarter>Eighth 2.5 [0,13 49,74]",
+        "down Eighth>Sixteenth 2.5 [0,9 22,35]",
+        "up Sixteenth>Blur4 1.8 [1,14 17,30]",
+        "copy Half>Local.1 [0,40 200,310]",
+        "copy Quarter>Local.2 [0,22 100,153]",
+        "copy Eighth>Local.3 [0,13 49,74]",
+        "copy Blur4>Local.4 [1,14 17,30]",
+    }));
+
+    // What was captured without that level is no capture for a glass that reads it.
+    scene.glasses[0].blur_lod = 3.0f;
+    EXPECT_EQ(countOf(planOf(planner, scene, downOnly()), "down Eighth>Sixteenth"), 0u);
+    scene.glasses[0].blur_lod = 3.5f;
+    const Lines again = planOf(planner, scene, downOnly());
+    EXPECT_EQ(countOf(again, "restore"), 0u);
+    EXPECT_EQ(countOf(again, "copy Blur4>Background.4"), 1u);
 }
 
 TEST(FramePlanDownOnly, EachPassReadsOnlyWhatThePassBeforeItRendered) {
@@ -3020,15 +3063,16 @@ class PlanRunner {
 public:
     PlanRunner(int w, int h) : _w(w), _h(h) {
         const uint64_t junk = 0xDEAD;
-        for (uint32_t t = 0; t < 12; ++t) {
+        for (uint32_t t = 0; t < 15; ++t) {
             const auto id = static_cast<FrameTarget>(t);
             const int shift = id == FrameTarget::Half || id == FrameTarget::Blur1 ? 1
                               : id == FrameTarget::Quarter || id == FrameTarget::Blur2 ? 2
-                              : id == FrameTarget::Eighth ? 3 : 0;
+                              : id == FrameTarget::Eighth ? 3
+                              : id == FrameTarget::Sixteenth || id == FrameTarget::Blur4 ? 4 : 0;
             _targets.emplace_back(std::max(1, w >> shift), std::max(1, h >> shift), junk + t);
         }
         for (auto& pyramid : _pyramids) {
-            for (int l = 0; l < 4; ++l) pyramid.emplace_back(std::max(1, w >> l), std::max(1, h >> l), junk + 100 + l);
+            for (int l = 0; l < 5; ++l) pyramid.emplace_back(std::max(1, w >> l), std::max(1, h >> l), junk + 100 + l);
         }
     }
 
@@ -3049,11 +3093,12 @@ public:
                 case FrameStepKind::BlurUp: {
                     const bool down = static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown;
                     const Picture from = src;
+                    const bool level = from.w == dst.w; // Smoothed at its own size.
                     std::fill(dst.px.begin(), dst.px.end(), 7u);
                     const int reach = down ? (s.blur_offset > 2.4f ? 3 : 2) : 4;
                     for (int y = y0; y < y1; ++y) {
                         for (int x = x0; x < x1; ++x) {
-                            const int cx = down ? x * 2 : x / 2, cy = down ? y * 2 : y / 2;
+                            const int cx = down ? x * 2 : level ? x : x / 2, cy = down ? y * 2 : level ? y : y / 2;
                             uint64_t v = 3;
                             for (const int dx : {-reach, 0, reach + (down ? 1 : 0)}) {
                                 for (const int dy : {-reach, 0, reach + (down ? 1 : 0)}) v = blend(v, from.at(cx + dx, cy + dy));
@@ -3088,7 +3133,8 @@ private:
                     if (held && (px < static_cast<int>(s.x0) || py < static_cast<int>(s.y0) || px >= static_cast<int>(s.x1) || py >= static_cast<int>(s.y1))) continue;
                     uint64_t v = opaque ? key : blend(dst.at(px, py), key);
                     if (glass) {
-                        for (int l = 0; l < 4; ++l) {
+                        const int levels = scene.glasses[k].blur_lod > FramePlanner::kUsualBlurLod ? 5 : 4;
+                        for (int l = 0; l < levels; ++l) {
                             for (const int d : {-15, 0, 15}) v = blend(v, backdrop[l].at((px + d) >> l, (py + d) >> l));
                         }
                     }
@@ -3117,6 +3163,7 @@ TEST(FramePlanPicture, WhatIsKeptIsWhatWouldBeDrawnFromNothing) {
             return Thing{static_cast<float>(upTo(kW)), static_cast<float>(upTo(kH)), 4.0f + upTo(50), 4.0f + upTo(50), 0.1f + 0.001f * upTo(800)};
         };
         float wallpaper = 0.5f;
+        bool wideGlass = false, wideBar = false;
         std::vector<Thing> under, over, glasses, bars;
         for (int i = 0; i < 6; ++i) under.push_back(thing());
         bars.push_back(thing());
@@ -3141,10 +3188,17 @@ TEST(FramePlanPicture, WhatIsKeptIsWhatWouldBeDrawnFromNothing) {
             };
             quads(under);
             s.active_layer = CompositorLayer::Content;
-            for (const Thing& g : glasses) pushGlassCard(s, glassAt(g.x, g.y, g.w + 20, g.h + 20));
+            const auto cards = [&s](const std::vector<Thing>& things, bool wide) {
+                for (const Thing& g : things) {
+                    GlassInstance glass = glassAt(g.x, g.y, g.w + 20, g.h + 20);
+                    if (wide) glass.blur_lod = 4.0f;
+                    pushGlassCard(s, glass);
+                }
+            };
+            cards(glasses, wideGlass);
             quads(over);
             s.active_layer = CompositorLayer::Overlay;
-            for (const Thing& g : bars) pushGlassCard(s, glassAt(g.x, g.y, g.w + 20, g.h + 20));
+            cards(bars, wideBar);
             return s;
         };
         FramePlanner planner;
@@ -3154,6 +3208,7 @@ TEST(FramePlanPicture, WhatIsKeptIsWhatWouldBeDrawnFromNothing) {
                 under.back().x += 1 + upTo(3);
                 if (upTo(3) == 0) over.back().y += 2;
             }
+            if (seed % 2 == 0 && upTo(4) == 0) (upTo(2) == 0 ? wideGlass : wideBar) ^= true;
             auto& list = large ? under : *std::array<std::vector<Thing>*, 4>{&under, &over, &glasses, &bars}[upTo(4)];
             const size_t most = &list == &glasses || &list == &bars ? 2 : 8;
             switch (large ? 6 : upTo(7)) {

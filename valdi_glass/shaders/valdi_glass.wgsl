@@ -507,6 +507,10 @@ fn sd_box_grad(p: vec2<f32>, hs: vec2<f32>, radius: f32, corners: u32, n: f32) -
 }
 
 // Apple QuartzCore piecewise log2 mip mapping + refraction-coupled dynamic Blur LOD
+// The last level of a pyramid. It holds the backdrop only in a frame with a glass that blurs past
+// the third (FramePlanner::kUsualBlurLod), so nothing else may read that far.
+const WIDEST_BLUR_LOD: f32 = 4.0;
+
 fn apple_blur_radius_to_lod(blur_radius: f32) -> f32 {
     let r = select(blur_radius, blur_radius * 0.5 + 1.0, blur_radius < 2.0);
     return max(0.0, log2(max(r, 1e-4)));
@@ -520,7 +524,7 @@ fn apple_refract_blur_lod(d_eff: f32, base_blur_radius: f32, bevel_w: f32) -> f3
     let d_hi = blur_dist.yzw;
     let t3 = clamp((vec3<f32>(d_eff) - d_lo) / max(d_hi - d_lo, vec3<f32>(1e-4)), vec3<f32>(0.0), vec3<f32>(1.0));
     let scale = max(blur_alpha.x - dot(blur_alpha.yzw, t3), 0.0);
-    return clamp(apple_blur_radius_to_lod(base_blur_radius * scale), 0.0, 3.0);
+    return clamp(apple_blur_radius_to_lod(base_blur_radius * scale), 0.0, WIDEST_BLUR_LOD);
 }
 
 // Apple QuartzCore 3x4 affine color matrix (Face / Bleed / Transmissive Shadow)
@@ -3274,7 +3278,7 @@ fn glass_interior(in: GlassOut) -> vec4<f32> {
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
     let adapt_sat = mix(g.saturation * 1.06, max(min(g.saturation, 1.12), g.saturation * 0.90), bright_adapt);
     let adapt_lift = mix(g.vibrancy_lift + 0.014, g.vibrancy_lift * 0.55, bright_adapt);
-    let lod = clamp(g.blur_lod, 0.0, 3.0);
+    let lod = clamp(g.blur_lod, 0.0, WIDEST_BLUR_LOD);
     let uv_c = clamp(in.uv, uv_min, uv_max);
     let raw = backdrop(uv_c, lod);
     var behind = raw.rgb / max(raw.a, 1e-4);
@@ -3762,7 +3766,7 @@ fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
     let is_ground = OPT_GLASS_EXTENDED && g.roughness > 0.001;
     var glass_rgb: vec3<f32>;
     if (t_outer >= 0.999) {
-        let lod = clamp(g.blur_lod, 0.0, 3.0);
+        let lod = clamp(g.blur_lod, 0.0, WIDEST_BLUR_LOD);
         let uv_c = clamp(base_uv, uv_min, uv_max);
         let raw = backdrop(uv_c, lod);
         var behind = raw.rgb / max(raw.a, 1e-4);
@@ -3810,11 +3814,13 @@ fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
         let r_str = g.refract_strength * refract_scale * (1.0 + 0.22 * press_pulse);
         let disp_in = bend_inner * r_str * select(0.55, 1.15, liquid && !is_lens);
         let disp_out = bend_outer * r_str * 1.15;
-        // Exact piecewise inverse of apple_blur_radius_to_lod: 0->0->0, 1->2->1, 3->8->3!
-        let clod = clamp(g.blur_lod, 0.0, 3.0);
+        // Exact piecewise inverse of apple_blur_radius_to_lod: 0->0->0, 1->2->1, 3->8->3, 4->16->4!
+        let clod = clamp(g.blur_lod, 0.0, WIDEST_BLUR_LOD);
         let base_blur_r = select(exp2(clod), (exp2(clod) - 1.0) * 2.0, clod < 1.0);
-        // The lens of a liquid edge is in better focus than the middle, but in no sharp one.
-        let lod_in = select(apple_refract_blur_lod(dist + disp_in, base_blur_r, outer_bevel), clod * mix(0.62, 1.0, t_outer), liquid && !is_lens);
+        // The lens of a liquid edge is in better focus than the middle, but in no sharp one; none
+        // where the middle is blurred past the usual levels.
+        let focus = mix(0.62, 1.0, max(t_outer, clamp(clod - 3.0, 0.0, 1.0)));
+        let lod_in = select(apple_refract_blur_lod(dist + disp_in, base_blur_r, outer_bevel), clod * focus, liquid && !is_lens);
         let lod_out = apple_refract_blur_lod(dist + disp_out, base_blur_r, outer_bevel);
         let uv_in = clamp(base_uv - normal_f * disp_in * u_glass.inv_viewport_pts, uv_min, uv_max);
         let off_out = -normal_f * disp_out * u_glass.inv_viewport_pts;

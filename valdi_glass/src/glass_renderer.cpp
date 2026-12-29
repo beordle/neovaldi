@@ -325,7 +325,7 @@ private:
         auto drop = [&](RhiTextureHandle& t) {
             if (t) { dev_->destroy_texture(t); t = {}; }
         };
-        for (int m = 0; m < 4; ++m) {
+        for (int m = 0; m < kPyramidLevels; ++m) {
         drop(rt_bg_mip_views_[m]);
         drop(rt_overlay_mip_views_[m]);
     }
@@ -339,6 +339,8 @@ private:
         drop(rt_half_);
         drop(rt_qtr_);
         drop(rt_eighth_);
+        drop(rt_sixteenth_);
+        drop(rt_blur4_);
         drop(rt_blur1_);
         drop(rt_blur2_);
         forget_retained_state();
@@ -356,9 +358,9 @@ private:
         rt_jfa_a_       = dev_->create_texture(128, 128, RhiPixelFormat::RGBA32Float);
         rt_jfa_b_       = dev_->create_texture(128, 128, RhiPixelFormat::RGBA32Float);
         rt_qtr_         = dev_->create_texture(std::max(1u, w / 4), std::max(1u, h / 4), scene_fmt);
-        rt_bg_mip_      = dev_->create_texture(std::max(8u, w), std::max(8u, h), scene_fmt, 4, true, false);
-        rt_overlay_mip_ = dev_->create_texture(std::max(8u, w), std::max(8u, h), scene_fmt, 4, true, false);
-        for (uint32_t m = 1; m <= 3; ++m) {
+        rt_bg_mip_      = dev_->create_texture(std::max(16u, w), std::max(16u, h), scene_fmt, kPyramidLevels, true, false);
+        rt_overlay_mip_ = dev_->create_texture(std::max(16u, w), std::max(16u, h), scene_fmt, kPyramidLevels, true, false);
+        for (uint32_t m = 1; m < kPyramidLevels; ++m) {
             rt_bg_mip_views_[m]      = dev_->create_mip_view(rt_bg_mip_, m);
             rt_overlay_mip_views_[m] = dev_->create_mip_view(rt_overlay_mip_, m);
         }
@@ -373,9 +375,11 @@ private:
         rt_eighth_      = dev_->create_texture(std::max(1u, w / 8), std::max(1u, h / 8), scene_fmt);
         rt_blur1_       = dev_->create_texture(std::max(1u, w / 2), std::max(1u, h / 2), scene_fmt);
         rt_blur2_       = dev_->create_texture(std::max(1u, w / 4), std::max(1u, h / 4), scene_fmt);
-        rt_bg_mip_      = dev_->create_texture(std::max(8u, w), std::max(8u, h), scene_fmt, 4, false, false);
-        rt_overlay_mip_ = dev_->create_texture(std::max(8u, w), std::max(8u, h), scene_fmt, 4, false, false);
+        rt_bg_mip_      = dev_->create_texture(std::max(16u, w), std::max(16u, h), scene_fmt, kPyramidLevels, false, false);
+        rt_overlay_mip_ = dev_->create_texture(std::max(16u, w), std::max(16u, h), scene_fmt, kPyramidLevels, false, false);
 #endif
+        rt_sixteenth_   = dev_->create_texture(std::max(1u, w / 16), std::max(1u, h / 16), scene_fmt);
+        rt_blur4_       = dev_->create_texture(std::max(1u, w / 16), std::max(1u, h / 16), scene_fmt);
         scene_fmt_ = scene_fmt;
     }
 
@@ -491,7 +495,7 @@ private:
         const RhiTextureHandle* mip_views =
             (dst_mip.id == rt_bg_mip_.id) ? rt_bg_mip_views_ :
             ((dst_mip.id == rt_overlay_mip_.id) ? rt_overlay_mip_views_ : nullptr);
-        if (mip_views && mip_views[1] && mip_views[2] && mip_views[3]) {
+        if (mip_views && mip_views[1] && mip_views[2] && mip_views[3] && mip_views[4]) {
             // Zero-Copy Direct-to-Mip Kawase Downsample Pyramid: eliminates 3 vkCmdCopyImage passes & 6 barriers!
             RhiRect mr1 = use_roi ? scale_blur_roi(roi, mip_views[1].width, mip_views[1].height, 1, 16) : RhiRect{};
             RhiRect mr2 = use_roi ? scale_blur_roi(roi, mip_views[2].width, mip_views[2].height, 2, 12) : RhiRect{};
@@ -499,6 +503,9 @@ private:
             run_blur_pass(enc, RhiShaderId::BlurDown, src_tex,      mip_views[1], 1.5f, mr1);
             run_blur_pass(enc, RhiShaderId::BlurDown, mip_views[1], mip_views[2], 2.2f, mr2);
             run_blur_pass(enc, RhiShaderId::BlurDown, mip_views[2], mip_views[3], 2.5f, mr3);
+            RhiRect mr4 = use_roi ? scale_blur_roi(roi, rt_sixteenth_.width, rt_sixteenth_.height, 4, FramePlanner::kPadSixteenth) : RhiRect{};
+            run_blur_pass(enc, RhiShaderId::BlurDown, mip_views[3], rt_sixteenth_, FramePlanner::kBlurOffsetSixteenth, mr4);
+            run_blur_pass(enc, RhiShaderId::BlurUp, rt_sixteenth_, mip_views[4], FramePlanner::kBlurOffsetBlur4, mr4);
         } else {
             RhiRect r1 = use_roi ? scale_blur_roi(roi, rt_half_.width,   rt_half_.height,   1, 16) : RhiRect{};
             RhiRect r2 = use_roi ? scale_blur_roi(roi, rt_qtr_.width,    rt_qtr_.height,    2, 12) : RhiRect{};
@@ -512,6 +519,11 @@ private:
             else            enc.blit_texture(rt_qtr_,           0, dst_mip, 2, rt_qtr_.width, rt_qtr_.height);
             if (r3.valid()) enc.blit_texture_region(rt_eighth_, 0, dst_mip, 3, r3.x, r3.y, r3.width, r3.height);
             else            enc.blit_texture(rt_eighth_,        0, dst_mip, 3, rt_eighth_.width, rt_eighth_.height);
+            RhiRect r4 = use_roi ? scale_blur_roi(roi, rt_sixteenth_.width, rt_sixteenth_.height, 4, FramePlanner::kPadSixteenth) : RhiRect{};
+            run_blur_pass(enc, RhiShaderId::BlurDown, rt_eighth_, rt_sixteenth_, FramePlanner::kBlurOffsetSixteenth, r4);
+            run_blur_pass(enc, RhiShaderId::BlurUp, rt_sixteenth_, rt_blur4_, FramePlanner::kBlurOffsetBlur4, r4);
+            if (r4.valid()) enc.blit_texture_region(rt_blur4_, 0, dst_mip, 4, r4.x, r4.y, r4.width, r4.height);
+            else            enc.blit_texture(rt_blur4_, 0, dst_mip, 4, rt_blur4_.width, rt_blur4_.height);
         }
     }
 
@@ -2011,11 +2023,11 @@ private:
         return static_cast<FramePyramid>(pyramid) == FramePyramid::Background ? rt_bg_mip_ : rt_overlay_mip_;
     }
 
-    // Whether the levels 1..3 of the pyramids are render targets: the profile renders into
+    // Whether the blurred levels of the pyramids are render targets: the profile renders into
     // them directly and the backend can alias a level.
     bool pyramid_levels_are_targets() const {
         if (!kDownOnlyPyramid) return false;
-        for (int m = 1; m <= 3; ++m) {
+        for (int m = 1; m < kPyramidLevels; ++m) {
             if (!rt_bg_mip_views_[m] || !rt_overlay_mip_views_[m]) return false;
         }
         return true;
@@ -2034,6 +2046,8 @@ private:
             case FrameTarget::Half: return rt_half_;
             case FrameTarget::Quarter: return rt_qtr_;
             case FrameTarget::Eighth: return rt_eighth_;
+            case FrameTarget::Sixteenth: return rt_sixteenth_;
+            case FrameTarget::Blur4: return rt_blur4_;
             case FrameTarget::Blur2: return rt_blur2_;
             case FrameTarget::Blur1: return rt_blur1_;
             case FrameTarget::Content: return rt_content_;
@@ -2042,6 +2056,7 @@ private:
             case FrameTarget::PyramidLevel1: return levels[1];
             case FrameTarget::PyramidLevel2: return levels[2];
             case FrameTarget::PyramidLevel3: return levels[3];
+            case FrameTarget::PyramidLevel4: return levels[4];
         }
         return {};
     }
@@ -2284,13 +2299,17 @@ private:
     RhiTextureHandle rt_groups_{}; // Made when a plan first names it.
     RhiTextureHandle rt_bg_mip_{};
     RhiTextureHandle rt_overlay_mip_{};
-    RhiTextureHandle rt_bg_mip_views_[4]{};
-    RhiTextureHandle rt_overlay_mip_views_[4]{};
+    // The scene itself and four blurred levels of it, each half as large as the one before.
+    static constexpr int kPyramidLevels = 5;
+    RhiTextureHandle rt_bg_mip_views_[kPyramidLevels]{};
+    RhiTextureHandle rt_overlay_mip_views_[kPyramidLevels]{};
     RhiTextureHandle rt_jfa_a_{};
     RhiTextureHandle rt_jfa_b_{};
     RhiTextureHandle rt_half_{};
     RhiTextureHandle rt_qtr_{};
     RhiTextureHandle rt_eighth_{};
+    RhiTextureHandle rt_sixteenth_{};
+    RhiTextureHandle rt_blur4_{};
     RhiTextureHandle rt_blur1_{};
     RhiTextureHandle rt_blur2_{};
     RhiTextureHandle atlas_tex_{};
