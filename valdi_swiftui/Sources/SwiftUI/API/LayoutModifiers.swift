@@ -175,13 +175,7 @@ struct SideViewModifier: PrimitiveModifier {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         if modifier.isGlass, inner.isOpenMenu { return }
         if !modifier.isBehind { inner.render(frame, proposal, &pass) }
-        let item = side.item(modifier.view, modifier.alignment, node)
-        let inside = ProposedViewSize(frame.size)
-        let content = item.dimensions(inside)
-        let box = ViewDimensions(item: LayoutItem(graph), size: frame.size, proposal: inside)
-        let origin = CGPoint(x: frame.minX + box[modifier.alignment.horizontal] - content[modifier.alignment.horizontal],
-                             y: frame.minY + box[modifier.alignment.vertical] - content[modifier.alignment.vertical])
-        item.render(CGRect(origin: origin, size: content.size), inside, &pass)
+        side.render(modifier.view, modifier.alignment, node, frame, &pass)
         if modifier.isBehind { inner.render(frame, proposal, &pass) }
     }
     override func unmount() { side.unmount() }
@@ -280,6 +274,10 @@ extension View {
     }
     nonisolated public func background<S: ShapeStyle, T: Shape>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View {
         background { shape.fill(style, style: fillStyle) }
+    }
+    nonisolated public func background<S: Shape>(in shape: S, fillStyle: FillStyle = FillStyle()) -> some View { background(BackgroundStyle(), in: shape, fillStyle: fillStyle) }
+    nonisolated public func overlay<S: ShapeStyle, T: Shape>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View {
+        overlay { shape.fill(style, style: fillStyle) }
     }
     nonisolated public func overlay<S: ShapeStyle>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
         overlay { Rectangle().fill(style).ignoresSafeArea(edges: edges) }

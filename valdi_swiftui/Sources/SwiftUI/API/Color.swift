@@ -1,0 +1,246 @@
+import Foundation
+import UIKit
+
+nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStringConvertible {
+    /// A color as it is in an environment.
+    @frozen public struct Resolved: Hashable, Sendable, ShapeStyle {
+        /// Light is what is kept: a color brighter than white is above 1.
+        public var linearRed, linearGreen, linearBlue, opacity: Float
+        public init(colorSpace: RGBColorSpace = .sRGB, red: Float, green: Float, blue: Float, opacity: Float = 1) {
+            let color = Color(colorSpace, red: Double(red), green: Double(green), blue: Double(blue)).light
+            (linearRed, linearGreen, linearBlue, self.opacity) = (Float(_DisplayP3.light(color.red)), Float(_DisplayP3.light(color.green)), Float(_DisplayP3.light(color.blue)), opacity)
+        }
+        public var red: Float { get { Float(_DisplayP3.encoded(Double(linearRed))) } set { linearRed = Float(_DisplayP3.light(Double(newValue))) } }
+        public var green: Float { get { Float(_DisplayP3.encoded(Double(linearGreen))) } set { linearGreen = Float(_DisplayP3.light(Double(newValue))) } }
+        public var blue: Float { get { Float(_DisplayP3.encoded(Double(linearBlue))) } set { linearBlue = Float(_DisplayP3.light(Double(newValue))) } }
+        public var cgColor: CGColor { CGColor(srgbRed: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(opacity)) }
+        public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
+            _ResolvedStyle(paint: .color(RGBA(red: Double(red), green: Double(green), blue: Double(blue), opacity: Double(opacity))))
+        }
+    }
+    public func resolve(in environment: EnvironmentValues) -> Resolved {
+        let color = resolved(in: environment)
+        return Resolved(red: Float(color.red), green: Float(color.green), blue: Float(color.blue), opacity: Float(color.opacity))
+    }
+    public init(_ resolved: Resolved) {
+        self.init(.sRGBLinear, red: Double(resolved.linearRed), green: Double(resolved.linearGreen), blue: Double(resolved.linearBlue), opacity: Double(resolved.opacity))
+    }
+    public init(cgColor: CGColor) {
+        let parts = cgColor.components!
+        self.init(.sRGB, red: Double(parts[0]), green: Double(parts[1]), blue: Double(parts[2]), opacity: Double(parts[3]))
+    }
+    @available(*, deprecated) public init(_ cgColor: CGColor) { self.init(cgColor: cgColor) }
+    /// Nil for a color that is not the same in the light and in the dark.
+    public var cgColor: CGColor? {
+        light == dark ? CGColor(srgbRed: CGFloat(light.red), green: CGFloat(light.green), blue: CGFloat(light.blue), alpha: CGFloat(light.opacity)) : nil
+    }
+    struct RGBA: Hashable, Sendable {
+        var red, green, blue, opacity: Double
+        static let clear = RGBA(red: 0, green: 0, blue: 0, opacity: 0)
+        func opacity(_ opacity: Double) -> RGBA { RGBA(red: red, green: green, blue: blue, opacity: self.opacity * opacity) }
+        private var brightness: Double { 0.2126 * red + 0.7152 * green + 0.0722 * blue }
+        var isLight: Bool { brightness > 0.75 }
+        /// As bright, and gray.
+        var withoutHue: RGBA { RGBA(red: brightness, green: brightness, blue: brightness, opacity: opacity) }
+        /// Partly another color, as the eye sees what is between the two.
+        func blended(with other: RGBA, by part: Double) -> RGBA {
+            let a = Oklab(self), b = Oklab(other)
+            return Oklab(values: a.values + (b.values - a.values) * part).color(opacity: opacity + (other.opacity - opacity) * part)
+        }
+        /// Partly another color, as their light mixes.
+        func lit(with other: RGBA, by part: Double) -> RGBA {
+            func mix(_ a: Double, _ b: Double) -> Double { let a = _DisplayP3.light(a); return _DisplayP3.encoded(a + (_DisplayP3.light(b) - a) * part) }
+            return RGBA(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue), opacity: opacity + (other.opacity - opacity) * part)
+        }
+        /// Partly another color.
+        func mixed(with other: RGBA, by part: Double) -> RGBA {
+            func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * part }
+            return RGBA(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue), opacity: mix(opacity, other.opacity))
+        }
+        /// As the engine takes it: in Display P3.
+        var css: String {
+            let color = _DisplayP3.fromSRGB(SIMD3(red, green, blue))
+            func byte(_ value: Double) -> Int { Int((min(max(value, 0), 1) * 255).rounded()) }
+            return "rgba(\(byte(color.x)), \(byte(color.y)), \(byte(color.z)), \((opacity * 1000).rounded() / 1000))"
+        }
+    }
+    private let light, dark: RGBA
+    /// The tint loses its color behind a sheet.
+    private var isTint = false
+    /// Hue, saturation and brightness, each from 0 to 1.
+    nonisolated func components(in environment: EnvironmentValues) -> (hue: Double, saturation: Double, brightness: Double, opacity: Double) {
+        let color = resolved(in: environment), high = max(color.red, color.green, color.blue), range = high - min(color.red, color.green, color.blue)
+        var hue = 0.0
+        if range > 0 {
+            switch high {
+            case color.red: hue = (color.green - color.blue) / range
+            case color.green: hue = (color.blue - color.red) / range + 2
+            default: hue = (color.red - color.green) / range + 4
+            }
+        }
+        return ((hue < 0 ? hue + 6 : hue) / 6, high > 0 ? range / high : 0, high, color.opacity)
+    }
+
+    nonisolated private init(_ light: RGBA, _ dark: RGBA) {
+        self.light = light
+        self.dark = dark
+    }
+    nonisolated private init(_ light: UInt32, _ dark: UInt32, _ opacity: (Double, Double) = (1, 1)) {
+        func color(_ hex: UInt32, _ opacity: Double) -> RGBA {
+            RGBA(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, opacity: opacity)
+        }
+        self.init(color(light, opacity.0), color(dark, opacity.1))
+    }
+    public enum RGBColorSpace: Hashable, Sendable { case sRGB, sRGBLinear, displayP3 }
+    nonisolated public init(_ colorSpace: RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1) {
+        // Kept as sRGB; a P3 color outside of it is below 0 or above 1.
+        let color: RGBA
+        switch colorSpace {
+        case .sRGB: color = RGBA(red: red, green: green, blue: blue, opacity: opacity)
+        case .sRGBLinear: color = RGBA(red: _DisplayP3.encoded(red), green: _DisplayP3.encoded(green), blue: _DisplayP3.encoded(blue), opacity: opacity)
+        case .displayP3:
+            let inSRGB = _DisplayP3.toSRGB(SIMD3(red, green, blue))
+            color = RGBA(red: inSRGB.x, green: inSRGB.y, blue: inSRGB.z, opacity: opacity)
+        }
+        self.init(color, color)
+    }
+    nonisolated public init(_ colorSpace: RGBColorSpace = .sRGB, white: Double, opacity: Double = 1) {
+        self.init(colorSpace, red: white, green: white, blue: white, opacity: opacity)
+    }
+    nonisolated public init(hue: Double, saturation: Double, brightness: Double, opacity: Double = 1) {
+        func part(_ offset: Double) -> Double {
+            let sector = (offset + hue * 6).truncatingRemainder(dividingBy: 6)
+            return brightness * (1 - saturation * max(0, min(sector, 4 - sector, 1)))
+        }
+        self.init(.sRGB, red: part(5), green: part(3), blue: part(1), opacity: opacity)
+    }
+    nonisolated public init(red: Double, green: Double, blue: Double) { self.init(.sRGB, red: red, green: green, blue: blue) }
+
+    nonisolated func resolved(in environment: EnvironmentValues) -> RGBA {
+        let color = environment.colorScheme == .dark ? dark : light
+        return isTint && environment.isTintDimmed ? color.withoutHue : color
+    }
+    nonisolated private var asTint: Color { var color = self; color.isTint = true; return color }
+    nonisolated public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle { _ResolvedStyle(paint: .color(resolved(in: environment))) }
+    nonisolated public func opacity(_ opacity: Double) -> Color {
+        var color = Color(light.opacity(opacity), dark.opacity(opacity))
+        color.isTint = isTint
+        return color
+    }
+    nonisolated public func _level(_ level: Int, in environment: EnvironmentValues) -> _ResolvedStyle {
+        // The levels of text are colors of their own.
+        guard self == .primary, level > 0 else { return _resolve(in: environment).opacity([1, 0.5, 0.25, 0.18, 0.1][min(max(level, 0), 4)]) }
+        return [Color.secondary, .tertiary, .quaternary, .quinary][min(level, 4) - 1]._resolve(in: environment)
+    }
+    /// Another color for that of each scheme.
+    nonisolated private func with(_ other: Color, _ change: (RGBA, RGBA) -> RGBA) -> Color { Color(change(light, other.light), change(dark, other.dark)) }
+    nonisolated public func mix(with rhs: Color, by fraction: Double, in colorSpace: Gradient.ColorSpace = .perceptual) -> Color {
+        let part = min(max(fraction, 0), 1)
+        return with(rhs) { colorSpace == .perceptual ? $0.blended(with: $1, by: part) : $0.mixed(with: $1, by: part) }
+    }
+    /// Twice the light for each stop.
+    nonisolated public func exposureAdjust(_ stops: Double) -> Color {
+        let gain = pow(2, stops)
+        func lit(_ value: Double) -> Double { _DisplayP3.encoded(_DisplayP3.light(value) * gain) }
+        return with(self) { color, _ in RGBA(red: lit(color.red), green: lit(color.green), blue: lit(color.blue), opacity: color.opacity) }
+    }
+    /// The color, a little lighter at the top.
+    nonisolated public var gradient: AnyGradient { AnyGradient(Gradient(colors: [lighter, self])) }
+    nonisolated var lighter: Color {
+        func lighten(_ color: RGBA) -> RGBA { color.mixed(with: RGBA(red: 1, green: 1, blue: 1, opacity: color.opacity), by: 0.22) }
+        return Color(lighten(light), lighten(dark))
+    }
+
+    public static let clear = Color(white: 0, opacity: 0), black = Color(white: 0), white = Color(white: 1)
+    // The system colors of iOS, light and dark.
+    public static let red = Color(0xFF383C, 0xFF4245), orange = Color(0xFF8D28, 0xFF9230), yellow = Color(0xFFCC00, 0xFFD600)
+    public static let green = Color(0x34C759, 0x30D158), mint = Color(0x00C8B3, 0x00DAC3), teal = Color(0x00C3D0, 0x00D2E0)
+    public static let cyan = Color(0x00C0E8, 0x3CD3FE), blue = Color(0x0088FF, 0x0091FF), indigo = Color(0x6155F5, 0x6D7CFF)
+    public static let purple = Color(0xCB30E0, 0xDB34F2), pink = Color(0xFF2D55, 0xFF375F), brown = Color(0xAC7F5E, 0xB78A66)
+    public static let gray = Color(0x8E8E93, 0x8E8E93)
+    public static let primary = Color(0x000000, 0xFFFFFF)
+    public static let secondary = Color(0x3C3C43, 0xEBEBF5, (0.6, 0.6))
+    static let tertiary = Color(0x3C3C43, 0xEBEBF5, (0.3, 0.3)), quaternary = Color(0x3C3C43, 0xEBEBF5, (0.18, 0.16))
+    static let quinary = Color(0x3C3C43, 0xEBEBF5, (0.1, 0.08))
+    static let background = Color(0xFFFFFF, 0x000000), secondaryBackground = Color(0xF2F2F7, 0x1C1C1E), tertiaryBackground = Color(0xFFFFFF, 0x2C2C2E)
+    static let fill = Color(0x787880, 0x787880, (0.2, 0.36)), secondaryFill = Color(0x787880, 0x787880, (0.16, 0.32)), quaternaryFill = Color(0x747480, 0x747480, (0.08, 0.18))
+    /// Behind what is large: a search field, the segments of a picker.
+    static let faintFill = Color(0x787880, 0x787880, (0.12, 0.24))
+    /// Behind the chosen tab.
+    static let tabThumb = Color(0x787880, 0x02070F, (0.16, 0.6))
+    /// The pane of a sheet, and what stands out on it.
+    static let raised = Color(0xFFFFFF, 0xFFFFFF, (0.7, 0.1))
+    static let separator = Color(0x3C3C43, 0x545458, (0.29, 0.6))
+    static let groupedBackground = Color(0xF2F2F7, 0x000000), card = Color(0xFFFFFF, 0x1C1C1E), thumb = Color(0xFFFFFF, 0xFFFFFF, (1, 0.27))
+    /// The tint of the environment, where nothing set one.
+    public static let accentColor = blue.asTint
+
+    public var description: String {
+        for (name, color) in Self.names where self == color { return name }
+        func hex(_ value: Double) -> String { let byte = Int((min(max(value, 0), 1) * 255).rounded()); return (byte < 16 ? "0" : "") + String(byte, radix: 16, uppercase: true) }
+        return "#" + [light.red, light.green, light.blue, light.opacity].map(hex).joined()
+    }
+    private static let names: [(String, Color)] = [
+        ("clear", .clear), ("black", .black), ("white", .white), ("red", .red), ("orange", .orange), ("yellow", .yellow), ("green", .green), ("mint", .mint), ("teal", .teal), ("cyan", .cyan),
+        ("blue", .blue), ("indigo", .indigo), ("purple", .purple), ("pink", .pink), ("brown", .brown), ("gray", .gray), ("primary", .primary), ("secondary", .secondary), ("accentColor", .accentColor),
+    ]
+
+    public var body: Never { fatalError() }
+    @MainActor public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        LeafNode(view, context) { [graph = context.graph] node in
+            FillItem(graph) { [unowned node] in node.view.resolved(in: node.environment) }
+        }
+    }
+}
+
+/// Takes all the room it is offered and fills it.
+@MainActor private final class FillItem: LayoutItem {
+    let color: () -> Color.RGBA
+    init(_ graph: ViewGraph, _ color: @escaping () -> Color.RGBA) {
+        self.color = color
+        super.init(graph)
+    }
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        pass.add(elementID("view"), "view", frame, ["background": .string(color().css)])
+    }
+}
+
+extension ShapeStyle where Self == Color {
+    public static var red: Color { .red }
+    public static var orange: Color { .orange }
+    public static var yellow: Color { .yellow }
+    public static var green: Color { .green }
+    public static var mint: Color { .mint }
+    public static var teal: Color { .teal }
+    public static var cyan: Color { .cyan }
+    public static var blue: Color { .blue }
+    public static var indigo: Color { .indigo }
+    public static var purple: Color { .purple }
+    public static var pink: Color { .pink }
+    public static var brown: Color { .brown }
+    public static var gray: Color { .gray }
+    public static var white: Color { .white }
+    public static var black: Color { .black }
+    public static var clear: Color { .clear }
+}
+
+/// A color by how bright it looks, and how far it is towards red from green and towards yellow from blue: halfway between two of
+/// them lies what one takes for the middle.
+struct Oklab {
+    var values: SIMD3<Double>
+    init(values: SIMD3<Double>) { self.values = values }
+    init(_ color: Color.RGBA) {
+        let r = _DisplayP3.light(color.red), g = _DisplayP3.light(color.green), b = _DisplayP3.light(color.blue)
+        let l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+        let s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+        values = SIMD3(0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+    }
+    func color(opacity: Double) -> Color.RGBA {
+        func cube(_ x: Double) -> Double { x * x * x }
+        let l = cube(values.x + 0.3963377774 * values.y + 0.2158037573 * values.z), m = cube(values.x - 0.1055613458 * values.y - 0.0638541728 * values.z)
+        let s = cube(values.x - 0.0894841775 * values.y - 1.2914855480 * values.z)
+        return Color.RGBA(red: _DisplayP3.encoded(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), green: _DisplayP3.encoded(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+                          blue: _DisplayP3.encoded(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s), opacity: opacity)
+    }
+}

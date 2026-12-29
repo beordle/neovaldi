@@ -8,6 +8,7 @@ import Foundation
     private var measuredGeneration = 0
 
     init(_ graph: ViewGraph) { self.graph = graph }
+    private(set) lazy var pictureShelf = PictureShelf()
 
     final func measure(_ proposal: ProposedViewSize) -> CGSize {
         if measuredGeneration != graph.layoutGeneration {
@@ -79,6 +80,8 @@ struct RenderPass {
     /// Both in the coordinates of this pass.
     var safeArea: SafeArea?
     var scroll: (places: ScrollPlaces, origin: CGPoint)?
+    /// The shape that the views here are in, for those that are concentric to it.
+    var container: ContainerShape?
 
     mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:],
                       handlers: [String: Element.Handler] = [:], entering: [String: AttributeValue] = [:], children: (inout RenderPass) -> Void = { _ in }) {
@@ -87,6 +90,10 @@ struct RenderPass {
             inside.safeArea = SafeArea(inner: safeArea.inner.offsetBy(dx: -frame.minX, dy: -frame.minY), outer: safeArea.outer.offsetBy(dx: -frame.minX, dy: -frame.minY))
         }
         if let scroll { inside.scroll = (scroll.places, CGPoint(x: scroll.origin.x + frame.minX, y: scroll.origin.y + frame.minY)) }
+        if var container {
+            container.frame = container.frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            inside.container = container
+        }
         children(&inside)
         var attributes = attributes
         attributes["position"] = .string("absolute")

@@ -5,7 +5,7 @@ struct EffectModifier: PrimitiveModifier, Equatable {
     /// What is done, in numbers and names that hold for every size.
     enum Effect: Equatable {
         case opacity(Double), scale(CGSize, UnitPoint), rotation(Angle, UnitPoint), hidden, zIndex(Double), noTouches
-        case clip(corner: CGFloat?), shadow(Color, radius: CGFloat, x: CGFloat, y: CGFloat)
+        case shadow(Color, radius: CGFloat, x: CGFloat, y: CGFloat)
         case accessibility([String: AttributeValue]), accessibilityGroup(AccessibilityChildBehavior)
     }
     var effect: Effect
@@ -13,30 +13,13 @@ struct EffectModifier: PrimitiveModifier, Equatable {
 }
 @MainActor private final class EffectItem: ModifierItem<EffectModifier> {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        // The engine turns and scales about the middle; about another point, that is a shift more.
-        func shift(_ anchor: UnitPoint, _ x: CGFloat, _ y: CGFloat) -> [String: AttributeValue] {
-            guard anchor != .center else { return [:] }
-            return ["translationX": .number(Double(x)), "translationY": .number(Double(y))]
-        }
         switch modifier.effect {
-        case .opacity(let value): wrap(frame, proposal, &pass, ["opacity": .number(value)])
+        case .opacity(let value): apply(.opacity(value), frame, proposal, &pass)
         case .hidden: wrap(frame, proposal, &pass, ["opacity": .number(0), "touchEnabled": .bool(false)])
         case .noTouches: wrap(frame, proposal, &pass, ["touchEnabled": .bool(false)])
         case .zIndex(let value): wrap(frame, proposal, &pass, ["zIndex": .number(value)])
-        case .scale(let scale, let anchor):
-            var attributes = shift(anchor, (anchor.x - 0.5) * frame.width * (1 - scale.width), (anchor.y - 0.5) * frame.height * (1 - scale.height))
-            attributes["scaleX"] = .number(Double(scale.width))
-            attributes["scaleY"] = .number(Double(scale.height))
-            wrap(frame, proposal, &pass, attributes)
-        case .rotation(let angle, let anchor):
-            let x = (anchor.x - 0.5) * frame.width, y = (anchor.y - 0.5) * frame.height
-            let sine = CGFloat(sin(angle.radians)), cosine = CGFloat(cos(angle.radians))
-            var attributes = shift(anchor, x - (x * cosine - y * sine), y - (x * sine + y * cosine))
-            attributes["rotation"] = .number(angle.radians)
-            wrap(frame, proposal, &pass, attributes)
-        case .clip(let corner):
-            let radius = min(corner ?? .infinity, min(frame.width, frame.height) / 2)
-            wrap(frame, proposal, &pass, cornerAttributes(radius).merging(["slowClipping": .bool(true)]) { a, _ in a })
+        case .scale(let scale, let anchor): apply(.scale(scale, anchor), frame, proposal, &pass)
+        case .rotation(let angle, let anchor): apply(.rotation(angle, anchor), frame, proposal, &pass)
         case .shadow(let color, let radius, let x, let y):
             let css = color.resolved(in: node.environment).css
             wrap(frame, proposal, &pass, [:])
@@ -60,6 +43,9 @@ struct EffectModifier: PrimitiveModifier, Equatable {
             // What is in a control is read as the control, so what the app calls that is what it calls this.
             if let identifier = pass.elements[pass.elements.count - 1].takeInnerIdentifier() { pass.elements[pass.elements.count - 1].attributes["accessibilityId"] = identifier }
         }
+    }
+    private func apply(_ effect: LayerEffect, _ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        draw(effect, frame, node.environment, &pass) { inner.render(CGRect(origin: .zero, size: frame.size), proposal, &$0) }
     }
 }
 
@@ -137,14 +123,6 @@ extension View {
     nonisolated public func scaleEffect(_ scale: CGSize, anchor: UnitPoint = .center) -> some View { modifier(EffectModifier(effect: .scale(scale, anchor))) }
     nonisolated public func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some View { scaleEffect(CGSize(width: x, height: y), anchor: anchor) }
     nonisolated public func rotationEffect(_ angle: Angle, anchor: UnitPoint = .center) -> some View { modifier(EffectModifier(effect: .rotation(angle, anchor))) }
-    nonisolated public func clipped(antialiased: Bool = false) -> some View { modifier(EffectModifier(effect: .clip(corner: 0))) }
-    nonisolated public func cornerRadius(_ radius: CGFloat) -> some View { modifier(EffectModifier(effect: .clip(corner: radius))) }
-    /// Clips to boxes with round corners, capsules and circles, which is what the engine clips to.
-    nonisolated public func clipShape<S: Shape>(_ shape: S, style: FillStyle = FillStyle()) -> some View {
-        let probe = CGSize(width: 1000, height: 1000)
-        let radius = shape.path(in: CGRect(origin: .zero, size: probe)).boxRadius(probe)
-        return modifier(EffectModifier(effect: .clip(corner: radius == 500 ? nil : radius ?? 0)))
-    }
     nonisolated public func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some View {
         modifier(EffectModifier(effect: .shadow(color, radius: radius, x: x, y: y)))
     }
@@ -173,7 +151,6 @@ extension View {
     nonisolated public func fontDesign(_ design: Font.Design?) -> some View { environment(\.fontDesign, design) }
     nonisolated public func monospaced(_ isActive: Bool = true) -> some View { fontDesign(isActive ? .monospaced : nil) }
     nonisolated public func bold(_ isActive: Bool = true) -> some View { fontWeight(isActive ? .bold : nil) }
-    nonisolated public func foregroundStyle<S: ShapeStyle>(_ style: S) -> some View { environment(\.foreground, AnyShapeStyle(style)) }
     nonisolated public func foregroundColor(_ color: Color?) -> some View { environment(\.foreground, color.map { AnyShapeStyle($0) }) }
     nonisolated public func tint(_ tint: Color?) -> some View { environment(\.tint, tint.map { AnyShapeStyle($0) }) }
     nonisolated public func tint<S: ShapeStyle>(_ tint: S?) -> some View { environment(\.tint, tint.map { AnyShapeStyle($0) }) }

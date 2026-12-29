@@ -29,7 +29,7 @@ struct GlassPaint: Equatable {
 public struct Material: ShapeStyle {
     let light, dark: Double
     public static let ultraThin = Material(light: 0.40, dark: 0.36), thin = Material(light: 0.55, dark: 0.50)
-    public static let regular = Material(light: 0.68, dark: 0.64), thick = Material(light: 0.82, dark: 0.78)
+    public static let regular = Material(light: 0.68, dark: 0.64), thick = Material(light: 0.82, dark: 0.78), ultraThick = Material(light: 0.92, dark: 0.89)
     public static let bar = Material(light: 0.75, dark: 0.70)
     public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
         let tint = environment.colorScheme == .dark ? Color(white: 0.12, opacity: dark) : Color(white: 0.98, opacity: light)
@@ -41,6 +41,7 @@ extension ShapeStyle where Self == Material {
     public static var thinMaterial: Material { .thin }
     public static var regularMaterial: Material { .regular }
     public static var thickMaterial: Material { .thick }
+    public static var ultraThickMaterial: Material { .ultraThick }
     public static var bar: Material { .bar }
 }
 

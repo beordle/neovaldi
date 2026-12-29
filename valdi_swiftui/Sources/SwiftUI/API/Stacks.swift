@@ -224,7 +224,7 @@ public struct Spacer: View {
 
 // MARK: GeometryReader
 
-@MainActor public struct GeometryProxy {
+public struct GeometryProxy: Sendable {
     public let size: CGSize
     let frame: CGRect
 }

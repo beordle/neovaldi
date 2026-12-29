@@ -28,6 +28,8 @@ public struct TextMeasure: Equatable, Sendable {
 /// The value of an element's attribute.
 public enum AttributeValue: Equatable, Sendable {
     case number(Double), string(String), bool(Bool), numbers([Double])
+    /// Numbers one by one, where the engine takes a list and not their bytes.
+    case list([Double])
     /// A callback; what it does stands in the element's handlers.
     case event
 }
@@ -184,6 +186,10 @@ struct EditWriter {
             bytes.append(9)
             integer(UInt32(values.count * 8))
             values.forEach { double($0) }
+        case .list(let values):
+            bytes.append(7)
+            integer(UInt32(values.count))
+            for value in values { bytes.append(4); double(value) }
         }
     }
     mutating func beginAnimation(_ animation: Animation) {

@@ -1,0 +1,213 @@
+import Foundation
+
+/// What a style comes to in an environment.
+enum Paint: Equatable {
+    case color(Color.RGBA)
+    case gradient(GradientPaint)
+    case glass(GlassPaint)
+    case picture(PicturePaint)
+
+    /// One color for what can take no more.
+    var color: Color.RGBA {
+        switch self {
+        case .color(let color): color
+        case .gradient(let gradient): gradient.stops.first?.color ?? .clear
+        case .glass(let glass): glass.tint
+        case .picture(let picture): picture.color
+        }
+    }
+    /// The color, or a gradient that runs as this one does as nearly as the engine can along the sides or the diagonal of an element.
+    var css: String {
+        guard case .gradient(let gradient) = self else { return color.css }
+        return gradient.placed(in: CGSize(width: 100, height: 100), around: CGRect(x: 0, y: 0, width: 100, height: 100)).css
+    }
+    func opacity(_ opacity: Double) -> Paint {
+        switch self {
+        case .color(let color): return .color(color.opacity(opacity))
+        case .gradient(var gradient):
+            for index in gradient.stops.indices { gradient.stops[index].color = gradient.stops[index].color.opacity(opacity) }
+            return .gradient(gradient)
+        case .glass(var glass):
+            glass.opacity *= opacity
+            return .glass(glass)
+        case .picture(var picture):
+            picture.opacity *= opacity
+            return .picture(picture)
+        }
+    }
+    /// Laid out in this rectangle, wherever it is drawn.
+    func within(_ bounds: CGRect) -> Paint {
+        switch self {
+        case .gradient(var gradient):
+            gradient.bounds = gradient.bounds ?? bounds
+            return .gradient(gradient)
+        case .picture(var picture):
+            picture.bounds = picture.bounds ?? bounds
+            return .picture(picture)
+        case .color, .glass: return self
+        }
+    }
+    /// The same where it is laid out in something else, or was moved with it.
+    func offset(_ offset: CGSize) -> Paint {
+        switch self {
+        case .gradient(var gradient):
+            gradient.bounds = gradient.bounds?.offsetBy(dx: offset.width, dy: offset.height)
+            return .gradient(gradient)
+        case .picture(var picture):
+            picture.bounds = picture.bounds?.offsetBy(dx: offset.width, dy: offset.height)
+            return .picture(picture)
+        case .color, .glass: return self
+        }
+    }
+}
+
+struct GradientPaint: Equatable {
+    struct Stop: Equatable {
+        var color: Color.RGBA
+        var location: CGFloat
+    }
+    enum Kind: Equatable {
+        case linear(UnitPoint, UnitPoint)
+        /// Its radii in points, and as parts of the sides of what it is laid out in.
+        case radial(UnitPoint, CGFloat, CGFloat), elliptical(UnitPoint, CGFloat, CGFloat)
+        /// Around a point, clockwise from the right.
+        case angular(UnitPoint, Angle, Angle)
+    }
+    var stops: [Stop]
+    var kind: Kind
+    var bounds: CGRect?
+
+    /// The engine mixes as the display does: more stops lead it along another way between two colors, as many as it has room for.
+    static func along(_ stops: [Stop], _ mix: (Color.RGBA, Color.RGBA, Double) -> Color.RGBA) -> [Stop] {
+        guard stops.count > 1 else { return stops }
+        let more = max(8 - stops.count, 0) / (stops.count - 1)
+        return zip(stops, stops.dropFirst()).flatMap { a, b in
+            (0...more).map { step in
+                let part = Double(step) / Double(more + 1)
+                return Stop(color: step == 0 ? a.color : mix(a.color, b.color, part), location: a.location + (b.location - a.location) * CGFloat(part))
+            }
+        } + [stops[stops.count - 1]]
+    }
+
+    /// The engine lays a gradient out along the sides or the diagonal of an element, or around its middle. So one that is to begin,
+    /// end or turn elsewhere gets an element that lies accordingly: `path`, a part of what has `size`, is drawn in it.
+    func placed(in size: CGSize, around path: CGRect) -> (frame: CGRect, css: String) {
+        let box = bounds ?? CGRect(origin: .zero, size: size), whole = CGRect(origin: .zero, size: size)
+        func point(_ unit: UnitPoint) -> CGPoint { CGPoint(x: box.minX + unit.x * box.width, y: box.minY + unit.y * box.height) }
+        /// How far the farthest corner of the path is from a point, to each side.
+        func reach(_ p: CGPoint) -> CGSize { CGSize(width: max(abs(path.minX - p.x), abs(path.maxX - p.x)), height: max(abs(path.minY - p.y), abs(path.maxY - p.y))) }
+        func around(_ p: CGPoint, _ width: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: p.x - width, y: p.y - height, width: 2 * width, height: 2 * height) }
+
+        switch kind {
+        case .linear(let from, let to):
+            let a = point(from), b = point(to), dx = b.x - a.x, dy = b.y - a.y, longer = max(abs(dx), abs(dy))
+            guard longer > 0 else { return (whole, css("linear-gradient(0.0deg", stops.last.map { [$0] } ?? [])) }
+            // So nearly along a side that no one sees the difference.
+            if min(abs(dx), abs(dy)) < longer * 0.004 {
+                let isVertical = abs(dy) > abs(dx), start = isVertical ? a.y : a.x, end = isVertical ? b.y : b.x
+                let low = min(start, end, isVertical ? path.minY : path.minX), high = max(start, end, isVertical ? path.maxY : path.maxX)
+                let frame = isVertical ? CGRect(x: path.minX, y: low, width: path.width, height: high - low) : CGRect(x: low, y: path.minY, width: high - low, height: path.height)
+                let turn = isVertical ? (end > start ? 0 : 180) : (end > start ? 270 : 90)
+                return (frame, css("linear-gradient(\(Double(turn))deg", moved((start < end ? start - low : high - start) / (high - low), abs(end - start) / (high - low))))
+            }
+            let middle = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), far = reach(middle)
+            let scale = max(1, 2 * far.width / abs(dx), 2 * far.height / abs(dy)), turn = dx < 0 ? (dy > 0 ? 45 : 135) : (dy < 0 ? 225 : 315)
+            return (around(middle, abs(dx) * scale / 2, abs(dy) * scale / 2), css("linear-gradient(\(Double(turn))deg", moved((1 - 1 / scale) / 2, 1 / scale)))
+        case .radial(let center, let start, let end):
+            let middle = point(center), far = reach(middle), radius = max(hypot(far.width, far.height), start, end, 1)
+            return (around(middle, radius, radius), css("radial-gradient(circle", moved(start / radius, (end - start) / radius)))
+        case .elliptical(let center, let start, let end):
+            let middle = point(center), far = reach(middle)
+            guard box.width > 0, box.height > 0 else { return (whole, css("radial-gradient(circle", stops)) }
+            let part = max(hypot(far.width / box.width, far.height / box.height), start, end, 0.001), width = part * box.width, height = part * box.height
+            // The engine takes half of the shorter side and stretches that along x, by as much as the element is wider than it is high.
+            let frame = width >= height ? around(middle, width, height) : around(middle, height, height * height / width)
+            return (frame, css("radial-gradient(circle", moved(start / part, (end - start) / part)))
+        case .angular(let center, let start, let end):
+            let middle = point(center), far = reach(middle), sweep = (end.radians - start.radians) / (2 * .pi), part = min(abs(sweep), 1)
+            var stops = stops.map { Stop(color: $0.color, location: $0.location * CGFloat(part)) }
+            // What a part of a turn leaves free takes the nearer end's color.
+            if part < 1, let first = stops.first, let last = stops.last {
+                let free = CGFloat(part + 1) / 2
+                stops += [Stop(color: last.color, location: free), Stop(color: first.color, location: free)]
+            }
+            if sweep < 0 { stops = stops.reversed().map { Stop(color: $0.color, location: 1 - $0.location) } }
+            let turn = ((start.degrees + 90).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+            let isCentered = abs(middle.x - size.width / 2) < 0.01 && abs(middle.y - size.height / 2) < 0.01 && whole.contains(path)
+            return (isCentered ? whole : around(middle, far.width, far.height), css("conic-gradient(from \(turn)deg", stops))
+        }
+    }
+    /// The colors when all of it begins there and is so long, of what the engine lays out.
+    private func moved(_ start: CGFloat, _ length: CGFloat) -> [Stop] {
+        let all = stops.map { Stop(color: $0.color, location: start + $0.location * length) }
+        return length < 0 ? all.reversed() : all
+    }
+    private func css(_ kind: String, _ all: [Stop]) -> String {
+        var stops: [Stop] = [], last = -CGFloat.infinity
+        for var stop in all {
+            // One that is before the one before it is where that is.
+            stop.location = max(stop.location, last)
+            last = stop.location
+            stops.append(stop)
+        }
+        // What lies beside the element counts only for the color at its side.
+        func color(at location: CGFloat) -> Color.RGBA? {
+            guard let next = stops.firstIndex(where: { $0.location > location }), next > 0 else { return nil }
+            let a = stops[next - 1], b = stops[next]
+            return a.color.mixed(with: b.color, by: Double((location - a.location) / (b.location - a.location)))
+        }
+        var shown = stops.filter { $0.location >= 0 && $0.location <= 1 }
+        if let first = stops.first, first.location < 0 { shown.insert(Stop(color: color(at: 0) ?? stops.last { $0.location <= 0 }!.color, location: 0), at: 0) }
+        if let end = stops.last, end.location > 1 { shown.append(Stop(color: color(at: 1) ?? stops.first { $0.location > 1 }!.color, location: 1)) }
+        if shown.isEmpty { shown = [Stop(color: .clear, location: 0)] }
+        // The engine mixes colors with their opacity, and a gradient of one color is none.
+        if shown.count == 1 { shown.append(Stop(color: shown[0].color, location: 1)) }
+        let list = shown.map { "\($0.color.css) \(Double($0.location) * 100)%" }.joined(separator: ", ")
+        return kind == "radial-gradient(circle" ? "radial-gradient(\(list))" : "\(kind), \(list))"
+    }
+}
+
+/// Pictures side by side, or one as large as what it is laid out in.
+struct PicturePaint: Equatable {
+    var picture: CGImage
+    /// How large one is, in points; nil for as large as what it is laid out in.
+    var size: CGSize?
+    /// What part of the picture is shown, of its sides.
+    var part = CGRect(x: 0, y: 0, width: 1, height: 1)
+    /// For what can take no picture.
+    var color: Color.RGBA
+    var opacity = 1.0
+    var bounds: CGRect?
+    static func == (a: PicturePaint, b: PicturePaint) -> Bool {
+        a.picture === b.picture && a.size == b.size && a.part == b.part && a.color == b.color && a.opacity == b.opacity && a.bounds == b.bounds
+    }
+}
+
+public struct ShadowStyle: Equatable, Sendable {
+    let color: Color
+    let radius, x, y: CGFloat
+    let isInner: Bool
+    /// Beneath what is drawn.
+    public static func drop(color: Color = .init(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> ShadowStyle {
+        ShadowStyle(color: color, radius: radius, x: x, y: y, isInner: false)
+    }
+    /// Onto what is drawn, from its edge, as if that were a hole.
+    public static func inner(color: Color = .init(.sRGBLinear, white: 0, opacity: 0.55), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> ShadowStyle {
+        ShadowStyle(color: color, radius: radius, x: x, y: y, isInner: true)
+    }
+}
+
+public struct _ResolvedStyle: @unchecked Sendable {
+    var paint: Paint
+    /// With their colors as they are here. The last is the nearest to what is drawn.
+    var shadows: [(shadow: ShadowStyle, color: Color.RGBA)] = []
+    var blend = BlendMode.normal
+
+    var css: String { paint.css }
+    func opacity(_ opacity: Double) -> _ResolvedStyle {
+        var style = self
+        style.paint = paint.opacity(opacity)
+        style.shadows = shadows.map { ($0.shadow, $0.color.opacity(opacity)) }
+        return style
+    }
+}
