@@ -149,6 +149,22 @@ import Testing
         }
         #expect(screen.touched(at: CGPoint(x: 314, y: 410)).contains { $0.attributes["accessibilityCategory"] as? String == "dialog" })
     }
+    @Test("What shades the window takes the light from its glass, and what comes out beside a button does not") func litGlass() {
+        func bevel(_ change: (inout Shown) -> Void) -> Double {
+            var shown = Shown()
+            change(&shown)
+            let screen = Screen(CGSize(width: 1180, height: 820)) { [shown] in
+                NavigationSplitView { Text(verbatim: "side") } detail: {
+                    Text(verbatim: "detail").confirmationDialog(Text(verbatim: "d"), isPresented: .constant(shown.dialog)) { Button("a") {} }.popover(isPresented: .constant(shown.popover)) { Text(verbatim: "p") }
+                        .alert(Text(verbatim: "a"), isPresented: .constant(shown.alert)) {}.sheet(isPresented: .constant(shown.sheet)) { Text(verbatim: "s") }
+                }
+            }
+            return screen.all.first { $0.name == "LiquidGlassView" && $0.place.width == 304 }?.attributes["bevelWidth"] as? Double ?? -1
+        }
+        #expect(bevel { _ in } > 0 && bevel { $0.dialog = true } > 0 && bevel { $0.popover = true } > 0)
+        #expect(bevel { $0.alert = true } == 0 && bevel { $0.sheet = true } == 0)
+    }
+    struct Shown { var dialog = false, popover = false, alert = false, sheet = false }
     @Test func aChoiceThatWasKeptOpensAtOnce() {
         let screen = Screen(Self.phone) { Chosen(model: Model(1)) }
         #expect(screen.texts.contains("detail 1"))

@@ -313,7 +313,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     /// The element that was tapped last, and where it was: what is presented comes from there.
     var lastTouch: (element: UInt32, place: CGRect)?
     var isWindowCovered: Bool {
-        presented.contains { if case .menu = $0.presentation.kind { false } else { !$0.node.isLeftOut && !$0.letsThrough } }
+        presented.contains { !$0.node.isLeftOut && $0.shades }
     }
     private(set) lazy var drags = Drags(self)
     /// Whether a text field has the focus.

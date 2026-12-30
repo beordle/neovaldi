@@ -266,6 +266,8 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     }
     /// Whether what is behind it can still be used.
     private(set) var letsThrough = false
+    /// Whether the window behind it lies in its shade. What only comes out beside something leaves the window as it is.
+    var shades: Bool { switch kind { case .menu, .dialog, .popover: false; default: !letsThrough } }
     private func updateLetsThrough(_ area: CGRect, _ window: CGFloat) {
         letsThrough = false
         guard case .sheet = kind, let interaction = traits.interaction else { return }
@@ -296,15 +298,10 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         }
         // A screen reader, and a test, only gets at what a finger gets at: nothing that is behind.
         if !letsThrough { for index in pass.elements.indices { pass.elements[index].attributes["accessibilityNavigation"] = .string("ignored") } }
-        var isDim = true, isAlert = false
-        switch kind {
-        case .menu, .dialog, .popover: isDim = false
-        case .alert: isAlert = true
-        default: break
-        }
+        let isAlert = if case .alert = kind { true } else { false }
         // Always hears the tap, so that nothing behind it does.
         if !letsThrough {
-            pass.add(elementID("scrim"), "view", window, ["background": .string(Color(white: 0, opacity: !isDim ? 0 : environment.colorScheme == .dark ? 0.48 : 0.2).resolved(in: environment).css)],
+            pass.add(elementID("scrim"), "view", window, ["background": .string(Color(white: 0, opacity: !shades ? 0 : environment.colorScheme == .dark ? 0.48 : 0.2).resolved(in: environment).css)],
                      handlers: ["onTap": { [unowned self] _ in if !isAlert { leave() } }], entering: ["opacity": .number(0)], leaving: going(["opacity": .number(0)]))
         }
 
