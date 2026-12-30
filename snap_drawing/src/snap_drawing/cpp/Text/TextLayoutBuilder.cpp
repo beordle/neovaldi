@@ -366,6 +366,7 @@ bool TextLayoutBuilder::removeCharactersUntilSizeFit(Size size) {
             _currentNumberOfLines = lastSegment.lineNumber;
             _position = lastSegment.drawPosition;
             _position.x += lastSegment.bounds.width();
+            _currentLineMetrics = lastSegment.lineMetrics;
 
             continue;
         }
@@ -446,6 +447,12 @@ void TextLayoutBuilder::processEllipsis(const TextLayoutSpecs& specs) {
     if (!removeCharactersUntilSizeFit(bounds.size())) {
         // Cannot fit our ... within the current line
         return;
+    }
+
+    if (_segments.empty() || _segments.back().lineNumber != _currentNumberOfLines) {
+        // Alone on its line, it is what gives that its height.
+        _currentLineMetrics = LineMetrics();
+        specs.lineHeight.joinLineMetrics(_currentLineMetrics, computeOwnLineMetrics(specs, specs.font->metrics()));
     }
 
     appendSegment(resolvedSpecs,
@@ -560,6 +567,19 @@ void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
         if (isStuck && (_maxLinesCount == 0 || _currentNumberOfLines + 1 <= _maxLinesCount) &&
             moveUnbreakableEndToNextLine(shapedGlyphIt->character())) {
             continue;
+        }
+
+        // A word that is wider than a whole line goes on in the next one.
+        if (result.reachedEndLine && result.next == shapedGlyphIt && _position.x == 0 &&
+            _lineBreakStrategy != LineBreakStrategy::ByCharacter) {
+            auto part = breakLine(shapedGlyphIt,
+                                  shapeResult.glyphsEnd,
+                                  LineBreakStrategy::ByCharacter,
+                                  _maxSize.width,
+                                  backgroundHorizontalPadding);
+            if (part.end != shapedGlyphIt) {
+                result = part;
+            }
         }
 
         auto shouldProcessEllipsis = false;
