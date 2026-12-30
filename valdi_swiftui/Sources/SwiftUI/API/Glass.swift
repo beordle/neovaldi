@@ -27,7 +27,10 @@ struct GlassPaint: Equatable {
         attributes["innerShadowStrength"] = .number(0)
         if isBright {
             attributes["saturation"] = .number(1.45)
-            if !hasShadow {
+            // Over other things a pane also throws a wide shadow, and has a fine line along its edge.
+            if hasShadow {
+                attributes.merge(["hasShadow": .bool(false), "boxShadow": .string("0 9 17 rgba(0, 0, 0, 0.125)"), "borderWidth": .number(0.333), "borderColor": .string("rgba(0, 0, 0, 0.18)")]) { $1 }
+            } else {
                 attributes.merge(["hasShadow": .bool(true), "shadowBlur": .number(1), "shadowOffsetY": .number(0), "shadowColor": .string("rgba(0, 0, 0, 0.27)"),
                                   "borderWidth": .number(0.667), "borderColor": .string("rgba(255, 255, 255, 0.33)")]) { $1 }
             }

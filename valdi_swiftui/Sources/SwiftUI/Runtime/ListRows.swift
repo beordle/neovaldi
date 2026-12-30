@@ -47,7 +47,8 @@ struct SectionStack<Content: View>: ContainerView {
         var gaps: [CGFloat] = []
         for (index, section) in sections.enumerated() {
             let own = section.settings.listSectionSpacing, before = index > 0 ? sections[index - 1].settings.listSectionSpacing : nil
-            gaps.append(index == 0 ? usual.gap : own ?? before ?? (section.read().header.isEmpty ? usual.headlessGap : usual.gap))
+            let around = !section.read().header.isEmpty ? usual.headerGap : index == 0 ? usual.gap : sections[index - 1].read().footer.isEmpty ? usual.headlessGap : usual.footerGap
+            gaps.append(index == 0 ? around : own ?? before ?? around)
         }
         return gaps + [last.settings.listSectionSpacing.map { min($0, usual.gap) } ?? usual.gap]
     }
@@ -73,7 +74,7 @@ struct SectionID: Hashable { let element: UInt32 }
 /// A header, rows on one card with lines between them, and a footer.
 @MainActor final class SectionItem: LayoutItem {
     /// Above and below what a row shows.
-    private static let inset: CGFloat = 15, noteGap: CGFloat = 7
+    private static let inset: CGFloat = 15, headerGap: CGFloat = 6, footerGap: CGFloat = 8
     /// What stands before and after the rows while they are edited.
     private static let markRoom: CGFloat = 38, gripRoom: CGFloat = 36, endGap: CGFloat = 12
     private let environment: () -> EnvironmentValues
@@ -125,7 +126,7 @@ struct SectionID: Hashable { let element: UInt32 }
         if !above.isEmpty {
             let size = header.measure(note), height = max(size.height, environment.defaultMinListHeaderHeight ?? 0)
             result.header = CGRect(x: left + side, y: y + height - size.height, width: size.width, height: size.height)
-            y += height + Self.noteGap
+            y += height + Self.headerGap
         }
         let top = y
         for (index, item) in rows.enumerated() {
@@ -157,7 +158,7 @@ struct SectionID: Hashable { let element: UInt32 }
         }
         result.card = CGRect(x: left, y: top, width: inside, height: y - top)
         if !below.isEmpty {
-            y += Self.noteGap
+            y += Self.footerGap
             let size = footer.measure(note)
             result.footer = CGRect(origin: CGPoint(x: left + side, y: y), size: size)
             y += size.height

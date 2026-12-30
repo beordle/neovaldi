@@ -14,15 +14,15 @@ struct ListLook: Equatable, Sendable {
     /// Rows on cards, on a gray ground.
     var hasCards = true
     var margin: CGFloat = 16, corner: CGFloat = 26
-    /// Before the first section and those with a header, which stands in the room between two cards; and before the others.
-    var gap: CGFloat = 20, headlessGap: CGFloat = 35
+    /// Before the first section, and between two others; above a header; and below a footer, where no header comes next.
+    var gap: CGFloat = 20, headlessGap: CGFloat = 35, headerGap: CGFloat = 28, footerGap: CGFloat = 24
     /// From the edge of a row to what it shows. Lines between rows end as far from the other edge.
     var inset: CGFloat = 20
     var foldsSections = false
     /// In a column of glass, which is its ground.
     var isOnGlass = false
     var background: Color { isOnGlass ? .clear : hasCards ? .groupedBackground : .background }
-    static let insetGrouped = ListLook(), grouped = ListLook(margin: 0, corner: 0), plain = ListLook(hasCards: false, margin: 0, corner: 0, gap: 8, headlessGap: 8, inset: 16), inset = ListLook(hasCards: false, margin: 16, corner: 0, gap: 8, headlessGap: 8, inset: 16)
+    static let insetGrouped = ListLook(), grouped = ListLook(margin: 0, corner: 0), plain = ListLook(hasCards: false, margin: 0, corner: 0, gap: 8, headlessGap: 8, headerGap: 8, footerGap: 8, inset: 16), inset = ListLook(hasCards: false, margin: 16, corner: 0, gap: 8, headlessGap: 8, headerGap: 8, footerGap: 8, inset: 16)
     static let sidebar = ListLook(foldsSections: true)
 }
 public protocol ListStyle { var _look: _ListLook { get } }
@@ -136,6 +136,7 @@ extension View {
 private struct BadgeModifier: ViewModifier {
     let text: String?
     @Environment(\.isInForm) private var isInForm
+    @Environment(\.isInBar) private var isInBar
     @Environment(\.badgeProminence) private var prominence
     func body(content: Content) -> some View {
         if isInForm {
@@ -146,6 +147,18 @@ private struct BadgeModifier: ViewModifier {
                     } else { Text(verbatim: text).foregroundStyle(prominence == .decreased ? Color.tertiary : .secondary) }
                 }
             })))
-        } else { content.modifier(TabBadgeModifier(text: text)) }
+        } else if isInBar { content.modifier(BarBadge(text: text)) } else { content.modifier(TabBadgeModifier(text: text)) }
+    }
+}
+/// How many there are, over the upper end of an item of a bar.
+private struct BarBadge: ViewModifier {
+    let text: String?
+    func body(content: Content) -> some View {
+        content.accessibilityValue(text ?? "", isEnabled: text != nil).overlay {
+            if let text {
+                Text(verbatim: text).font(.system(size: 13)).foregroundStyle(.white).lineLimit(1).fixedSize().padding(.horizontal, 4).frame(minWidth: 18, minHeight: 18, maxHeight: 18).background(Color.red, in: Capsule())
+                    .accessibilityHidden(true).allowsHitTesting(false).offset(x: 16, y: -17)
+            }
+        }
     }
 }

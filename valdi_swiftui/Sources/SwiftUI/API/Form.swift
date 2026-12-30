@@ -96,7 +96,7 @@ extension Section where Parent == Text, Content: View, Footer == EmptyView {
         if environment.isInForm, environment.headerProminence == .increased {
             title.font = .title3.weight(.semibold)
             title.foreground = nil
-        }
+        } else if environment.isInForm, environment.listLook.hasCards { title.font = .headline }
         let top: any View = if folds, let isExpanded = view.isExpanded { FoldingHeader(title: view.header, isExpanded: isExpanded) } else { view.header }
         if let rows {
             if !header.update(any: top, title) { header.unmount(); header = makeNode(top, _NodeContext(graph: graph, parent: self, environment: title)) }

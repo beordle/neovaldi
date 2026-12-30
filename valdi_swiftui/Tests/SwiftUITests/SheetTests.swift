@@ -17,6 +17,14 @@ import Testing
         screen.session.update()
     }
 
+    /// The largest begins below what the system shows at the top of the window, or a little below a window without that.
+    @Test func aWholeSheetBeginsAtTheSafeArea() {
+        let screen = Screen(Self.phone) { Text(verbatim: "page").sheet(isPresented: .constant(true)) { Text(verbatim: "sheet") } }
+        #expect(pane(screen)!.place.minY == 10)
+        screen.session.resize(Self.phone, safeArea: EdgeInsets(top: 50, leading: 0, bottom: 30, trailing: 0))
+        screen.session.update()
+        #expect(pane(screen)!.place.minY == 50)
+    }
     struct Tall: CustomPresentationDetent { static func height(in context: Context) -> CGFloat? { context.isEnabled ? context.maxDetentValue * 0.75 : nil } }
     @Test func aSheetStandsAtItsDetents() {
         struct Page: View {

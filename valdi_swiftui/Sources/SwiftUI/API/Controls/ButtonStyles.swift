@@ -121,9 +121,9 @@ private struct BorderedLook: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.tint) private var tint
     func makeBody(configuration: Configuration) -> some View {
-        let back = !isEnabled ? AnyShapeStyle(Color.faintFill) : configuration.role == .destructive ? AnyShapeStyle(Color.red.opacity(0.15))
-            : tint.map { AnyShapeStyle($0.opacity(0.15)) } ?? AnyShapeStyle(Color.fill)
-        configuration.label.foregroundStyle(RoleStyle(role: configuration.role)).modifier(ButtonFace(back: back)).opacity(configuration.isPressed ? 0.6 : 1)
+        let back = configuration.role == .destructive ? AnyShapeStyle(Color.red.opacity(0.15))
+            : tint.map { AnyShapeStyle($0.opacity(0.15)) } ?? AnyShapeStyle(Color.faintFill)
+        configuration.label.foregroundStyle(RoleStyle(role: configuration.role)).modifier(ButtonFace(back: isEnabled ? back : AnyShapeStyle(Color.faintFill))).opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 /// White on the color of its role; what cannot be pressed is only a trace of a button.

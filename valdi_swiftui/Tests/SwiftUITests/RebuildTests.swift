@@ -133,7 +133,9 @@ import Testing
                     }
                     .listStyle(.plain).searchable(text: $model.search, prompt: "find")
                     .navigationTitle(model.title).toolbar(model.hidesBar ? .hidden : .visible, for: .navigationBar)
-                    .toolbar { ToolbarItem(placement: .bottomBar) { if model.isOpen { Button("low") {} } } }
+                    .toolbar { ToolbarItem(placement: .bottomBar) { if model.isOpen { Button("low", systemImage: "tray") {}.badge(model.choice) }; if model.isWide { Button("lower", systemImage: "star") {} } }
+                        ToolbarItem(placement: .principal) { if model.look == 1 { Picker("shown", selection: $model.choice) { ForEach(0..<3) { Text(verbatim: "\($0)") } }.pickerStyle(.segmented) } }
+                     }
                     .navigationDestination(item: $model.page) { page in
                         ScrollView {
                             Text(verbatim: "page \(page)").padding().background(.ultraThinMaterial, in: Capsule())

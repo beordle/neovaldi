@@ -1,6 +1,6 @@
 // Whether materials and controls still look as they do on a phone with iOS 26 and 27. The numbers were
 // read off its screenshots, three pixels to a point, and are compared with the demo's page `--looks`,
-// and in light colors with `--looks-light`, also with a whole window of rows.
+// and in light colors with `--looks-light`, also with whole windows.
 //
 //   node valdi_swiftui/tools/looks.mjs <baseUrl> [--out <dir>]
 //
@@ -20,10 +20,17 @@ const scale = 3;
 const browser = await launchBrowser();
 const logs = [];
 let tree, width, channels, pixels;
-async function open(name, size, options, query) {
-  const session = await Session.open(browser, args[0], { ...size, touch: true, scale }, { query, appLaunch: { options } });
+async function open(name, size, options, query, tapped) {
+  // Drawn once, when all has come to rest: a whole window takes long to draw without a graphics card.
+  const session = await Session.open(browser, args[0], { ...size, touch: true, scale }, { query, appLaunch: { options }, settles: false, drawsOnlyWhenAsked: true });
+  await session.page.waitForTimeout(2000);
+  if (tapped) {
+    await session.tap(tapped);
+    await session.page.waitForTimeout(2000);
+  }
+  await session.draw();
   tree = await session.tree();
-  ({ width, channels, pixels } = decodePng(await session.page.screenshot(outDir ? { path: `${outDir}/${name}.png` } : {})));
+  ({ width, channels, pixels } = decodePng(await session.page.screenshot({ timeout: 120000, ...(outDir ? { path: `${outDir}/${name}.png` } : {}) })));
   logs.push(...session.badLogs());
   await session.page.close();
 }
@@ -142,6 +149,78 @@ place('sides of a card', runs(width, x => pixel(x, 300 * scale), color => color[
 }
 const field = runs(width, x => pixel(x, 822 * scale), color => color[0] < 205);
 place('the search field, its sides', [field[0][0], field.at(-1)[1]], [28, 374], 1);
+
+const phone = { width: 402, height: 874 }, insets = 'safe=62,0,34,0';
+const isDark = ([red]) => red < 128, isRed = ([red, , blue]) => red > 240 && blue < 120;
+/** The brightness at some places, in points. */
+function shades(what, places, wanted, tolerance = 5) {
+  const found = places.map(([x, y]) => pixel(Math.round(x * scale), Math.round(y * scale))[0]);
+  check(what, found.every((value, i) => Math.abs(value - wanted[i]) <= tolerance), found.join(' '), wanted.join(' '));
+}
+const [first, last] = [runs => runs[0][0], runs => runs.at(-1)[1]];
+
+await open('looks-light-menu', phone, ['--looks-light', 'menu'], insets, '更多');
+// A menu out of a button of the bar, over a large title.
+place('the rows of a menu', ['网格视图', '选择本子', '查看附件'].map(name => box(name).y / scale), [72, 135, 177]);
+place('the line in a menu, its ends', runs(width, x => [pixel(x, 121 * scale)[0] - pixel(x, Math.round(124.5 * scale))[0]], ([darker]) => darker > 10).filter(([left, right]) => right - left > 50).flat(), [149.3, 350.7]);
+shades('the shadow below a menu', [[320, 231], [320, 234], [320, 239]], [223, 225, 229]);
+shades('the shadow beside a menu', [[378, 130], [385, 130], [393, 130], [122, 130], [115, 130]], [229, 233, 238, 229, 233]);
+shades('the shadow above a menu', [[320, 60], [320, 51]], [234, 238]);
+{
+  const inside = Array.from({ length: 36 * scale }, (_, i) => 20 * scale + i), rows = Array.from({ length: 36 * scale }, (_, i) => 66 * scale + i);
+  const across = runs(inside.length, i => rows.some(y => isDark(pixel(inside[i], y))) ? [0] : [255], isDark), down = runs(rows.length, i => inside.some(x => isDark(pixel(x, rows[i]))) ? [0] : [255], isDark);
+  place('the arrow back', [20 + first(across), 20 + last(across), 66 + first(down), 66 + last(down)], [31, 42, 75, 93.7]);
+}
+
+await open('looks-light-sheet', phone, ['--looks-light', 'sheet'], insets);
+place('a whole sheet begins', [first(runs(200 * scale, y => pixel(201 * scale, y), ([red]) => red > 230))], [62]);
+{
+  const { x, y, w, h } = box('种类');
+  place('a choice in a bar', [x, y, w, h].map(value => value / scale), [137.7, 76, 126.6, 48], 1.5);
+  shades('the ground of what is chosen in a bar', [[(x + 18) / scale, 100]], [225], 6);
+}
+shades('a button with a border', [[box('接受 0').x / scale + 16, (box('接受 0').y + box('接受 0').h / 2) / scale]], [238], 2);
+
+await open('looks-light-slider', phone, ['--looks-light', 'slider'], insets);
+{
+  // From the first white after the ground to the next ground, whatever is written between them.
+  const cards = [];
+  for (let y = 110 * scale, isInside = false; y < phone.height * scale; y += 1) {
+    const [red] = pixel(300 * scale, y);
+    if (!isInside && red > 252) cards.push([y / scale]);
+    if (isInside && red === 242) cards.at(-1).push(y / scale);
+    isInside = red > 252 || isInside && red !== 242;
+  }
+  place('a header above its card', [cards[0][0]], [171.3], 1);
+  place('a footer of two lines, from card to card', [cards[1][0] - cards[0][1]], [64.1], 1);
+  place('cards without header and footer', [cards[2][0] - cards[1][1]], [35]);
+}
+{
+  const { x, y, w, h } = box('光线'), line = Math.round(y + h / 2);
+  place('the line of a slider, from its icons', [runs(width, i => pixel(i, line), ([red, green, blue]) => blue > 240 && red < 80)[0][0] - x / scale], [0]);
+  shades('the line of a slider', [[(x + w - 20) / scale, line / scale]], [228], 3);
+}
+{
+  const { x, y, w, h } = box('on'), white = runs(w, i => pixel(x + i, Math.round(y + h / 2)), ([red]) => red > 200).filter(([left, right]) => right - left > 5);
+  place('the knob of a switch that is on', white[0], [24, 61]);
+}
+
+await open('looks-light-bars', phone, ['--looks-light', 'bars'], insets);
+place('buttons at the end of the window', ['today', 'calendar', 'inbox', 'find', 'add'].map(name => (box(name).x + box(name).w / 2) / scale), [52, 142.8, 199.7, 257.8, 350], 1.5);
+place('and how far down', [(box('today').y + box('today').h / 2) / scale], [822]);
+place('a badge in a bar, across', runs(width, x => pixel(x, 798 * scale + 3), isRed).slice(0, 1).flat(), [209, 223], 2);
+place('a badge in a bar, down', [first(runs(40 * scale, i => pixel(216 * scale, 790 * scale + i), isRed)) + 790, last(runs(40 * scale, i => pixel(216 * scale, 790 * scale + i), isRed)) + 790], [796, 814]);
+{
+  const darkest = Math.min(...Array.from({ length: 50 * scale }, (_, i) => Math.min(...Array.from({ length: 10 * scale }, (_, k) => pixel(8 * scale + i, 50 * scale + k)[0]))));
+  check('what goes on behind the bar', darkest > 175, darkest, 'more than 183');
+}
+
+await open('looks-light-search', phone, ['--looks-light', 'search'], insets);
+place('the button beside a search field', [(box('new').x + box('new').w / 2) / scale, (box('new').y + box('new').h / 2) / scale], [350, 822]);
+{
+  const isEdge = ([red]) => red < 225, edges = runs(width, x => pixel(x, 822 * scale), isEdge);
+  place('the search field beside it', [first(edges), last(edges.filter(([, right]) => right < 320))], [28, 314], 1);
+}
 check('the pages complain of nothing', logs.length === 0, logs.length ? logs.join('; ') : 'nothing', 'nothing');
 await browser.close();
 process.exit(failed ? 1 : 0);
