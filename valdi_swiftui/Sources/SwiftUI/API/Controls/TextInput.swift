@@ -186,6 +186,7 @@ struct TypedText: View {
         var handlers: [String: Element.Handler] = [
             "onEditBegin": { [unowned node] _ in
                 node.graph.setEditingText(true, in: node)
+                if let type = node.environment.textContentType { node.graph.backend.describeField(type.rawValue) }
                 node.environment.focus?.report(true)
                 node.view.isEditing(true)
             },

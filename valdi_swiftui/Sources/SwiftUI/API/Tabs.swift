@@ -71,14 +71,15 @@ extension Tab where Value == Never, Content: View, Label == DefaultTabLabel {
 public struct DefaultTabLabel: View {
     /// None is what searches.
     private let title: String?
-    private let image: String
+    private let image: Image?
     @Environment(\.locale) private var locale
-    nonisolated init(_ title: String?, _ image: String) { (self.title, self.image) = (title, image) }
-    nonisolated init(role: TabRole?) { self.init(role?.isSearch == true ? nil : "", role?.isSearch == true ? "magnifyingglass" : "") }
+    nonisolated init(_ title: String?, _ image: Image?) { (self.title, self.image) = (title, image) }
+    nonisolated init(_ title: String?, _ systemImage: String) { self.init(title, Image(systemName: systemImage)) }
+    nonisolated init(role: TabRole?) { self.init(role?.isSearch == true ? nil : "", role?.isSearch == true ? Image(systemName: "magnifyingglass") : nil) }
     func name(_ environment: EnvironmentValues) -> String { title ?? (environment.locale.identifier.hasPrefix("zh") ? "搜索" : "Search") }
     public var body: some View {
         let title = title ?? (locale.identifier.hasPrefix("zh") ? "搜索" : "Search")
-        if image.isEmpty { Text(verbatim: title) } else { Label(title, systemImage: image) }
+        if let image { Label { Text(title) } icon: { image } } else { Text(verbatim: title) }
     }
 }
 

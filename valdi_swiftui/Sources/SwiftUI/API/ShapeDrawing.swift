@@ -5,14 +5,15 @@ import UIKit
 @MainActor final class PictureShelf {
     private var shown: [String: UIImageView] = [:]
     /// The number that the engine knows the picture under.
-    func number(_ purpose: String, _ picture: CGImage) -> AttributeValue {
+    func number(_ purpose: String, _ picture: CGImage, shownAs size: CGSize, _ smoothing: CGImage._Smoothing) -> UInt32 {
         let view = shown[purpose] ?? UIImageView(image: nil)
+        (view.frame.size, view._smoothing) = (size, smoothing)
         if view.image?.cgImage !== picture { view.image = UIImage(cgImage: picture) }
         if shown[purpose] == nil {
             shown[purpose] = view
             UIDisplay._setShown(view, true)
         }
-        return .number(Double(view._picture!))
+        return view._picture!
     }
     deinit {
         // Whatever holds one is of the main actor, and so goes there.
@@ -93,19 +94,45 @@ extension LayoutItem {
         let plain = attributes
         if let own { attributes["textShadow"] = .string(own.css.css) }
         put(attributes, style.paint, frame, &pass, purpose)
-        for (index, cast) in style.shadows.enumerated() where cast.shadow.isInner {
-            let shadow = cast.shadow, name = "\(index)i" + purpose, reach = 3 * shadow.radius + abs(shadow.x) + abs(shadow.y) + 2
-            // What is around the letters, moved and out of focus, where the letters are.
-            pass.add(elementID("inner text" + name), "view", frame, ["isolated": .bool(true), "touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored")]) { inside in
-                let soft: [String: AttributeValue] = shadow.radius > 0 ? ["contentBlur": .number(Double(shadow.radius) * _ResolvedStyle.spreadOfShadow)] : [:]
-                inside.add(elementID("around text" + name), "view", whole.offsetBy(dx: shadow.x, dy: shadow.y), soft.merging(["isolated": .bool(true)]) { a, _ in a }) { around in
-                    around.add(elementID("field" + name), "view", whole.insetBy(dx: -reach, dy: -reach), ["background": .string(cast.color.css)])
-                    around.add(elementID("hole" + name), "view", whole, ["blendMode": .string("destinationOut")]) { put(plain, .color(.mask), whole, &$0, "hole" + name) }
-                }
-                mask(&inside, whole, "inner text" + name) { put(plain, .color(.mask), whole, &$0, "mask" + name) }
+        for (index, cast) in style.shadows.enumerated() where cast.shadow.isInner { inner(cast, whole, frame, &pass, "\(index)i" + purpose) { put(plain, .color(.mask), whole, &$0, $1) } }
+    }
+    /// The shadow of what is around a thing, where that is: moved and out of focus.
+    private func inner(_ cast: CastShadow, _ whole: CGRect, _ frame: CGRect, _ pass: inout RenderPass, _ name: String, _ content: (inout RenderPass, String) -> Void) {
+        let shadow = cast.shadow, reach = 3 * shadow.radius + abs(shadow.x) + abs(shadow.y) + 2
+        pass.add(elementID("inner text" + name), "view", frame, ["isolated": .bool(true), "touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored")]) { inside in
+            let soft: [String: AttributeValue] = shadow.radius > 0 ? ["contentBlur": .number(Double(shadow.radius) * _ResolvedStyle.spreadOfShadow)] : [:]
+            inside.add(elementID("around text" + name), "view", whole.offsetBy(dx: shadow.x, dy: shadow.y), soft.merging(["isolated": .bool(true)]) { a, _ in a }) { around in
+                around.add(elementID("field" + name), "view", whole.insetBy(dx: -reach, dy: -reach), ["background": .string(cast.color.css)])
+                around.add(elementID("hole" + name), "view", whole, ["blendMode": .string("destinationOut")]) { content(&$0, "hole" + name) }
             }
-            pass.elements[pass.elements.count - 1].shadow = .inside
+            mask(&inside, whole, "inner text" + name) { content(&$0, "mask" + name) }
         }
+        pass.elements[pass.elements.count - 1].shadow = .inside
+    }
+    /// Paints what `content` covers, whatever that is, in a frame. It is asked for it once for each thing that is made of it, with a name for each.
+    final func cut(_ style: _ResolvedStyle, _ frame: CGRect, _ pass: inout RenderPass, purpose: String, _ content: (inout RenderPass, CGRect, String) -> Void) {
+        let whole = CGRect(origin: .zero, size: frame.size)
+        if style.blend != .normal {
+            var style = style
+            let blend = style.blend
+            style.blend = .normal
+            return pass.add(elementID("blend" + purpose), "view", frame, ["blendMode": .string(blend.name)]) { cut(style, whole, &$0, purpose: purpose, content) }
+        }
+        /// In one color the engine draws it over; else it is what a paint is seen through.
+        func paint(_ paint: Paint, _ frame: CGRect, _ pass: inout RenderPass, _ purpose: String) {
+            if case .color(let color) = paint {
+                return pass.add(elementID("cut" + purpose), "view", frame, ["colorMatrix": .list(ColorMatrix.silhouette(color).rows)]) { content(&$0, whole, purpose) }
+            }
+            pass.add(elementID("cut" + purpose), "view", frame, ["isolated": .bool(true)]) { inside in
+                fill(Path(whole), paint, whole, &inside, purpose: "cut" + purpose, false)
+                mask(&inside, whole, "through" + purpose) { content(&$0, whole, purpose) }
+            }
+        }
+        for (index, cast) in style.shadows.enumerated() where !cast.shadow.isInner {
+            under(cast, frame, "cut shadow\(index)" + purpose, &pass) { paint(cast.caster ?? .color(cast.color), whole, &$0, " \(index)s" + purpose) }
+        }
+        paint(style.paint, frame, &pass, purpose)
+        for (index, cast) in style.shadows.enumerated() where cast.shadow.isInner { inner(cast, whole, frame, &pass, "\(index)i" + purpose) { content(&$0, whole, $1) } }
     }
     /// The attributes of a label of this paint; nil if letters cannot be painted with it themselves.
     private func letters(_ attributes: [String: AttributeValue], _ paint: Paint, _ size: CGSize) -> [String: AttributeValue]? {
@@ -193,12 +220,13 @@ extension LayoutItem {
         if let corners { attributes.merge(corners.attributes.merging(["slowClipping": .bool(true)]) { a, _ in a }) { a, _ in a } } else { attributes["isolated"] = .bool(true) }
         if paint.opacity < 1 { attributes["opacity"] = .number(paint.opacity) }
         pass.add(elementID("pictures" + purpose), "view", frame, attributes) { inside in
-            let number = pictureShelf.number("paint" + purpose, paint.picture)
             var tile = paint.size ?? bounds.size
             guard tile.width > 0, tile.height > 0 else { return }
             // Each picture is an element. Where they would be too many to lay out, fewer and larger ones make the pattern.
             let count = box.width / tile.width * (box.height / tile.height), larger = count > Self.mostTiles ? (count / Self.mostTiles).squareRoot().rounded(.up) : 1
             if paint.size != nil { tile = CGSize(width: tile.width * larger, height: tile.height * larger) }
+            let entire = CGSize(width: tile.width / paint.part.width, height: tile.height / paint.part.height)
+            let number = AttributeValue.number(Double(paint.number ?? pictureShelf.number("paint" + purpose, paint.picture, shownAs: entire, paint.smoothing)))
             let columns = tiles((box.minX - bounds.minX) / tile.width, (box.maxX - bounds.minX) / tile.width)
             let rows = tiles((box.minY - bounds.minY) / tile.height, (box.maxY - bounds.minY) / tile.height)
             // A picture laid out in a rectangle is there once.

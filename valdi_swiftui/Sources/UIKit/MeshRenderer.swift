@@ -33,8 +33,8 @@ public struct _MeshDraw: Equatable {
     /// Draws the picture `id`, in points. `uniforms` has what is the same for all draws, up to a multiple of 256 bytes,
     /// and then 256 bytes for each.
     func draw(_ id: UInt32, _ size: CGSize, background: SIMD4<Float>, _ draws: [_MeshDraw], uniforms: [UInt8])
-    /// Makes the picture `id` show `image`, in the image's own size.
-    func show(_ id: UInt32, _ image: CGImage)
+    /// Makes the picture `id` show `image`, with so many pixels; nil for those that it has.
+    func show(_ id: UInt32, _ image: CGImage, _ fit: CGImage._Fit?)
     /// Drops a program, a mesh or a picture.
     func drop(_ id: UInt32)
 }

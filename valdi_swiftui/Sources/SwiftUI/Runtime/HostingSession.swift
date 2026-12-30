@@ -29,6 +29,7 @@ import Foundation
         rootElement = graph.makeElementID()
         makeRoot = { root().modifier(PageScope()) }
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
+        tellScreen()
         UIApplication.shared._open = { [weak backend] in backend?.openURL($0) }
         self.root = makeNode(makeRoot(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
@@ -39,6 +40,7 @@ import Foundation
         guard size != self.size || safeArea != self.safeArea || displayScale != self.displayScale else { return }
         self.size = size
         self.safeArea = safeArea
+        tellScreen(scale: displayScale)
         if sizeClass != shownSizeClass || verticalSizeClass != shownVerticalClass || displayScale != self.displayScale {
             self.displayScale = displayScale
             updateEnvironment()
@@ -98,8 +100,16 @@ import Foundation
         }
         return environment
     }
+    /// What an app finds in `UIScreen` and in its window.
+    private func tellScreen(scale: CGFloat? = nil) {
+        // These are of the window, where left is left in every language.
+        let insets = UIEdgeInsets(top: safeArea.top, left: safeArea.leading, bottom: safeArea.bottom, right: safeArea.trailing)
+        UIScreen.main._become(size: size, scale: scale ?? displayScale, safeArea: insets)
+        UIScreen.main._become(isDark: colorScheme == .dark, isContrasted: preferences.increasesContrast)
+    }
     private var isTintDimmed = false
     private func updateEnvironment() {
+        UIScreen.main._become(isDark: colorScheme == .dark, isContrasted: preferences.increasesContrast)
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
         isEnvironmentOld = true
         graph.invalidateLayout()

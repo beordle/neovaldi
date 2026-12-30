@@ -7,7 +7,7 @@
 // input method is still composing.
 //
 //   createTextInput({ mod, inputEl, textareaEl, keyboard }) -> { place(), owns(el), moveCaretByLine(ev) }
-//     installs `mod.textInput` (begin, setField, select, setText, end), which the engine calls as a field
+//     installs `mod.textInput` (begin, describe, leave, setField, select, setText, end), which the engine calls as a field
 //     takes and loses focus, and listens on the two controls and the document's selection. place() moves the control over the field being edited; the frame loop calls
 //     it after a step that changed the scene. owns() says whether an element is one of the
 //     controls. moveCaretByLine() acts on a keydown in a field of several lines that moves by the
@@ -103,6 +103,7 @@ export function createTextInput({ mod, inputEl, textareaEl, keyboard }) {
   const configure = (control, kind, content, returnKey) => {
     if (control === inputEl) inputEl.type = kind === KIND_PASSWORD ? 'password' : 'text';
     control.inputMode = INPUT_MODES[content] ?? '';
+    control.autocomplete = 'off';
     control.enterKeyHint = RETURN_KEYS[returnKey] ?? (control === textareaEl ? 'enter' : 'done');
   };
   // Ends what the input method is composing, which belongs to the field being left: it would
@@ -132,6 +133,10 @@ export function createTextInput({ mod, inputEl, textareaEl, keyboard }) {
       if (previous && previous !== active) release(previous);
       keyboard.setEditing(true);
     },
+    // What the field being edited is for, by the names that `autocomplete` has: the browser may offer to fill it in.
+    describe(purpose) { if (active) active.autocomplete = purpose; },
+    // As when the user puts the keyboard away.
+    leave() { active?.blur(); },
     // The field being edited changed what it asks for: a password is shown, or hidden again.
     setField(kind, content, returnKey) {
       if (!active) return;

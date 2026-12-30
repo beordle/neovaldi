@@ -178,8 +178,11 @@ struct PicturePaint: Equatable {
     var color: Color.RGBA
     var opacity = 1.0
     var bounds: CGRect?
+    var smoothing = CGImage._Smoothing.medium
+    /// What the renderer has it under, if it was given it already.
+    var number: UInt32?
     static func == (a: PicturePaint, b: PicturePaint) -> Bool {
-        a.picture === b.picture && a.size == b.size && a.part == b.part && a.color == b.color && a.opacity == b.opacity && a.bounds == b.bounds
+        a.picture === b.picture && a.size == b.size && a.part == b.part && a.color == b.color && a.opacity == b.opacity && a.bounds == b.bounds && a.smoothing == b.smoothing && a.number == b.number
     }
 }
 

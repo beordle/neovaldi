@@ -1,6 +1,6 @@
 import CoreGraphics
 
-@MainActor open class UIResponder: NSObject {
+@preconcurrency @MainActor open class UIResponder: NSObject {
     nonisolated public override init() {}
 }
 
@@ -13,7 +13,8 @@ open class CALayer: NSObject {
 
 /// A view that a `UIViewRepresentable` brings in. It takes touches and shows its color, its subviews, and
 /// what a subclass draws into a picture of its own.
-@MainActor open class UIView: UIResponder {
+@preconcurrency @MainActor open class UIView: UIResponder {
+    public convenience override init() { self.init(frame: .zero) }
     public init(frame: CGRect) {
         self.frame = frame
         bounds = CGRect(origin: .zero, size: frame.size)
@@ -32,14 +33,26 @@ open class CALayer: NSObject {
     open var isHidden = false { didSet { if isHidden != oldValue { changed() } } }
     open var isOpaque = true
     open var backgroundColor: UIColor? {
-        get { layer.backgroundColor.map(UIColor.init(cgColor:)) }
-        set { layer.backgroundColor = newValue?.cgColor }
+        get { ownBackground ?? layer.backgroundColor.map(UIColor.init(cgColor:)) }
+        set {
+            layer.backgroundColor = newValue?.cgColor
+            // The layer's is as the color is now, and this one goes with the light and the dark.
+            let before = ownBackground
+            ownBackground = newValue
+            if before != newValue { changed() }
+        }
     }
     public private(set) lazy var layer: CALayer = {
         let layer = CALayer()
-        layer.changed = { [weak self] in MainActor.assumeIsolated { self?.changed() } }
+        layer.changed = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.ownBackground = nil
+                self?.changed()
+            }
+        }
         return layer
     }()
+    private var ownBackground: UIColor?
 
     /// What shows the topmost view is told here that a view is another than it was shown as.
     public var _onChange: () -> Void = {}
@@ -122,6 +135,9 @@ open class CALayer: NSObject {
         superview = nil
         above.changed()
     }
+
+    /// Puts the keyboard away. Only a window has text fields in it, those of SwiftUI: false for any other view.
+    @discardableResult open func endEditing(_ force: Bool) -> Bool { false }
 
     open var gestureRecognizers: [UIGestureRecognizer]? = []
     open func addGestureRecognizer(_ gestureRecognizer: UIGestureRecognizer) {

@@ -33,6 +33,11 @@ import SwiftUI
         text.withUTF8 { neovaldi_app_open_url($0.baseAddress, Int32($0.count)) }
     }
 
+    func describeField(_ purpose: String) {
+        var purpose = purpose
+        purpose.withUTF8 { neovaldi_app_describe_field($0.baseAddress, Int32($0.count)) }
+    }
+
     private var requests: [Int32: ([URL]) -> Void] = [:]
     private var lastRequest: Int32 = 0
     func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) {
@@ -60,13 +65,16 @@ import SwiftUI
     func setPicture(_ id: UInt32, _ image: CGImage) {
         hand(image) { neovaldi_app_set_picture(id, $0, $1, $2) }
     }
-    func show(_ id: UInt32, _ image: CGImage) { hand(image) { neovaldi_app_show_picture(id, $0, $1, $2) } }
+    func show(_ id: UInt32, _ image: CGImage, _ fit: CGImage._Fit?) {
+        hand(image) { neovaldi_app_show_picture(id, $0, $1, $2, Int32(fit?.width ?? 0), Int32(fit?.height ?? 0), fit?.smoothing.rawValue ?? 0) }
+    }
     /// A picture as the C functions take it.
     private func hand(_ image: CGImage, to use: (_ kind: Int32, _ content: UnsafeRawPointer?, _ size: Int32) -> Void) {
         switch image._source {
         case .steps(var json): json.withUTF8 { use(0, $0.baseAddress, Int32($0.count)) }
         case .file(let data): data.withUnsafeBytes { use(1, $0.baseAddress, Int32($0.count)) }
         case .held(let number): use(2, nil, Int32(bitPattern: number))
+        case .path(var path): path.withUTF8 { use(3, $0.baseAddress, Int32($0.count)) }
         }
     }
     func draw(_ id: UInt32, _ size: CGSize, background: SIMD4<Float>, _ draws: [_MeshDraw], uniforms: [UInt8]) {
@@ -123,6 +131,12 @@ public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ dark
         UIDisplay._request = { Host.backend.requestUpdate() }
         if neovaldi_app_draws_meshes() != 0 { UIDisplay._renderer = NeoValdiMeshRenderer() }
         UIDisplay._makeVideoDecoder = { NeoValdiVideoDecoder($0, $1, $2) }
+        UIFeedbackGenerator._vibrate = { neovaldi_app_vibrate($0.map(Int32.init), Int32($0.count)) }
+        UIWindow._endEditing = { neovaldi_app_end_editing() }
+        UIPasteboard._copy = { text in
+            var text = text
+            text.withUTF8 { neovaldi_app_copy($0.baseAddress, Int32($0.count)) }
+        }
         let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), displayScale: CGFloat(scale), backend: Host.backend) { root.view }
         session.setColorScheme(dark != 0 ? .dark : .light)
         Host.session = session
@@ -172,6 +186,10 @@ public func swiftuiSetPreferences(_ preferences: UInt32) {
 /// Whether the app is in front of the user.
 @_expose(wasm, "swiftui_set_active") @_cdecl("swiftui_set_active")
 public func swiftuiSetActive(_ active: Int32) { MainActor.assumeIsolated { Host.session?.setActive(active != 0) } }
+
+/// Something else than what the app copied may be on the clipboard.
+@_expose(wasm, "swiftui_clipboard_was_left") @_cdecl("swiftui_clipboard_was_left")
+public func swiftuiClipboardWasLeft() { MainActor.assumeIsolated { UIPasteboard.general._wasLeft() } }
 
 @_expose(wasm, "swiftui_event") @_cdecl("swiftui_event")
 public func swiftuiEvent(_ element: UInt32, _ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ arguments: UnsafePointer<UInt8>, _ argumentsSize: Int32) {

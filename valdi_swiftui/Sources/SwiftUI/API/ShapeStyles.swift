@@ -211,9 +211,10 @@ public struct ImagePaint: ShapeStyle {
     }
     public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
         // A symbol is no picture; it is drawn as an image is.
-        guard let (picture, size) = image.picture else { return _ResolvedStyle(paint: .color(.clear)) }
+        guard case .picture(let picture) = image.resolved(in: environment) else { return _ResolvedStyle(paint: .color(.clear)) }
+        let size = picture.size
         let part = sourceRect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-        return _ResolvedStyle(paint: .picture(PicturePaint(picture: picture, size: CGSize(width: size.width * part.width * scale, height: size.height * part.height * scale), part: part, color: .clear)))
+        return _ResolvedStyle(paint: .picture(PicturePaint(picture: picture.image, size: CGSize(width: size.width * part.width * scale, height: size.height * part.height * scale), part: part, color: .clear, smoothing: picture.smoothing)))
     }
 }
 extension ShapeStyle where Self == ImagePaint {

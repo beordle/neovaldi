@@ -1,7 +1,7 @@
 import Foundation
 
 /// The app as the system sees it: whether it is in front, and the way out of it.
-@MainActor open class UIApplication: UIResponder {
+@preconcurrency @MainActor open class UIApplication: UIResponder {
     public static let shared = UIApplication()
     public enum State: Int, Sendable { case active, inactive, background }
     public struct LaunchOptionsKey: RawRepresentable, Hashable, Sendable {

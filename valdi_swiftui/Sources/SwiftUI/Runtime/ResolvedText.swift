@@ -117,7 +117,7 @@ struct ResolvedText {
     }
 
     private mutating func add(_ image: Image, _ style: TextRunStyle) {
-        spoken += image.spokenName(in: environment.locale) ?? ""
+        spoken += image.spokenName(in: environment) ?? ""
         images.append((image, font(style), style.foreground))
         pieces.append(TextPiece(content: .image(images.count - 1), font: font(style), style: _ResolvedStyle(paint: .color(.clear)), baselineOffset: style.baselineOffset ?? 0, link: style.link))
     }

@@ -14,6 +14,8 @@ import Foundation
     func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void)
     /// Gives the user a file of the app's, to hand on to another app or to keep.
     func handOver(_ file: URL, shares: Bool)
+    /// What the text field that is typed in now is for, by a browser's names (`autocomplete`), so that it can offer to fill it in.
+    func describeField(_ purpose: String)
 }
 
 public struct TextMeasure: Equatable, Sendable {

@@ -35,6 +35,8 @@ import Testing
     func requestUpdate() { updatesAsked += 1 }
     private(set) var openedURLs: [URL] = []
     func openURL(_ url: URL) { openedURLs.append(url) }
+    private(set) var describedFields: [String] = []
+    func describeField(_ purpose: String) { describedFields.append(purpose) }
     /// What was asked for, and how the user answers.
     private(set) var asked: [(extensions: [String], allowsMultiple: Bool, answer: ([URL]) -> Void)] = []
     func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) { asked.append((extensions, allowsMultiple, completion)) }
