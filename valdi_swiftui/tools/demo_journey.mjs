@@ -231,6 +231,19 @@ await step('21-zoom-with-the-wheel', async () => {
   await sleep(1500);
   if (before.equals(await session.page.screenshot())) throw new Error('the picture is the same');
 });
+await step('22-the-time-is-the-readers', async () => {
+  const timeZone = 'America/New_York';
+  const theirs = await Session.open(browser, args[0], { ...PHONE, locale: 'en-US', timeZone }, { outDir, settleName: '22-start', frameMs: 50, appLaunch: { options: ['--gallery', 'controls'] } });
+  try {
+    await theirs.tap('Dates');
+    const time = (at) => new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(at).replace(/\s/g, ' ');
+    const start = Date.now();
+    await theirs.waitFor(async () => {
+      const said = (await theirs.tree()).map(node => node.givenValue.replace(/\s/g, ' '));
+      return [0, 1, 2].some(minutes => said.some(text => text.includes(time(start - minutes * 60000))));
+    }, 8000, 200, `the time in ${timeZone} to show`);
+  } finally { await theirs.page.context().close(); }
+});
 
 await session.close();
 await browser.close();

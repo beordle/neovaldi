@@ -13,13 +13,14 @@
 
 import { MemoryFiles } from './page_files.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
+import { readersTimeZone, timeZoneFile, timeZoneNames } from './page_time_zones.mjs';
 import { Videos } from './page_video.mjs';
 
 const utf8 = new TextEncoder();
 
 // Where the app lies in its files: what it is delivered with is beside its program.
 const PROGRAM = '/app/app';
-const ENVIRONMENT = { HOME: '/home', TMPDIR: '/tmp' };
+const ENVIRONMENT = { HOME: '/home', TMPDIR: '/tmp', TZ: readersTimeZone() };
 
 /** What a Swift module asks of its system: a clock, random numbers, somewhere to write, and files. */
 function wasiImports(memory, files, options) {
@@ -221,6 +222,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   files.write(PROGRAM, new Uint8Array(0));
   files.makeDirectory(ENVIRONMENT.HOME);
   writePreferences(files);
+  for (const name of timeZoneNames()) files.provide(`/usr/share/zoneinfo/${name}`, () => timeZoneFile(name));
   if (list) await deliver(list, files);
   // A test starts the app with options and with files of its own, and can take over what the app keeps.
   if (window.__neovaldiHooks) window.__neovaldiHooks.appKept = () => files.list(ENVIRONMENT.HOME).map((path) => [path, files.read(path)]);
