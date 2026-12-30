@@ -171,6 +171,7 @@ import Foundation
         graph.didLayout()
         let edits = tree.edits(to: pass.elements[0], environment, at: graph.clock.time)
         if !edits.isEmpty { backend.submit(edits) }
+        for (element, details) in tree.newDetails() { backend.describe(element, details) }
         graph.ghosts.forgetUnseen(number)
         // What came with a transition is there now as it looks before it, and goes to its place from there.
         let arrivals = graph.ghosts.takeArrivals().filter { $0.node.isMounted }
@@ -200,6 +201,52 @@ import Foundation
             graph.drags.render(&$0)
         }
         return pass
+    }
+
+    /// The element that has the focus of the keys or of a screen reader, and whom to tell when it goes on.
+    private var focused: (element: UInt32, links: [FocusLink])?
+    /// The keys, or a screen reader, came to an element, or to none.
+    public func focus(on element: UInt32?) {
+        guard element != focused?.element else { return }
+        let last = focused, links = element.flatMap { tree.details(of: $0)?.focus } ?? []
+        focused = element.map { ($0, links) }
+        links.forEach { $0.report(true) }
+        last?.links.forEach { $0.report(false) }
+    }
+
+    /// A key was pressed, held or let go. Whether that was for the app, and is to have no other effect.
+    public func key(_ name: String, characters: String, modifiers: EventModifiers, phase: KeyPress.Phases) -> Bool {
+        guard let key = KeyEquivalent(name: name) else { return false }
+        let press = KeyPress(phase: phase, key: key.plain, characters: characters, modifiers: modifiers)
+        defer { StoredEntry.refreshAll() }
+        if let focused, tree.hears(press, in: focused.element) { return true }
+        guard phase == .down else { return false }
+        if modifiers.isDisjoint(with: [.command, .control, .option]) {
+            // These press the control that has the focus, and what else is typed into a field is its text.
+            if key == .return || key == .space, let focused, tree.isPressed(focused.element) { return false }
+            if graph.isEditingText, key != .escape { return false }
+        }
+        if let press = tree.wanted?.shortcut(for: press) ?? graph.commands.first(where: { $0.keys.isPressed(press) })?.perform {
+            press()
+            return true
+        }
+        guard key == .escape, modifiers.isEmpty, let focused, let escape = tree.escape(from: focused.element) else { return false }
+        escape()
+        return true
+    }
+
+    /// Something was done to an element by its name; `index` says which of its named actions. Whether the app knows how.
+    public func perform(_ request: AccessibilityRequest, on element: UInt32, index: Int = 0) -> Bool {
+        let details = tree.details(of: element), action: (() -> Void)? = switch request {
+        case .activate: details?.activate
+        case .escape: tree.escape(from: element)
+        case .increment: details?.adjust.map { adjust in { adjust(.increment) } }
+        case .decrement: details?.adjust.map { adjust in { adjust(.decrement) } }
+        case .named: details.flatMap { $0.actions.indices.contains(index) ? $0.actions[index].perform : nil }
+        }
+        action?()
+        StoredEntry.refreshAll()
+        return action != nil
     }
 
     /// An element's callback was called, with its arguments as a JSON array.

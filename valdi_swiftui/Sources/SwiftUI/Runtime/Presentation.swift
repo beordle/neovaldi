@@ -295,7 +295,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
             return found.place.offsetBy(dx: moved.width, dy: moved.height)
         }
         // A screen reader, and a test, only gets at what a finger gets at: nothing that is behind.
-        if !letsThrough { for index in pass.elements.indices { pass.elements[index].attributes["accessibilityNavigation"] = .string("ignored") } }
+        if !letsThrough { for index in pass.elements.indices { (pass.elements[index].attributes["accessibilityNavigation"], pass.elements[index].isBehind) = (.string("ignored"), true) } }
         var isDim = true, isAlert = false
         switch kind {
         case .menu, .dialog, .popover: isDim = false

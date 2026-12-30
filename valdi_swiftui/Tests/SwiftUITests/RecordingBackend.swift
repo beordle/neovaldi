@@ -41,6 +41,10 @@ import Testing
     private(set) var handedOver: [(name: String, content: String, shares: Bool)] = []
     func handOver(_ file: URL, shares: Bool) { handedOver.append((file.lastPathComponent, (try? String(contentsOf: file, encoding: .utf8)) ?? "", shares)) }
 
+    /// What was said of an element beside its attributes.
+    private(set) var details: [UInt32: String] = [:]
+    func describe(_ element: UInt32, _ details: String?) { self.details[element] = details }
+
     /// Every character is half as wide as the font is high, and wraps at any character.
     func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure {
         measures += 1

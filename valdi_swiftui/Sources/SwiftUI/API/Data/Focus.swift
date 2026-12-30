@@ -25,6 +25,15 @@ struct FocusLink {
 private enum FocusKey: EnvironmentKey { static var defaultValue: FocusLink? { nil } }
 extension EnvironmentValues { var focus: FocusLink? { get { self[FocusKey.self] } set { self[FocusKey.self] = newValue } } }
 
+extension FocusState.Binding {
+    func link(equals own: Value) -> FocusLink {
+        FocusLink(isFocused: wrappedValue == own) { focused in
+            // The one that lost it tells after the one that got it.
+            if focused { wrappedValue = own } else if wrappedValue == own { wrappedValue = none }
+        }
+    }
+}
+
 /// When a default focus is used.
 public struct DefaultFocusEvaluationPriority: Hashable, Sendable {
     private let isAlways: Bool
@@ -34,10 +43,7 @@ public struct DefaultFocusEvaluationPriority: Hashable, Sendable {
 extension View {
     nonisolated public func focused(_ condition: FocusState<Bool>.Binding) -> some View { focused(condition, equals: true) }
     nonisolated public func focused<Value: Hashable>(_ binding: FocusState<Value>.Binding, equals value: Value) -> some View {
-        environment(\.focus, FocusLink(isFocused: binding.wrappedValue == value) { focused in
-            // The field that lost it tells after the one that got it.
-            if focused { binding.wrappedValue = value } else if binding.wrappedValue == value { binding.wrappedValue = binding.none }
-        })
+        environment(\.focus, binding.link(equals: value))
     }
     /// Gives one of the fields in the view the focus when the view comes, unless one has it then.
     nonisolated public func defaultFocus<V: Hashable>(_ binding: FocusState<V>.Binding, _ value: V, priority: DefaultFocusEvaluationPriority = .automatic) -> some View {

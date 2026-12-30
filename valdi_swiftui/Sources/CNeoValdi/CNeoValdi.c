@@ -24,6 +24,10 @@ NEOVALDI_ABSENT void neovaldi_app_choose_files(int32_t request, const char* exte
     (void)request, (void)extensions, (void)size, (void)allows_multiple;
     abort();
 }
+NEOVALDI_ABSENT void neovaldi_app_describe(uint32_t element, const char* details, int32_t size) {
+    (void)element, (void)details, (void)size;
+    abort();
+}
 NEOVALDI_ABSENT void neovaldi_app_hand_over_file(const char* path, int32_t size, int32_t shares) {
     (void)path, (void)size, (void)shares;
     abort();

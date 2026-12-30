@@ -92,7 +92,7 @@ struct ButtonBody: View {
     @Environment(\.buttonStyle) private var style
     var body: some View { styled(style) }
     private func styled<S: PrimitiveButtonStyle>(_ style: S) -> AnyView {
-        AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(ButtonStyleKey.self).modifier(EnsureButton(label: configuration.label.view)))
+        AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(ButtonStyleKey.self).modifier(EnsureButton(label: configuration.label.view)).modifier(ShortcutTarget(press: configuration.trigger)))
     }
 }
 /// A style that hears the touch by itself makes a button all the same, to a screen reader and a test.

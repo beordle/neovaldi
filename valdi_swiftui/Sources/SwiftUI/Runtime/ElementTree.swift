@@ -28,6 +28,27 @@ import Foundation
     private struct Track { var numbers: Numbers, time: Double, velocity: Numbers }
     private var tracks: [UInt32: [String: Track]] = [:]
 
+    /// What the elements were laid out from, and what of it a screen reader and the keys come to.
+    private(set) var wanted: Element?
+    private var details: [UInt32: SpokenDetails] = [:]
+    private var keyHearers: [UInt32: (KeyPress) -> KeyPress.Result] = [:]
+    private var told: [UInt32: String] = [:]
+    func details(of element: UInt32) -> SpokenDetails? { details[element] }
+    /// The element and those around it, from the inside out.
+    private func around(_ element: UInt32) -> [UInt32] { Array(sequence(first: element) { [live] in live[$0]?.parent }) }
+    func escape(from element: UInt32) -> (() -> Void)? { around(element).lazy.compactMap { self.details[$0]?.escape }.first }
+    func hears(_ press: KeyPress, in element: UInt32) -> Bool { around(element).contains { keyHearers[$0]?(press) == .handled } }
+    func isPressed(_ element: UInt32) -> Bool {
+        let category = live[element]?.attributes["accessibilityCategory"]
+        return category == .string("button") || category == .string("link") || category == .string("checkbox")
+    }
+    /// What there is newly to say of the elements beside their attributes.
+    func newDetails() -> [(element: UInt32, details: String?)] {
+        let now = details.compactMapValues(\.json)
+        defer { told = now }
+        return Set(now.keys).union(told.keys).sorted().filter { now[$0] != told[$0] }.map { ($0, now[$0]) }
+    }
+
     func handler(_ element: UInt32, _ name: String) -> Element.Handler? { handlers[element]?[name] }
 
     private struct Change { let id: UInt32, name: String, old, value: AttributeValue?, transaction: Transaction? }
@@ -37,11 +58,14 @@ import Foundation
         var writer = EditWriter()
         var wantedHandlers: [UInt32: [String: Element.Handler]] = [:]
         var changed: [Change] = []
+        (self.wanted, details, keyHearers) = (wanted, [:], [:])
 
         // New elements come whole, before anything moves: they have no old place to move from.
         func visit(_ element: Element) {
             assert(wantedHandlers[element.id] == nil, "Two elements of one identity")
             wantedHandlers[element.id] = element.handlers
+            if !element.details.isEmpty { details[element.id] = element.details }
+            if let hears = element.hearsKey { keyHearers[element.id] = hears }
             if let old = live[element.id] {
                 precondition(old.elementClass == element.elementClass, "An element does not change its class")
                 let before = grown(element, old.attributes, at: now, &writer)
