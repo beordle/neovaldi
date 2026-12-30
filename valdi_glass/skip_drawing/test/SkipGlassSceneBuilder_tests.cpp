@@ -1212,6 +1212,32 @@ TEST_F(SkipGlassSceneBuilderTests, AShapeFilledEvenOddHasAHole) {
     EXPECT_EQ(std::make_pair(0, 255), covered());
 }
 
+// The box of a scene has corners that are parts of circles: an ellipse is none, a circle and a capsule are.
+TEST_F(SkipGlassSceneBuilderTests, AnEllipseIsNoBoxWithRoundCorners) {
+    auto shape = makeLayer<ShapeLayer>(_resources);
+    shape->setFrame(Rect::makeXYWH(20, 20, 80, 40));
+    shape->setFillColor(Color::red());
+    _content->addChild(shape);
+    // How much of a place in the frame is covered, or -1 when it is drawn as a box.
+    const auto covered = [&](float x, float y, float width, float rx, float ry) {
+        Path path;
+        path.addRoundRect(Rect::makeXYWH(0, 0, width, 40), rx, ry, true);
+        shape->setPath(std::move(path));
+        const auto scene = build();
+        if (scene.mono_sprites.empty()) return -1;
+        const auto& sprite = scene.mono_sprites.at(0);
+        const float u = sprite.u0 + (sprite.u1 - sprite.u0) * (20 + x - sprite.x) / sprite.w;
+        const float v = sprite.v0 + (sprite.v1 - sprite.v0) * (20 + y - sprite.y) / sprite.h;
+        const auto size = valdi_glass::TextAtlas::kAtlasSize;
+        return static_cast<int>(_atlas.pixels()[static_cast<size_t>(v * size) * size + static_cast<size_t>(u * size)]);
+    };
+    EXPECT_EQ(-1, covered(0, 0, 40, 20, 20));
+    EXPECT_EQ(-1, covered(0, 0, 80, 20, 20));
+    EXPECT_EQ(255, covered(40, 3, 80, 40, 20));
+    // In a capsule this is well inside.
+    EXPECT_EQ(0, covered(8, 6, 80, 40, 20));
+}
+
 // The spring of a blur swings past its end; the frame must not pay for a deeper capture then.
 TEST_F(SkipGlassSceneBuilderTests, AGlassIsBlurredNoFurtherThanItWasAskedToBe) {
     auto glass = makeLayer<LiquidGlassLayer>(_resources);

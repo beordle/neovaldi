@@ -71,7 +71,7 @@ extension SymbolDrawing {
         "tv": "television", "gamecontroller": "gamepad", "server.rack": "server", "hammer": "hammer", "puzzlepiece": "puzzle", "puzzlepiece.extension": "puzzle",
         "ladybug": "bug", "ant": "bug", "lifepreserver": "lifebuoy", "power": "power", "battery.100percent": "battery", "battery.100": "battery",
         "battery.75percent": "battery", "battery.25percent": "batteryLow", "battery.25": "batteryLow", "battery.0percent": "batteryLow", "book.closed": "bookClosed", "text.book.closed": "bookClosed",
-        "newspaper": "newspaper", "textformat.size": "textSize", "textformat": "textSize", "character": "textSize", "text.aligncenter": "alignCenter", "text.alignright": "alignRight",
+        "newspaper": "newspaper", "textformat.size": "textSize", "textformat": "capitalAndSmall", "character": "capitalAndSmall", "text.aligncenter": "alignCenter", "text.alignright": "alignRight",
         "list.number": "listNumbered", "list.dash": "list", "arrow.triangle.2.circlepath": "sync", "arrow.2.circlepath": "sync", "arrow.2.squarepath": "repeat",
         "percent": "percent", "equal": "equal", "divide": "divide", "multiply": "close", "triangle": "triangle", "square": "square",
         "app": "square", "rectangle": "rectangle", "rectangle.portrait": "tablet", "diamond": "diamond", "hexagon": "hexagon", "capsule": "capsule",

@@ -291,6 +291,7 @@ const ICONS: Record<GlassIconName, true> = {
   bookClosed: true,
   newspaper: true,
   magnet: true,
+  capitalAndSmall: true,
   textSize: true,
   alignCenter: true,
   alignRight: true,

@@ -1692,6 +1692,16 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
         const auto r = radiiOfPath(path);
         return {r[0], r[1], r[2], r[3]};
     };
+    // Whether it is a box whose corners are parts of circles, as the boxes of a scene have them. Those of an ellipse are not, nor those that were
+    // stretched one way.
+    const auto isRoundedBox = [](const SkPath& path) {
+        if (path.simpleShape() == SkPath::SimpleShape::None) return false;
+        const auto& r = path.simpleRadii();
+        for (size_t corner = 0; corner < 8; corner += 2) {
+            if (std::fabs(r[corner] - r[corner + 1]) > 0.1f) return false;
+        }
+        return true;
+    };
     // A rounded rectangle of `at`, in a colour or a gradient, filled or outlined.
     const auto pushBox = [&](const State& state,
                              const valdi_glass::LayerSpace& at,
@@ -1761,7 +1771,7 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
                 const bool simple = cmd.path.simpleShape() != SkPath::SimpleShape::None;
                 const SkRect r = simple ? cmd.path.simpleRect() : cmd.path.getBounds();
                 const bool isOval = cmd.path.simpleShape() == SkPath::SimpleShape::Oval;
-                if (!simple || (isOval && std::fabs(r.width() - r.height()) > 0.5f)) {
+                if (!isRoundedBox(cmd.path)) {
                     reportUnsupported(d.layer.getLogger(), Unsupported::ClipPath, "a clip that is neither a rounded rectangle nor a circle cuts to the box around it");
                 }
                 const auto placed = at.place({r.fLeft, r.fTop, r.width(), r.height()});
@@ -1777,7 +1787,7 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
                 if (isInvisible(cmd.paint)) break;
                 SkPath p = cmd.path;
                 p.transform(state.mat);
-                if (p.simpleShape() != SkPath::SimpleShape::None) {
+                if (isRoundedBox(p)) {
                     const bool oval = p.simpleShape() == SkPath::SimpleShape::Oval;
                     pushBox(state, space, state.mat, p.simpleRect(), radiiOfPath(p), oval ? 2.0f : squircleN, oval ? 0u : d.quadFlags, cmd.paint);
                     break;

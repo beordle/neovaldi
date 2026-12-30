@@ -45,6 +45,18 @@ import Testing
         for (name, outline) in iconOutlines { #expect(!SymbolDrawing.path(outline, in: CGRect(x: 0, y: 0, width: 24, height: 24)).isEmpty, "\(name)") }
     }
 
+    @Test func aFigureIsSolid() throws {
+        for name in ["figure.wave", "figure.outdoor.cycle", "figure.2.and.child.holdinghands"] {
+            let figure = try #require(SymbolDrawing(systemName: name)), outline = try #require(SymbolDrawing.outline(of: figure.icon))
+            let parts = SymbolDrawing.parts(of: figure.icon, outline)
+            #expect(figure.isFilled && !parts.filled.isEmpty && !parts.lines.isEmpty, "\(name)")
+        }
+        // In a circle it has the lines of the others there.
+        #expect(try #require(SymbolDrawing(systemName: "figure.walk.circle")).isFilled == false)
+        // The wheels stay open.
+        #expect(SymbolDrawing.parts(of: "figureTwo", SymbolDrawing.outline(of: "figureTwo")!).filled.split(separator: "O").count == 2)
+    }
+
     @Test func theMarkOnAFilledSymbolIsSeen() {
         // A triangle with an exclamation mark, a lock with its shackle outside, four squares, a house of lines.
         let warning = SymbolDrawing.parts(iconOutlines["warning"]!)

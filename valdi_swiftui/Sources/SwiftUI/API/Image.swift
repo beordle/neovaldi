@@ -40,28 +40,40 @@ extension SymbolDrawing {
             icon = parts.joined(separator: ".")
             if !composed.parts.filled.isEmpty { filled = true }
         }
-        (isFilled, isSlashed, self.plate) = (filled || plate == nil && Self.solid.contains(icon), slashed, plate)
+        (isFilled, isSlashed, self.plate) = (filled || plate == nil && (Self.solid.contains(icon) || Self.figures.contains(icon)), slashed, plate)
     }
 
     /// What a filled symbol is made of: closed parts are filled, what lies inside of one is left out of it, and the rest are lines.
     /// `cut` is what is left out as a whole, `onTop` along its lines, whose width is that of the symbol's or `share` of it.
-    struct Parts: Equatable { var filled = "", lines = "", onTop = "", cut = "", share: CGFloat = 1 }
+    /// `weight` is how much thicker than those of the symbol the `lines` are.
+    struct Parts: Equatable { var filled = "", lines = "", onTop = "", cut = "", share: CGFloat = 1, weight: CGFloat = 1 }
     /// Those that there are only filled, under a name that does not say it.
     private static let solid: Set = ["sparkle", "airplane"]
+    /// Those of people doing something: they are solid, a head and limbs that are thicker than a line.
+    private static let figures = Set(icons.filter { $0.key.hasPrefix("figure") }.values)
+    private static func figure(_ outline: String) -> Parts {
+        let pieces = pieces(outline), heads = pieces.filter { $0.hasPrefix("O") && path($0, in: CGRect(x: 0, y: 0, width: 24, height: 24)).boundingRect.width < 5.4 }
+        return Parts(filled: heads.joined(separator: " "), lines: pieces.filter { !heads.contains($0) }.joined(separator: " "), weight: 1.6)
+    }
     /// Whether there is a filled one of an icon, which `symbolVariant(.fill)` has to know: a cross stays a cross.
     var hasFill: Bool {
         if let parts = Self.filledIcons[icon] { return !parts.filled.isEmpty }
         guard let outline = Self.outline(of: icon), !["search", "sliders", "scissors", "checklist", "wifi", "antenna", "swap", "orbit"].contains(icon) else { return false }
         return icon == "house" || outline.contains { "ORZ".contains($0) }
     }
-    static func parts(of icon: String, _ outline: String) -> Parts { filledIcons[icon] ?? ComposedSymbol(icon)?.parts ?? parts(outline) }
+    static func parts(of icon: String, _ outline: String) -> Parts { filledIcons[icon] ?? (figures.contains(icon) ? figure(outline) : ComposedSymbol(icon)?.parts ?? parts(outline)) }
     /// The lines of an icon, of the engine's or put together from its name.
     static func outline(of icon: String) -> String? { iconOutlines[icon] ?? ComposedSymbol(icon)?.outline }
-    static func parts(_ outline: String) -> Parts {
+    /// The parts of an outline that do not hang together.
+    private static func pieces(_ outline: String) -> [String] {
         var single: [String] = []
         for token in outline.split(separator: " ") {
             if "MOR".contains(token.first!) || single.isEmpty { single.append(String(token)) } else { single[single.count - 1] += " " + token }
         }
+        return single
+    }
+    static func parts(_ outline: String) -> Parts {
+        let single = pieces(outline)
         let grid = CGRect(x: 0, y: 0, width: 24, height: 24)
         var parts = Parts(), bodies: [CGRect] = []
         let closed = single.filter { !$0.hasPrefix("M") || $0.hasSuffix("Z") }
@@ -525,8 +537,8 @@ public struct Image: View, Equatable {
         let em = min(frame.width / (ink.width + 2 * bearing), frame.height / (ink.height + room.above + room.below)), unit = em / SymbolDrawing.em, line = line * em
         let grid = CGRect(x: frame.width / 2 - box.midX * unit, y: frame.height / 2 + (room.above - room.below) / 2 * em - box.midY * unit, width: 24 * unit, height: 24 * unit)
         let layers = SymbolLayers(symbol, style, node.environment)
-        func shape(_ purpose: String, _ path: Path, isStroked: Bool = true, isFilled: Bool = false, layer: Int = 0) {
-            paint(purpose, path, layers[layer], pose, line: isStroked ? line : nil, isFilled: isFilled, frame, &pass)
+        func shape(_ purpose: String, _ path: Path, isStroked: Bool = true, isFilled: Bool = false, layer: Int = 0, weight: CGFloat = 1) {
+            paint(purpose, path, layers[layer], pose, line: isStroked ? line * weight : nil, isFilled: isFilled, frame, &pass)
         }
         /// What is left out is a hole, through which all that is behind is seen; or it is drawn over the body in a color of its own.
         func fill(_ body: Path, without cut: Path = Path(), and marks: Path = Path(), _ share: CGFloat = 1) {
@@ -553,7 +565,7 @@ public struct Image: View, Equatable {
             } else if symbol.isFilled {
                 let parts = SymbolDrawing.parts(of: symbol.icon, outline)
                 fill(SymbolDrawing.path(parts.filled, in: grid), without: SymbolDrawing.path(parts.cut, in: grid), and: SymbolDrawing.path(parts.onTop, in: grid), parts.share)
-                if !parts.lines.isEmpty { shape("lines", SymbolDrawing.path(parts.lines, in: grid)) }
+                if !parts.lines.isEmpty { shape("lines", SymbolDrawing.path(parts.lines, in: grid), weight: parts.weight) }
             } else { shape("icon", SymbolDrawing.path(outline, in: grid), layer: symbol.isSlashed ? 1 : 0) }
             if symbol.isSlashed { shape("slash", SymbolDrawing.path("M4 4 L20 20", in: grid)) }
             return
