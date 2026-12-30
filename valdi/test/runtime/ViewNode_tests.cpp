@@ -1266,6 +1266,44 @@ TEST(ViewNode, canExtendViewportWithChildren) {
     ASSERT_EQ(Frame(0, 0, 160, 170), container->getCalculatedViewport());
 }
 
+TEST(ViewNode, extendedViewportIsInTheCoordinatesOfTheParent) {
+    ViewNodeTestsDependencies utils;
+
+    auto root = utils.createLayout();
+    auto container = utils.createLayout();
+    auto before = utils.createLayout();
+    auto after = utils.createLayout();
+
+    utils.setViewNodeFrame(container, 60, 60, 20, 20);
+    utils.setViewNodeFrame(before, -50, 0, 50, 20);
+    utils.setViewNodeFrame(after, 30, 0, 20, 20);
+    container->setExtendViewportWithChildren(true);
+
+    root->appendChild(utils.getViewTransactionScope(), container);
+    container->appendChild(utils.getViewTransactionScope(), before);
+    container->appendChild(utils.getViewTransactionScope(), after);
+
+    root->performLayout(utils.getViewTransactionScope(), Size(200, 200), LayoutDirectionLTR);
+    root->updateVisibilityAndPerformUpdates(utils.getViewTransactionScope());
+
+    // From 10 to 110 in the root, and what the children see of it is counted from the container's own corner.
+    ASSERT_EQ(Frame(-50, 0, 100, 20), container->getCalculatedViewport());
+    ASSERT_TRUE(before->isVisibleInViewport());
+    ASSERT_EQ(Frame(0, 0, 50, 20), before->getCalculatedViewport());
+    ASSERT_TRUE(after->isVisibleInViewport());
+
+    // The container itself may lie outside, as long as something in it does not.
+    container->setTranslationX(150, false);
+    root->updateVisibilityAndPerformUpdates(utils.getViewTransactionScope());
+    ASSERT_TRUE(before->isVisibleInViewport());
+    ASSERT_FALSE(after->isVisibleInViewport());
+
+    // Where a child is, the container follows.
+    before->setTranslationX(-20, false);
+    root->updateVisibilityAndPerformUpdates(utils.getViewTransactionScope());
+    ASSERT_EQ(Frame(-70, 0, 60, 20), container->getCalculatedViewport());
+}
+
 TEST(ViewNode, scaleTransformAffectsViewportIntersection) {
     ViewNodeTestsDependencies utils;
 
