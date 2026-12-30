@@ -49,19 +49,19 @@ import Testing
             }.font(.system(size: 10))
         }
         let cards = screen.boxes(.card)
-        #expect(cards.map(\.height) == [88, 44])
+        #expect(cards.map(\.height) == [104, 52])
         #expect(cards.allSatisfy { $0.minX == 16 && $0.width == 168 })
         #expect(cards[0].contains(screen.text("two")) && cards[1].contains(screen.text("loose")))
         #expect(screen.text("header").maxY <= cards[0].minY)
-        #expect(screen.boxes(.separator).count == 1)
+        #expect(screen.boxes(.rowSeparator).count == 1)
     }
 
     @Test func aGroupOpensWithinItsCard() {
         let screen = Screen { Form { DisclosureGroup("more") { Text(verbatim: "inside") }; Text(verbatim: "after") } }
-        #expect(screen.boxes(.card)[0].height == 88)
+        #expect(screen.boxes(.card)[0].height == 104)
         screen.send("onTap", to: "more")
         #expect(screen.texts == ["more", "inside", "after"])
-        #expect(screen.boxes(.card)[0].height == 132)
+        #expect(screen.boxes(.card)[0].height == 156)
         #expect(screen.backend.destroyed == 0)
     }
 

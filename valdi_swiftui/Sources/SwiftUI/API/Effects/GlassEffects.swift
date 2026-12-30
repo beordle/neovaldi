@@ -148,7 +148,11 @@ private struct GlassContainerModifier: PrimitiveModifier, Equatable {
                     for (name, value) in [("left", frame.minX), ("top", frame.minY), ("width", frame.width), ("height", frame.height)] { attributes[name] = .number(Double(value)) }
                 }
                 lie(piece.frame, &glass.attributes)
-                if group.count > 1 { glass.attributes["mergeGroup"] = .number(Double(index + 1)) }
+                if group.count > 1 {
+                    glass.attributes["mergeGroup"] = .number(Double(index + 1))
+                    // What flows together casts no shadow that would set it off in light colors, but can have a line along its edge.
+                    if glass.attributes["shadowBlur"] != nil { glass.attributes["outerStrokeAlpha"] = .number(0.2) }
+                }
                 if before[piece.element.id] == nil, !before.isEmpty {
                     let nearest = before.values.min { gap($0, piece.frame) < gap($1, piece.frame) }!, same = piece.tag.name.flatMap { known[$0] }
                     let transition = piece.tag.transition ?? .matchedGeometry

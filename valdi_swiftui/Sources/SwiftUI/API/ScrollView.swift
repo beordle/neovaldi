@@ -110,6 +110,7 @@ private struct Scroller<Content: View>: ContainerView {
             if axes.contains(.horizontal) { start.x += max(room.width - size.width, 0) * anchor.x }
             if isVertical { start.y += max(room.height - size.height, 0) * anchor.y }
         }
+        if let under, under.title > 0, node.view.isList, let sections = content.bare.parts.first?.bare as? SectionStackItem { start.y -= sections.roomBelowTitle }
         let before = places.visibilities
         (places.places, places.finders, places.targets, places.visibilities, places.index) = ([:], [], [], [], [])
         (places.comfort, places.isWatched, places.pinsHeaders, places.axes) = (nil, false, false, axes)
