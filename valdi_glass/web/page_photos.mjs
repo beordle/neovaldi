@@ -91,6 +91,8 @@ export class Photos {
       canvas.getContext('2d').drawImage(source, 0, 0);
       source.close?.();
       content = new Uint8Array(await (await canvas.convertToBlob({ type, quality: 0.9 })).arrayBuffer());
+      // Nobody would know of the file to take it away.
+      if (call.signal.aborted) return undefined;
       name = `${name.replace(/\.[^.]*$/, '')}.${type === 'image/jpeg' ? 'jpeg' : type.split('/')[1]}`;
     } else {
       content = new Uint8Array(file.size);

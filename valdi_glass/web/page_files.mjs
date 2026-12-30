@@ -3,6 +3,7 @@
 //
 //   const files = new MemoryFiles();
 //   files.write('/tmp/a.txt', bytes); files.read('/tmp/a.txt')
+//   files.create('/tmp/a.txt')   a new file, for what is written in parts: { size, write(bytes, at) }
 //   files.provide('/usr/a', () => bytes)   a file whose content is made when it is first asked for
 //   files.wasi(() => memory)   the functions of wasi_snapshot_preview1 that have to do with files
 
@@ -94,13 +95,14 @@ export class MemoryFiles {
       if (!(node instanceof Directory)) throw new Failure(Errno.notDirectory, path);
     }
   }
-  write(path, bytes) {
+  create(path) {
     this.makeDirectory(path.slice(0, path.lastIndexOf('/')));
     const { parent, name } = this.#place(path);
     const file = new File();
-    file.write(bytes, 0);
     parent.entries.set(name, file);
+    return file;
   }
+  write(path, bytes) { this.create(path).write(bytes, 0); }
   provide(path, make) {
     this.write(path, new Uint8Array(0));
     this.#find(path).make = make;

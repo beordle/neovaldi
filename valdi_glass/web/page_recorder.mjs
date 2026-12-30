@@ -4,14 +4,14 @@
 //                             (`format` 'lpcm', with rate, channels, bits, isFloat, isBigEndian), 'caf' and 'mp4' take 'alac' (with rate, channels, bits),
 //                             and 'mp4' takes what the browser encodes of 'aac ' and 'opus' (with rate, channels, bitrate)
 //   record({ path, kind, format, …, seconds, delay }, call) -> { duration }     asks the user, if they have not said yet, and records until `finish`, or until it
-//                             has `seconds`. Without a path nothing is kept: the app only wants to know how loud it is. Tells { what: 'running', rate, channels } when it hears something; the file is there when it ends. If nobody
-//                             wants the call any more, it stops and there is no file.
-//                             What a browser encodes is there with all that it had by then, and whole a moment later, when the call ends
-//   pause({ recorder }), resume({ recorder }), finish({ recorder })      `recorder` is the number of the call
+//                             has `seconds`. Without a path nothing is kept: the app only wants to know how loud it is. Tells
+//                             { what: 'running', rate, channels } when it hears something. The file grows from then on, and is whole when the call ends, also if
+//                             that is because nobody wants it any more. Samples are whole at once with `finish`; what a browser encodes is a moment later
+//   pause({ recorder }), resume({ recorder }), finish({ recorder })      `recorder` is the number of the call; also before it hears anything
 //   time({ recorder }) -> seconds,   level({ recorder }) -> { average, peak }       at once
 
 import { levelOf, SILENCE } from './page_sound.mjs';
-import { writeSound } from './page_sound_files.mjs';
+import { SoundWriter } from './page_sound_files.mjs';
 
 const ENCODED = { 'aac ': 'audio/mp4;codecs=mp4a.40.2', opus: 'audio/mp4;codecs=opus' };
 const SAMPLED = { lpcm: ['wav', 'caf', 'aiff'], alac: ['caf', 'mp4'] };
@@ -52,18 +52,10 @@ export class Recorders {
   }
 
   async record(values, call) {
-    const { rate, channels = 1, delay = 0 } = values;
-    const begin = performance.now() + delay * 1000;
-    // As it is heard: an app that records measures, or changes it itself.
-    const audio = { channelCount: { ideal: channels }, sampleRate: rate && { ideal: rate }, echoCancellation: false, noiseSuppression: false, autoGainControl: false };
-    const stream = await this._access.open('microphone', { audio });
-    if (call.signal.aborted) {
-      for (const track of stream.getTracks()) track.stop();
-      return undefined;
-    }
-    const recorder = new Recorder(this._files, stream, values, call);
+    const recorder = new Recorder(this._files, values, call);
+    // At once: it may be paused or finished while the user is still asked.
     this._open.set(call.number, recorder);
-    try { return await recorder.run(begin); } finally {
+    try { return await recorder.run(this._access); } finally {
       this._open.delete(call.number);
       recorder.close();
     }
@@ -82,38 +74,51 @@ export class Recorders {
 }
 
 class Recorder {
-  constructor(files, stream, values, call) {
-    Object.assign(this, { _files: files, _stream: stream, _values: values, _call: call, _chunks: [], _frames: 0, _isPaused: false, _latest: [] });
+  constructor(files, values, call) {
+    Object.assign(this, { _files: files, _values: values, _call: call, _frames: 0, _isPaused: false, _isDone: false, _isClosed: false, _latest: [] });
     this._isSampled = SAMPLED[values.format] !== undefined || values.path === undefined;
+    this._over = new Promise((ended, fail) => { Object.assign(this, { _end: ended, _fail: fail }); });
+    call.signal.addEventListener('abort', () => {
+      this.close();
+      this._end();
+    });
   }
 
-  async run(begin) {
-    const { _stream: stream, _values: values, _call: call } = this;
-    const [track] = stream.getAudioTracks();
-    const heard = track.getSettings().sampleRate;
+  /** Until it is over, whatever it waits for by then: the user, a touch, or its time. */
+  async run(access) {
+    return Promise.race([this._over, this._run(access).then(() => this._over)]);
+  }
+  async _run(access) {
+    const { _values: values, _call: call } = this;
+    const { rate, channels = 1, delay = 0 } = values;
+    const begin = performance.now() + delay * 1000;
+    // As it is heard: an app that records measures, or changes it itself.
+    const audio = { channelCount: { ideal: channels }, sampleRate: rate && { ideal: rate }, echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    this._stream = await access.open('microphone', { audio });
+    if (this._isClosed) {
+      this._silence();
+      return;
+    }
+    const [track] = this._stream.getAudioTracks();
+    track.onended = () => { if (!this._isDone) this._fail(new DOMException('The microphone was taken away', 'NotReadableError')); };
     // Some browsers take a microphone only at its own rate; then that is the rate of the file.
-    try { [this._context, this._source] = this._open(values.rate); } catch { [this._context, this._source] = this._open(heard); }
+    try { [this._context, this._source] = this._open(rate); } catch { [this._context, this._source] = this._open(track.getSettings().sampleRate); }
     const code = URL.createObjectURL(new Blob([LISTENER], { type: 'text/javascript' }));
     try { await this._context.audioWorklet.addModule(code); } finally { URL.revokeObjectURL(code); }
+    if (this._isClosed) return;
     await this._context.resume();
     await new Promise((now) => { setTimeout(now, begin - performance.now()); });
-    const channels = values.channels ?? 1;
+    if (this._isClosed) return;
     this._listener = new AudioWorkletNode(this._context, 'listener', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: channels, channelCountMode: 'explicit' });
     // It gives nothing, but is only asked while something wants what it gives.
     this._source.connect(this._listener).connect(this._context.destination);
-    return new Promise((ended, fail) => {
-      this._end = ended;
-      this._fail = fail;
-      if (call.signal.aborted) {
-        ended();
-        return;
-      }
-      call.signal.addEventListener('abort', ended);
-      track.onended = () => { if (!this._isDone) fail(new DOMException('The microphone was taken away', 'NotReadableError')); };
-      this._listener.port.onmessage = ({ data }) => this._hear(data);
-      if (!this._isSampled) this._encode();
-      call.tell({ what: 'running', rate: this._context.sampleRate, channels });
-    });
+    this._listener.port.onmessage = ({ data }) => this._hear(data);
+    if (values.path !== undefined) {
+      this._file = this._files.create(values.path);
+      if (this._isSampled) this._writer = new SoundWriter({ ...values, rate: this._context.sampleRate, channels }, this._file);
+      else this._encode();
+    }
+    call.tell({ what: 'running', rate: this._context.sampleRate, channels });
   }
   _open(rate) {
     const context = new AudioContext(rate ? { sampleRate: rate } : {});
@@ -130,7 +135,7 @@ class Recorder {
     const left = most - this._frames;
     const kept = chunk[0].length > left ? chunk.map((channel) => channel.subarray(0, left)) : chunk;
     this._frames += kept[0].length;
-    if (this._isSampled && this._values.path !== undefined) this._chunks.push(kept);
+    this._writer?.add(kept);
     // A tenth of a second is what is loud now.
     this._latest.push(chunk);
     while (this._latest.length > 1 && this._latest.reduce((sum, part) => sum + part[0].length, 0) - this._latest[0][0].length > sampleRate / 10) this._latest.shift();
@@ -139,33 +144,19 @@ class Recorder {
   _encode() {
     const { bitrate, format } = this._values;
     this._encoder = new MediaRecorder(this._stream, { mimeType: ENCODED[format], audioBitsPerSecond: bitrate });
-    // The bytes of each part, in their order.
+    // Each part comes to the file in its order.
     let parts = Promise.resolve();
-    this._encoder.ondataavailable = ({ data }) => { parts = parts.then(async () => { this._chunks.push(new Uint8Array(await data.arrayBuffer())); }); };
+    this._encoder.ondataavailable = ({ data }) => { parts = parts.then(async () => { this._file.write(new Uint8Array(await data.arrayBuffer()), this._file.size); }); };
     this._encoder.onerror = ({ error }) => this._fail(error ?? new DOMException('The sound cannot be written', 'EncodingError'));
     this._encoder.onstop = async () => {
       if (!this._isDone || this._call.signal.aborted) return;
       try {
         await parts;
-        this._write();
         this._end({ duration: this.time() });
       } catch (error) { this._fail(error); }
     };
     this._encoder.start(200);
-  }
-  _write() {
-    const { path, kind, format, channels = 1, bits = 16, isFloat = false, isBigEndian = false } = this._values;
-    if (path === undefined) return;
-    if (this._isSampled) {
-      this._files.write(path, writeSound({ kind, format, rate: this._context.sampleRate, channels, bits, isFloat, isBigEndian }, this._chunks.length > 0 ? this._chunks : [[new Float32Array(0)]]));
-      return;
-    }
-    const bytes = new Uint8Array(this._chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-    this._chunks.reduce((at, chunk) => {
-      bytes.set(chunk, at);
-      return at + chunk.length;
-    }, 0);
-    this._files.write(path, bytes);
+    if (this._isPaused) this._encoder.pause();
   }
 
   pause() {
@@ -177,21 +168,24 @@ class Recorder {
     if (this._encoder?.state === 'paused') this._encoder.resume();
   }
   finish() {
-    if (this._isDone || !this._end) return;
+    if (this._isDone) return;
     this._isDone = true;
     try {
-      this._write();
+      this._writer?.end();
       if (this._encoder) this._encoder.stop();
       else this._end({ duration: this.time() });
     } catch (error) { this._fail(error); }
   }
+  /** What was heard until then is in its file. */
   close() {
-    this._isDone = true;
-    if (this._encoder && this._encoder.state !== 'inactive') this._encoder.stop();
-    for (const track of this._stream.getTracks()) track.stop();
+    if (this._isClosed) return;
+    this.finish();
+    this._isClosed = true;
+    this._silence();
     this._listener?.disconnect();
     this._context?.close();
   }
+  _silence() { for (const track of this._stream?.getTracks() ?? []) track.stop(); }
 
   time() { return this._context ? this._frames / this._context.sampleRate : 0; }
   level() {

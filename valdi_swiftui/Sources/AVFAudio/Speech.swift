@@ -58,8 +58,9 @@ open class AVSpeechUtterance: NSObject, @unchecked Sendable {
 
 /// Reads texts aloud, one after the other.
 ///
-/// A browser lets no page speak that the user has not touched. What is to be spoken before begins with the first touch.
-open class AVSpeechSynthesizer: NSObject, @unchecked Sendable {
+/// A browser lets no page speak that the user has not touched. What is to be spoken before begins with the first touch. It speaks one text at a time: while
+/// one of these speaks, or is paused, the others wait.
+open class AVSpeechSynthesizer: NSObject, Sounding, @unchecked Sendable {
     private var queue: [AVSpeechUtterance] = [], call: HostCall?, waiting: Task<Void, Never>?, isBusy = false
     /// Of the one that is spoken: whether it is heard, whether its voice tells of words, whether something waits for the next, and whether it waits to go on.
     private var hasStarted = false, saysWords = false, pausesAtWord = false, stopsAtWord = false, isHeld = false
@@ -84,8 +85,11 @@ open class AVSpeechSynthesizer: NSObject, @unchecked Sendable {
             guard !queue.contains(where: { $0 === utterance }) else { return }
             queue.append(utterance)
             if queue.count == 1 { begin() }
+            changed()
         }
     }
+    @MainActor private func changed() { Sounds.set(self, isGoing: !queue.isEmpty && !isPaused) }
+    @MainActor func silence() { cancelAll() }
     @MainActor private func begin() {
         guard let utterance = queue.first else { return }
         (isBusy, hasStarted, saysWords, pausesAtWord, stopsAtWord, isHeld) = (true, false, false, false, false, false)
@@ -116,7 +120,7 @@ open class AVSpeechSynthesizer: NSObject, @unchecked Sendable {
                 case "started":
                     hasStarted = true
                     delegate?.speechSynthesizer(self, didStart: utterance)
-                    if isPaused { HostServices.tell("speech.pause") }
+                    if isPaused { tellPage("speech.pause") }
                 case "word":
                     saysWords = true
                     if stopsAtWord { return cancelAll() }
@@ -131,6 +135,7 @@ open class AVSpeechSynthesizer: NSObject, @unchecked Sendable {
             }
         }
     }
+    @MainActor private func tellPage(_ function: String) { if let call { HostServices.tell(function, ["speech": call.number]) } }
     @MainActor private func end(_ tell: @escaping @MainActor () -> Void) {
         guard let utterance = queue.first else { return }
         call = nil
@@ -138,6 +143,7 @@ open class AVSpeechSynthesizer: NSObject, @unchecked Sendable {
             guard let self, queue.first === utterance else { return }
             queue.removeFirst()
             (isPaused, isBusy) = (false, false)
+            changed()
             tell()
             // The delegate may have had it say more already.
             if !isBusy { begin() }
@@ -148,12 +154,14 @@ open class AVSpeechSynthesizer: NSObject, @unchecked Sendable {
         waiting?.cancel()
         call?.cancel()
         (queue, call, waiting, isPaused, isBusy) = ([], nil, nil, false, false)
+        changed()
         for utterance in all { delegate?.speechSynthesizer(self, didCancel: utterance) }
     }
     @MainActor private func pauseNow() -> Bool {
         guard let utterance = queue.first, !isPaused else { return false }
         isPaused = true
-        if hasStarted { HostServices.tell("speech.pause") }
+        if hasStarted { tellPage("speech.pause") }
+        changed()
         delegate?.speechSynthesizer(self, didPause: utterance)
         return true
     }
@@ -178,7 +186,8 @@ open class AVSpeechSynthesizer: NSObject, @unchecked Sendable {
         onMainNow {
             guard isPaused, let utterance = queue.first else { return false }
             isPaused = false
-            if isHeld { say(utterance) } else if hasStarted { HostServices.tell("speech.resume") }
+            if isHeld { say(utterance) } else if hasStarted { tellPage("speech.resume") }
+            changed()
             delegate?.speechSynthesizer(self, didContinue: utterance)
             return true
         }

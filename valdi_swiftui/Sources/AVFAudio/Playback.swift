@@ -2,7 +2,7 @@ import Foundation
 import HostServices
 
 /// Something that the page's player plays, for as long as something refers to this. Apple's players are made of these.
-@MainActor public final class _Playback {
+@MainActor public final class _Playback: Sounding {
     public struct State: Decodable {
         /// Why it is told: something is another than it was, or it ended, or jumped, or stands still for want of more, or was refused or stopped.
         public let what: String, isReady: Bool
@@ -21,7 +21,7 @@ import HostServices
     private var call: HostCall!
     /// Where it was sent and is not yet.
     private var target: Double?, seeks = 0
-    public private(set) var isMoving = false { didSet { if isMoving { _Playback.moving[ObjectIdentifier(self)] = Weak(playback: self) } else { _Playback.moving[ObjectIdentifier(self)] = nil } } }
+    public private(set) var isMoving = false { didSet { Sounds.set(self, isGoing: isMoving) } }
     private var stopped: () -> Void
 
     /// `stopped` is called when the app says that it wants to be heard no more.
@@ -41,7 +41,6 @@ import HostServices
             }
         }
     }
-    deinit { onMain { [id = ObjectIdentifier(self)] in if _Playback.moving[id]?.playback == nil { _Playback.moving[id] = nil } } }
 
     private var me: [String: Any] { ["player": call.number] }
     public func set(_ settings: [String: Any]) { HostServices.tell("player.set", me.merging(settings) { $1 }) }
@@ -65,15 +64,8 @@ import HostServices
     /// Its pictures as they come, until the call ends.
     public func pictures(_ heard: @escaping (HostAnswer) -> Void) -> HostCall { HostServices.call("player.pictures", me) { if case .came(let answer) = $0 { heard(answer) } } }
 
-    private struct Weak { weak var playback: _Playback? }
-    private static var moving: [ObjectIdentifier: Weak] = [:]
-    /// Whether anything was to be heard.
-    static func stopAll() -> Bool {
-        let all = moving.values.compactMap(\.playback)
-        for playback in all {
-            playback.pause()
-            playback.stopped()
-        }
-        return !all.isEmpty
+    func silence() {
+        pause()
+        stopped()
     }
 }

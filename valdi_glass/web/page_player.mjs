@@ -4,7 +4,8 @@
 //   sound({ path }, call) -> { duration, channels, rate, bits, format }      at once: what a file of sound says of itself (page_sound_files.mjs);
 //                             `path` is that of a file of the app's, or else the file is in `call.content`. Fails where it is none, or one of a kind
 //                             that the browser plays nothing of
-//   look({ url | path }, call) -> { duration, width, height }        of what can be played; no duration for what goes on for ever
+//   look({ url | path }, call) -> { duration, width, height, hasSound }        of what can be played; no duration for what goes on for ever, and `hasSound` is
+//                             null where the browser does not say
 //   picture({ url | path, time, size }, call) -> { time }            and the picture of a video at that time
 //
 //   open({ url | path, … }, call)      gets something ready to be played, until the call ends. It takes what `set` does as well, and tells
@@ -98,29 +99,21 @@ export class Players {
   }
 
   async look(values, call) {
-    const done = new AbortController();
-    call.signal.addEventListener('abort', () => done.abort());
-    try {
-      const element = await this._load(values, call.content, done.signal);
-      return { duration: lengthOf(element), width: element.videoWidth, height: element.videoHeight };
-    } finally { done.abort(); }
+    const element = await this._load(values, call.content, call.signal);
+    return { duration: lengthOf(element), width: element.videoWidth, height: element.videoHeight, hasSound: hasSound(element) };
   }
 
   async picture({ time, size, ...values }, call) {
-    const done = new AbortController();
-    call.signal.addEventListener('abort', () => done.abort());
-    try {
-      const element = await this._load(values, call.content, done.signal, (it) => { it.muted = true; });
-      if (!element.videoWidth) throw refusal('There are no pictures in it', 'NotFoundError');
-      if (Number.isFinite(element.duration) && time > element.duration) throw refusal('It ends before that time', 'IndexSizeError');
-      await arrived(element, () => { element.currentTime = time; });
-      const scale = Math.min(1, (size?.[0] || Infinity) / element.videoWidth, (size?.[1] || Infinity) / element.videoHeight);
-      const canvas = new OffscreenCanvas(Math.max(1, Math.round(element.videoWidth * scale)), Math.max(1, Math.round(element.videoHeight * scale)));
-      const context = canvas.getContext('2d');
-      context.imageSmoothingQuality = 'high';
-      context.drawImage(element, 0, 0, canvas.width, canvas.height);
-      return new Reply({ time: element.currentTime }, { picture: this._pictures.hold(canvas) });
-    } finally { done.abort(); }
+    const element = await this._load(values, call.content, call.signal, (it) => { it.muted = true; });
+    if (!element.videoWidth) throw refusal('There are no pictures in it', 'NotFoundError');
+    if (Number.isFinite(element.duration) && time > element.duration) throw refusal('It ends before that time', 'IndexSizeError');
+    await arrived(element, () => { element.currentTime = time; });
+    const scale = Math.min(1, (size?.[0] || Infinity) / element.videoWidth, (size?.[1] || Infinity) / element.videoHeight);
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(element.videoWidth * scale)), Math.max(1, Math.round(element.videoHeight * scale)));
+    const context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(element, 0, 0, canvas.width, canvas.height);
+    return new Reply({ time: element.currentTime }, { picture: this._pictures.hold(canvas) });
   }
 
   async open({ url, path, ...values }, call) {
@@ -154,6 +147,14 @@ export class Players {
 
 const plays = (type) => document.createElement('video').canPlayType(type) !== '';
 const lengthOf = ({ duration }) => (Number.isFinite(duration) ? duration : null);
+
+/** Each browser says it in a way of its own. */
+function hasSound(element) {
+  if (!element.videoWidth) return true;
+  if (element.audioTracks) return element.audioTracks.length > 0;
+  if (element.mozHasAudio !== undefined) return element.mozHasAudio;
+  try { return element.captureStream().getAudioTracks().length > 0; } catch { return null; }
+}
 
 /** Until a player is at a time that it was sent to, with its picture. */
 function arrived(element, go) {
@@ -239,6 +240,7 @@ class Player {
   _move(isMoving) {
     if (isMoving === this._isMoving) return;
     this._isMoving = isMoving;
+    this._hear();
     this._stayAwake();
     this._tell('changed');
   }
@@ -269,11 +271,20 @@ class Player {
     this._stayAwake();
   }
   _connect() {
-    const context = this._sound.context();
+    this._letGo = this._sound.hold();
+    const { context } = this._sound;
     this._source = context.createMediaElementSource(this._element);
     [this._gain, this._panner] = [context.createGain(), context.createStereoPanner()];
     this._source.connect(this._gain).connect(this._panner).connect(context.destination);
     this._meter = new Meter(context, this._source, 2);
+    this._hear();
+  }
+  /** What it goes through runs only while there is something to hear. */
+  _hear(isHeard = this._isMoving) {
+    if (isHeard && this._gain) this._letGo ??= this._sound.hold();
+    if (isHeard) return;
+    this._letGo?.();
+    this._letGo = undefined;
   }
 
   play(rate, delay = 0) {
@@ -295,6 +306,8 @@ class Player {
       this._tell('ended');
       return;
     }
+    // Before it begins: that takes a moment too.
+    this._hear(true);
     try { await element.play(); } catch (error) {
       if (error.name !== 'NotAllowedError' || !this._wants || this._isRefused) return;
       this._isRefused = true;
@@ -309,6 +322,7 @@ class Player {
     this._isRefused = false;
     clearTimeout(this._later);
     this._element?.pause();
+    this._hear(false);
   }
   stop() {
     this._wants = false;
@@ -318,6 +332,7 @@ class Player {
     this._source?.disconnect();
     this._panner?.disconnect();
     this._isMoving = false;
+    this._hear();
     this._stayAwake();
   }
 
@@ -349,6 +364,7 @@ class Player {
       return;
     }
     this._isMoving = false;
+    this._hear();
     this._stayAwake();
     this._tell('ended');
   }

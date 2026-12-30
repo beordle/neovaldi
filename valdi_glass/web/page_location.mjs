@@ -32,7 +32,7 @@ export class Locations {
         navigator.geolocation.getCurrentPosition(() => said(true), ({ code }) => said(code !== DENIED), { maximumAge: Infinity, timeout: 1000 });
       });
       if (isAllowed) this._permission.settle('granted');
-      else this._permission.refuse();
+      else await this._permission.refuse();
     }
     return this._permission.state();
   }
@@ -60,8 +60,8 @@ export class Locations {
         if (once) over(ended);
       }, ({ code, message }) => {
         if (code === DENIED) {
-          this._permission.refuse();
-          over(fail, new DOMException(message, 'NotAllowedError'));
+          stop();
+          this._permission.refuse().then(() => fail(new DOMException(message, 'NotAllowedError')));
           return;
         }
         call.tell(null);

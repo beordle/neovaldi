@@ -5,7 +5,9 @@
 //     touched(signal)   a promise for the next time that the user touches the page, or presses a key: a browser lets a page make no sound of
 //                       its own before that, and lets it in that moment
 //     wasTouched()      whether they did so before
-//     context()         the one AudioContext, running from the first touch on
+//     context           the one AudioContext, once something held it
+//     hold()            has it run, from the first touch on, until the function that this returns is called by all who held it: what runs keeps the
+//                       sound of the device busy
 //     Meter             measures what goes through a node of a context
 //   known() -> { rate }              samples a second of the device
 //   setKind({ kind })                the kind of sound for the system, as `navigator.audioSession` has it, in browsers that do
@@ -16,11 +18,11 @@ const TOUCHES = ['pointerup', 'touchend', 'keydown', 'click'];
 export const SILENCE = -160;
 const decibels = (level) => (level > 0 ? Math.max(20 * Math.log10(level), SILENCE) : SILENCE);
 
+/** For how long the context goes on when nobody holds it: the next sound may come soon, and to begin takes a moment. */
+const REST_AFTER_MS = 1000;
+
 export class Sound {
-  constructor() {
-    this._waiting = new Set();
-    this._isListening = false;
-  }
+  constructor() { Object.assign(this, { _waiting: new Set(), _isListening: false, _holders: 0 }); }
 
   wasTouched() { return navigator.userActivation ? navigator.userActivation.hasBeenActive : this._wasTouched === true; }
 
@@ -43,24 +45,36 @@ export class Sound {
     });
   }
 
-  context() {
-    if (!this._context) {
-      this._context = new AudioContext();
-      const run = async () => {
-        while (this._context.state !== 'running') {
-          await this.touched();
-          await this._context.resume().catch(() => {});
-        }
-      };
-      this._context.resume().catch(() => {});
-      run();
+  hold() {
+    this.context ??= new AudioContext();
+    this._holders += 1;
+    clearTimeout(this._rest);
+    this._wake();
+    let isHeld = true;
+    return () => {
+      if (!isHeld) return;
+      isHeld = false;
+      this._holders -= 1;
+      if (this._holders === 0) this._rest = setTimeout(() => this.context.suspend().catch(() => {}), REST_AFTER_MS);
+    };
+  }
+  async _wake() {
+    const { context } = this;
+    context.resume().catch(() => {});
+    if (this._isWaking) return;
+    this._isWaking = true;
+    while (this._holders > 0 && context.state !== 'running') {
+      const changed = new AbortController();
+      await Promise.race([this.touched(changed.signal), new Promise((then) => { context.addEventListener('statechange', then, { signal: changed.signal }); })]);
+      changed.abort();
+      if (this._holders > 0) context.resume().catch(() => {});
     }
-    return this._context;
+    this._isWaking = false;
   }
 
   known() {
     // Only an `AudioContext` knows, which not every page needs.
-    this._rate ??= this._context?.sampleRate ?? (globalThis.OfflineAudioContext ? rateOfDevice() : 48000);
+    this._rate ??= this.context?.sampleRate ?? (globalThis.OfflineAudioContext ? rateOfDevice() : 48000);
     return { rate: this._rate };
   }
 

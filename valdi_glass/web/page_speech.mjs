@@ -7,13 +7,14 @@
 //                                       { what: 'started' }, { what: 'word', from, length } before each word if the voice says so, 'paused' and 'resumed'.
 //                                       A page is not heard before the user touched it: then it begins with the next touch. It ends early if
 //                                       nobody wants the call any more, and fails if there is no voice that can speak it
-//   pause(), resume()
+//                                       One text is spoken at a time in a page, and the others wait for their turn, whoever wants them spoken
+//   pause({ speech }), resume({ speech })     `speech` is the number of the call; only while it is spoken
 
 /** How long a browser may take to begin. One that has no voice says nothing, not even that. */
 const PATIENCE_MS = 4000;
 
 export class Speech {
-  constructor(sound) { this._sound = sound; }
+  constructor(sound) { Object.assign(this, { _sound: sound, _queue: [] }); }
 
   async prepare() {
     const synthesis = globalThis.speechSynthesis;
@@ -47,13 +48,24 @@ export class Speech {
   async speak(values, call) {
     const synthesis = globalThis.speechSynthesis;
     if (!synthesis) throw new DOMException('This browser reads nothing aloud', 'NotSupportedError');
-    while (!call.signal.aborted) {
-      if (this._sound.wasTouched()) {
-        try { return await this._say(synthesis, values, call); } catch (error) { if (error.name !== 'NotAllowedError') throw error; }
+    const over = new Promise((ended) => { call.signal.addEventListener('abort', ended); });
+    const place = { number: call.number };
+    const turn = new Promise((come) => { place.come = come; });
+    this._queue.push(place);
+    this._queue[0].come();
+    try {
+      await Promise.race([turn, over]);
+      while (!call.signal.aborted) {
+        if (this._sound.wasTouched()) {
+          try { return await this._say(synthesis, values, call); } catch (error) { if (error.name !== 'NotAllowedError') throw error; }
+        }
+        await Promise.race([this._sound.touched(call.signal), over]);
       }
-      await Promise.race([this._sound.touched(call.signal), new Promise((over) => { call.signal.addEventListener('abort', over); })]);
+      return undefined;
+    } finally {
+      this._queue.splice(this._queue.indexOf(place), 1);
+      this._queue[0]?.come();
     }
-    return undefined;
   }
 
   _say(synthesis, { text, voice, language, rate = 1, pitch = 1, volume = 1 }, call) {
@@ -65,9 +77,15 @@ export class Speech {
       if (known) utterance.voice = known;
       Object.assign(utterance, { rate, pitch, volume });
       if (known || language) utterance.lang = known?.lang ?? language;
+      let isOver = false;
+      const over = (end, value) => {
+        clearTimeout(hasNone);
+        isOver = true;
+        end(value);
+      };
       const hasNone = setTimeout(() => {
         synthesis.cancel();
-        fail(new DOMException('The browser has no voice that begins to speak', 'NotSupportedError'));
+        over(fail, new DOMException('The browser has no voice that begins to speak', 'NotSupportedError'));
       }, PATIENCE_MS);
       utterance.onstart = () => {
         clearTimeout(hasNone);
@@ -78,19 +96,15 @@ export class Speech {
       };
       utterance.onpause = () => call.tell({ what: 'paused' });
       utterance.onresume = () => call.tell({ what: 'resumed' });
-      utterance.onend = () => {
-        clearTimeout(hasNone);
-        ended();
-      };
+      utterance.onend = () => over(ended);
       utterance.onerror = ({ error }) => {
-        clearTimeout(hasNone);
-        if (error === 'canceled' || error === 'interrupted') ended();
-        else fail(new DOMException(`The browser does not read it aloud: ${error}`, error === 'not-allowed' ? 'NotAllowedError' : 'NotSupportedError'));
+        if (error === 'canceled' || error === 'interrupted') over(ended);
+        else over(fail, new DOMException(`The browser does not read it aloud: ${error}`, error === 'not-allowed' ? 'NotAllowedError' : 'NotSupportedError'));
       };
       call.signal.addEventListener('abort', () => {
-        clearTimeout(hasNone);
-        if (this._spoken === utterance) synthesis.cancel();
-        ended();
+        if (isOver) return;
+        synthesis.cancel();
+        over(ended);
       });
       // One that was paused when it was stopped would keep the next one waiting.
       if (synthesis.paused) synthesis.resume();
@@ -98,6 +112,6 @@ export class Speech {
     });
   }
 
-  pause() { globalThis.speechSynthesis?.pause(); }
-  resume() { globalThis.speechSynthesis?.resume(); }
+  pause({ speech }) { if (this._queue[0]?.number === speech) globalThis.speechSynthesis?.pause(); }
+  resume({ speech }) { if (this._queue[0]?.number === speech) globalThis.speechSynthesis?.resume(); }
 }

@@ -7,10 +7,12 @@
 //        format    how the samples are coded, by four letters as Apple names them ('lpcm', 'aac ', 'alac', '.mp3', …)
 //        playable  { bytes, type } for a browser
 //        plain     where few browsers decode it: gives another `playable`, of samples
-//   writeSound({ kind, format, rate, channels, bits, isFloat, isBigEndian }, chunks) -> bytes     `kind` is 'wav', 'caf' or 'aiff' for samples (`format`
-//                          'lpcm', or none), and 'caf' or 'mp4' for 'alac'; a chunk has one Float32Array for each channel
+//   const writer = new SoundWriter({ kind, format, rate, channels, bits, isFloat, isBigEndian }, file)     into one that `create` of page_files.mjs gives. `kind`
+//                          is 'wav', 'caf' or 'aiff' for samples (`format` 'lpcm', or none), and 'caf' or 'mp4' for 'alac'
+//     writer.add(chunk)    one Float32Array for each channel. Samples are in the file at once, and Apple Lossless with the end
+//     writer.end()         makes it whole: before that it does not say how long it is
 
-import { decodeLossless, encodeLossless } from './page_lossless_sound.mjs';
+import { decodeLossless, LosslessEncoder } from './page_lossless_sound.mjs';
 
 const letters = (view, at, count = 4) => String.fromCharCode(...new Uint8Array(view.buffer, view.byteOffset + at, count));
 const refuse = (message) => new DOMException(message, 'EncodingError');
@@ -439,8 +441,7 @@ const box = (name, ...values) => {
   const inside = fields(...values);
   return joined([fields([4, inside.length + 8], name), inside]);
 };
-function writeLossless({ kind, rate, channels, bits }, chunks) {
-  const { config, packets, frames, perPacket } = encodeLossless({ rate, channels, bits }, chunks);
+function losslessFile({ kind, rate, channels, bits }, { config, packets, frames, perPacket }) {
   const data = joined(packets);
   if (kind === 'caf') {
     const sizes = packets.flatMap(({ length }) => (length < 128 ? [length] : length < 16384 ? [length >> 7 | 128, length & 127] : [length >> 14 | 128, length >> 7 & 127 | 128, length & 127]));
@@ -458,40 +459,69 @@ function writeLossless({ kind, rate, channels, bits }, chunks) {
   return joined([head, box('mdat', data), box('moov', box('mvhd', none, [8, 0], [4, rate], [4, frames], [4, 65536], [2, 256], [8, 0], [2, 0], matrix, [8, 0], [8, 0], [8, 0], [4, 2]), track)]);
 }
 
-export function writeSound({ kind, format = 'lpcm', rate, channels, bits, isFloat, isBigEndian }, chunks) {
-  if (format === 'alac') return writeLossless({ kind, rate, channels, bits }, chunks);
-  const frames = chunks.reduce((sum, chunk) => sum + chunk[0].length, 0);
+/** What stands before the samples of a file. It is always as long, however many there are. */
+function headOf({ kind, rate, channels, bits, isFloat, isLittle }, size) {
+  const perFrame = channels * bits / 8;
+  if (kind === 'wav') return waveHead({ rate, channels, bits, isFloat }, size);
+  if (kind === 'caf') {
+    return fields('caff', [2, 1], [2, 0], 'desc', [8, 32], realOf(rate), 'lpcm', [4, (isFloat ? 1 : 0) | (isLittle ? 2 : 0)], [4, perFrame], [4, 1], [4, channels], [4, bits], 'data', [8, size + 4], [4, 0]);
+  }
+  const common = fields([2, channels], [4, size / perFrame], [2, bits], longFloatOf(rate), ...(isFloat ? [bits === 64 ? 'fl64' : 'fl32', [2, 0]] : []));
+  const content = fields(isFloat ? 'AIFC' : 'AIFF', 'COMM', [4, common.length], common, 'SSND', [4, size + 8], [4, 0], [4, 0]);
+  return fields('FORM', [4, content.length + size + size % 2], content);
+}
+
+function samplesOf(chunk, { kind, channels, bits, isFloat, isLittle }) {
   const width = bits / 8;
-  const isLittle = kind === 'wav' || (kind === 'caf' && !isBigEndian);
-  const bytes = new Uint8Array(frames * channels * width);
+  const bytes = new Uint8Array(chunk[0].length * channels * width);
   const view = new DataView(bytes.buffer);
-  let at = 0;
   const most = 2 ** (bits - 1);
-  for (const chunk of chunks) {
-    for (let i = 0; i < chunk[0].length; i += 1) {
-      for (let channel = 0; channel < channels; channel += 1, at += width) {
-        const sample = chunk[Math.min(channel, chunk.length - 1)][i];
-        if (isFloat) {
-          if (bits === 64) view.setFloat64(at, sample, isLittle);
-          else view.setFloat32(at, sample, isLittle);
-          continue;
-        }
-        const step = Math.max(-most, Math.min(most - 1, Math.round(sample * most)));
-        if (bits === 8) view.setInt8(at, kind === 'wav' ? step ^ 0x80 : step);
-        else if (bits === 16) view.setInt16(at, step, isLittle);
-        else if (bits === 32) view.setInt32(at, step, isLittle);
-        else for (let byte = 0; byte < 3; byte += 1) view.setUint8(at + (isLittle ? byte : 2 - byte), (step >> (byte * 8)) & 255);
+  let at = 0;
+  for (let i = 0; i < chunk[0].length; i += 1) {
+    for (let channel = 0; channel < channels; channel += 1, at += width) {
+      const sample = chunk[Math.min(channel, chunk.length - 1)][i];
+      if (isFloat) {
+        if (bits === 64) view.setFloat64(at, sample, isLittle);
+        else view.setFloat32(at, sample, isLittle);
+        continue;
       }
+      const step = Math.max(-most, Math.min(most - 1, Math.round(sample * most)));
+      if (bits === 8) view.setInt8(at, kind === 'wav' ? step ^ 0x80 : step);
+      else if (bits === 16) view.setInt16(at, step, isLittle);
+      else if (bits === 32) view.setInt32(at, step, isLittle);
+      else for (let byte = 0; byte < 3; byte += 1) view.setUint8(at + (isLittle ? byte : 2 - byte), (step >> (byte * 8)) & 255);
     }
   }
-  const perFrame = channels * width;
-  if (kind === 'wav') return joined([waveHead({ rate, channels, bits, isFloat }, bytes.length), bytes, new Uint8Array(bytes.length % 2)]);
-  if (kind === 'caf') {
-    return joined([fields('caff', [2, 1], [2, 0], 'desc', [8, 32], realOf(rate), 'lpcm', [4, (isFloat ? 1 : 0) | (isLittle ? 2 : 0)], [4, perFrame], [4, 1], [4, channels], [4, bits], 'data', [8, bytes.length + 4], [4, 0]), bytes]);
+  return bytes;
+}
+
+export class SoundWriter {
+  constructor({ format = 'lpcm', ...values }, file) {
+    this._values = { ...values, isLittle: values.kind === 'wav' || (values.kind === 'caf' && !values.isBigEndian) };
+    this._file = file;
+    if (format === 'alac') this._encoder = new LosslessEncoder(values);
+    else {
+      const head = headOf(this._values, 0);
+      this._head = head.length;
+      file.write(head, 0);
+    }
   }
-  const isPlain = !isFloat;
-  const common = fields([2, channels], [4, frames], [2, bits], longFloatOf(rate), ...(isPlain ? [] : [bits === 64 ? 'fl64' : 'fl32', [2, 0]]));
-  const rest = bytes.length % 2;
-  const content = fields(isPlain ? 'AIFF' : 'AIFC', 'COMM', [4, common.length], common, 'SSND', [4, bytes.length + 8], [4, 0], [4, 0]);
-  return joined([fields('FORM', [4, content.length + bytes.length + rest]), content, bytes, new Uint8Array(rest)]);
+
+  add(chunk) {
+    if (this._encoder) this._encoder.add(chunk);
+    else this._file.write(samplesOf(chunk, this._values), this._file.size);
+  }
+
+  end() {
+    if (this._isOver) return;
+    this._isOver = true;
+    if (this._encoder) {
+      this._file.write(losslessFile(this._values, this._encoder.end()), 0);
+      return;
+    }
+    const size = this._file.size - this._head;
+    this._file.write(headOf(this._values, size), 0);
+    // Parts of a file begin at even places.
+    if (size % 2 && this._values.kind !== 'caf') this._file.write(new Uint8Array(1), this._file.size);
+  }
 }

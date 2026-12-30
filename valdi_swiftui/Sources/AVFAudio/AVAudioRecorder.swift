@@ -5,12 +5,14 @@ import HostServices
 ///
 /// Samples (`kAudioFormatLinearPCM`) go into .wav, .caf and .aif files, Apple Lossless into .caf and .m4a files, and AAC and Opus into .m4a and
 /// .mp4 files, as far as the browser encodes them: some have no AAC. Then a file for it holds Opus, and `settings` and `format` say so.
-open class AVAudioRecorder: NSObject, @unchecked Sendable {
+open class AVAudioRecorder: NSObject, Sounding, @unchecked Sendable {
     private enum State { case idle, recording, paused, ending }
     public let url: URL
     private let kind: String, chosen: Settings
     private var isKept: Bool { url.path != "/dev/null" }
     private var state = State.idle, call: HostCall?, heardRate: Double?, length = 0.0
+    /// Whether the microphone is there. Before that the page still asks the user, or waits for its time.
+    private var isHearing = false
     private var levels: _Playback.Level?
     open weak var delegate: (any AVAudioRecorderDelegate)?
     open var isMeteringEnabled = false
@@ -51,6 +53,7 @@ open class AVAudioRecorder: NSObject, @unchecked Sendable {
             if state == .paused, let call {
                 HostServices.tell("recorder.resume", ["recorder": call.number])
                 state = .recording
+                Sounds.set(self, isGoing: true)
                 return true
             }
             guard state == .idle else { return state == .recording }
@@ -62,7 +65,8 @@ open class AVAudioRecorder: NSObject, @unchecked Sendable {
             values["bitrate"] = chosen.bitrate
             values["seconds"] = duration
             values["delay"] = time.map { max(0, $0 - deviceCurrentTime) }
-            (state, length) = (.recording, 0)
+            (state, length, isHearing) = (.recording, 0, false)
+            Sounds.set(self, isGoing: true)
             // It goes on until its file is whole, even if the app lets go of this once it stopped.
             var going: HostCall?
             going = HostServices.call("recorder.record", values) { [weak self] event in
@@ -70,6 +74,7 @@ open class AVAudioRecorder: NSObject, @unchecked Sendable {
                 case .came(let answer):
                     struct Running: Decodable { let rate: Double }
                     self?.heardRate = (try? answer.read(Running.self))?.rate
+                    self?.isHearing = true
                     return
                 case .ended: self?.finish(nil)
                 case .failed(let failure): self?.finish(failure)
@@ -83,6 +88,7 @@ open class AVAudioRecorder: NSObject, @unchecked Sendable {
     @MainActor private func finish(_ failure: HostFailure?, isWhole: Bool = true) {
         if let call { length = Self.time(call) ?? length }
         (state, call) = (.idle, nil)
+        Sounds.set(self, isGoing: false)
         if let failure { delegate?.audioRecorderEncodeErrorDidOccur(self, error: fileError("wht?", failure.message)) }
         delegate?.audioRecorderDidFinishRecording(self, successfully: isWhole && failure == nil)
     }
@@ -93,22 +99,25 @@ open class AVAudioRecorder: NSObject, @unchecked Sendable {
             guard state == .recording, let call else { return }
             HostServices.tell("recorder.pause", ["recorder": call.number])
             state = .paused
+            Sounds.set(self, isGoing: false)
         }
     }
     /// The file is there now; what a browser encodes is whole when the delegate hears of it.
     open func stop() {
         onMainNow {
             guard let call, state != .ending else { return }
-            // One that the user is still asked for has heard nothing.
-            guard heardRate != nil || Self.time(call) != nil else {
+            // One that has not begun has heard nothing.
+            guard isHearing else {
                 call.cancel()
                 return finish(nil, isWhole: false)
             }
             length = Self.time(call) ?? length
             state = .ending
+            Sounds.set(self, isGoing: false)
             HostServices.tell("recorder.finish", ["recorder": call.number])
         }
     }
+    func silence() { stop() }
     deinit { if state != .ending { call?.cancel() } }
     open var isRecording: Bool { onMainNow { state == .recording } }
     /// Only of one that stands still.

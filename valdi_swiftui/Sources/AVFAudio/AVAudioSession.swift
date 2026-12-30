@@ -82,9 +82,9 @@ open class AVAudioSession: NSObject, @unchecked Sendable {
     }
     open func setMode(_ mode: Mode) throws { lock.withLock { setting.mode = mode } }
 
-    /// A page has its sound when it plays. When the app gives it up, what is still to be heard is stopped, and that is an error.
+    /// A page has its sound when it plays. When the app gives it up, what still plays, records or speaks is stopped, and that is an error.
     open func setActive(_ active: Bool, options: SetActiveOptions = []) throws {
-        if !active, onMainNow({ _Playback.stopAll() }) { throw error(.isBusy, "Something was still playing or recording") }
+        if !active, onMainNow({ Sounds.silenceAll() }) { throw error(.isBusy, "Something was still playing or recording, and was stopped") }
     }
 
     open var isInputAvailable: Bool { onMainNow { _CaptureAccess.hasMicrophone } }

@@ -10,7 +10,7 @@
 // A service is an object. The app calls its methods by name ("camera.open") with (values, call), where `call` has
 //     content                the bytes that came with it
 //     number                 by which other calls name this one
-//     signal                 an AbortSignal: nobody waits for the call any more
+//     signal                 an AbortSignal: the call is over. Nobody waits for it any more, or it ended or failed by itself: what it holds is given back then
 //     tell(values, { content, picture })   gives one of several answers
 // What the method returns is the last answer, or a promise of it: a value for `values`, or a `Reply`. What it throws tells the app
 // why not, by the names that browsers have for such things. A method whose name starts with _ is its own.
@@ -45,10 +45,13 @@ export class Services {
     if (number !== 0) this._open.set(number, stop);
     const isOpen = () => number !== 0 && this._open.get(number) === stop;
     const tell = (kind, reply) => {
-      if (isOpen()) {
-        if (kind !== ANSWER.one) this._open.delete(number);
-        this._answer(number, kind, reply.values, reply.content, reply.picture);
-      } else if (reply.picture) this._pictures.drop(reply.picture);
+      const isLast = kind !== ANSWER.one;
+      const isHeard = isOpen();
+      if (isHeard && isLast) this._open.delete(number);
+      try {
+        if (isHeard) this._answer(number, kind, reply.values, reply.content, reply.picture);
+        else if (reply.picture) this._pictures.drop(reply.picture);
+      } finally { if (isLast) stop.abort(); }
     };
     const end = (result) => tell(ANSWER.last, result instanceof Reply ? result : new Reply(result));
     const fail = (error) => {

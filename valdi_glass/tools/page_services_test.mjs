@@ -41,6 +41,25 @@ test('a call is answered at once, later, or many times, and never after its end'
   assert.deepEqual(answers.find(([call]) => call === 4), [4, ANSWER.failure, { name: 'NotAllowedError', message: 'no' }, undefined, 0]);
 });
 
+test('what a call holds is given back when it is over, however it ended', async () => {
+  const over = [];
+  const hold = (name, run) => (values, call) => {
+    call.signal.addEventListener('abort', () => over.push(name));
+    return run(call);
+  };
+  const { answers, services } = start({ a: {
+    ends: hold('ends', () => 1), later: hold('later', async () => 2), fails: hold('fails', () => { throw new Error('no'); }), rejects: hold('rejects', async () => { throw new Error('no'); }),
+    goes: hold('goes', () => new Promise(() => {})), untold: hold('untold', () => 3),
+  } });
+  ['ends', 'later', 'fails', 'rejects', 'goes'].forEach((name, i) => services.call(i + 1, `a.${name}`, {}));
+  services.call(0, 'a.untold', {});
+  await later();
+  assert.deepEqual(over.sort(), ['ends', 'fails', 'later', 'rejects', 'untold']);
+  assert.equal(answers.length, 4);
+  services.cancel(5);
+  assert.equal(over.at(-1), 'goes');
+});
+
 test('what is missing or private fails, and what wants no answer has none', () => {
   const told = [];
   const { answers, services } = start({ a: { _own: () => 1, take: (values) => { told.push(values); } } });
@@ -83,7 +102,10 @@ test('a page without cameras says so, and one that must ask does not name them',
   await assert.doesNotReject(cameras.ask({}).then((isAllowed) => assert.equal(isAllowed, false)));
   const states = { camera: { state: 'prompt' }, microphone: { state: 'denied' } };
   const devices = [{ kind: 'videoinput', deviceId: '', label: '' }];
-  let answer = async () => { throw new DOMException('no', 'NotAllowedError'); };
+  let answer = async () => {
+    states.camera.state = 'denied';
+    throw new DOMException('no', 'NotAllowedError');
+  };
   browser({
     maxTouchPoints: 0, permissions: { query: async ({ name }) => states[name] },
     mediaDevices: { getUserMedia: () => answer(), enumerateDevices: async () => devices, addEventListener() {} },
@@ -120,6 +142,21 @@ test('photos are written whole, and told of on the way', async () => {
   assert.equal(told.at(-1), 1);
   photos.release({ number: 7 });
   await assert.rejects(photos.load({ number: 7 }, {}), { name: 'NotFoundError' });
+});
+
+test('a photo that is converted for nobody is not written', async () => {
+  const control = new AbortController();
+  globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
+  globalThis.OffscreenCanvas = class {
+    getContext() { return { drawImage() {} }; }
+    async convertToBlob() { control.abort(); return new Blob(['x']); }
+  };
+  const written = [];
+  const photos = new Photos({ write: (path) => written.push(path) }, new Pictures());
+  photos._given.set(1, new File(['y'], 'a.heic', { type: 'image/heic' }));
+  assert.equal(await photos.load({ number: 1, type: 'image/jpeg' }, { signal: control.signal }), undefined);
+  assert.deepEqual(written, []);
+  assert.match((await photos.load({ number: 1, type: 'image/jpeg' }, { signal: new AbortController().signal })).path, /a\.jpeg$/);
 });
 
 test('a video ends with its call, and a picture in it goes to the app', async () => {

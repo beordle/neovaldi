@@ -1,7 +1,8 @@
 // Apple Lossless, as Apple published the format: few browsers play it, and none of them records it.
 //
-//   encodeLossless({ rate, channels, bits }, chunks) -> { config, packets, frames, perPacket }     one or two channels of 16, 24 or 32 bits; a chunk has one
-//                                              Float32Array for each channel. `config` is what a decoder must know, as files have it
+//   const encoder = new LosslessEncoder({ rate, channels, bits })     one or two channels of 16, 24 or 32 bits
+//     encoder.add(chunk)                       one Float32Array for each channel, of any length
+//     encoder.end() -> { config, packets, frames, perPacket }      `config` is what a decoder must know, as files have it
 //   decodeLossless(config, packets) -> { rate, channels, bits, bytes }        samples as a wave file has them, of 16, 24 or 32 bits
 
 const PER_PACKET = 4096;
@@ -279,25 +280,40 @@ function writePacket(channels, bits, factors) {
   return ended(other);
 }
 
-export function encodeLossless({ rate, channels, bits }, chunks) {
-  const frames = chunks.reduce((sum, chunk) => sum + chunk[0].length, 0);
-  const most = 2 ** (bits - 1);
-  const samples = Array.from({ length: channels }, (_, channel) => {
-    const all = new Int32Array(frames);
-    let at = 0;
-    for (const chunk of chunks) for (const sample of chunk[Math.min(channel, chunk.length - 1)]) all[at++] = Math.max(-most, Math.min(most - 1, Math.round(sample * most)));
-    return all;
-  });
-  // What was learned in a packet is known in the next one.
-  const factors = samples.map(() => Int16Array.from(FIRST));
-  const packets = [];
-  for (let from = 0; from < frames; from += PER_PACKET) packets.push(writePacket(samples.map((channel) => channel.subarray(from, from + PER_PACKET)), bits, factors));
-  const config = new Uint8Array(24);
-  const view = new DataView(config.buffer);
-  view.setUint32(0, PER_PACKET);
-  config.set([0, bits, FACTOR, START, LONGEST, channels, 0, 255], 4);
-  view.setUint32(12, packets.reduce((size, packet) => Math.max(size, packet.length), 0));
-  view.setUint32(16, frames ? Math.round(packets.reduce((size, packet) => size + packet.length, 0) * 8 * rate / frames) : 0);
-  view.setUint32(20, rate);
-  return { config, packets, frames, perPacket: PER_PACKET };
+export class LosslessEncoder {
+  constructor({ rate, channels, bits }) {
+    Object.assign(this, { _rate: rate, _bits: bits, _packets: [], _frames: 0, _filled: 0 });
+    this._samples = Array.from({ length: channels }, () => new Int32Array(PER_PACKET));
+    // What was learned in a packet is known in the next one.
+    this._factors = this._samples.map(() => Int16Array.from(FIRST));
+  }
+
+  add(chunk) {
+    const most = 2 ** (this._bits - 1);
+    for (let i = 0; i < chunk[0].length; i += 1) {
+      this._samples.forEach((samples, channel) => {
+        samples[this._filled] = Math.max(-most, Math.min(most - 1, Math.round(chunk[Math.min(channel, chunk.length - 1)][i] * most)));
+      });
+      this._filled += 1;
+      if (this._filled === PER_PACKET) this._write();
+    }
+  }
+  _write() {
+    this._packets.push(writePacket(this._samples.map((samples) => samples.subarray(0, this._filled)), this._bits, this._factors));
+    this._frames += this._filled;
+    this._filled = 0;
+  }
+
+  end() {
+    if (this._filled > 0) this._write();
+    const { _packets: packets, _frames: frames, _rate: rate } = this;
+    const config = new Uint8Array(24);
+    const view = new DataView(config.buffer);
+    view.setUint32(0, PER_PACKET);
+    config.set([0, this._bits, FACTOR, START, LONGEST, this._samples.length, 0, 255], 4);
+    view.setUint32(12, packets.reduce((size, packet) => Math.max(size, packet.length), 0));
+    view.setUint32(16, frames ? Math.round(packets.reduce((size, packet) => size + packet.length, 0) * 8 * rate / frames) : 0);
+    view.setUint32(20, rate);
+    return { config, packets, frames, perPacket: PER_PACKET };
+  }
 }

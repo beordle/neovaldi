@@ -111,6 +111,22 @@ extension SystemModules {
             page.tell("player.open", state(moves: true))
             #expect { try session.setActive(false) } throws: { ($0 as NSError).code == AVAudioSession.ErrorCode.isBusy.rawValue }
             #expect(!player.isPlaying && page.asked("player.pause").count == 1 && session.sampleRate == 44100)
+            try session.setActive(false)
+        }
+        @Test func aSessionThatIsGivenUpStopsWhatHearsAndSpeaks() throws {
+            let page = page(), session = AVAudioSession.sharedInstance(), recorder = try AVAudioRecorder(url: file("s.wav"), settings: [:]), synthesizer = AVSpeechSynthesizer()
+            page.known["speech.known"] = { ["language": "en-US", "voices": [Any]()] as [String: Any] }
+            func isBusy() -> Bool { do { try session.setActive(false); return false } catch { return (error as NSError).code == AVAudioSession.ErrorCode.isBusy.rawValue } }
+            recorder.record()
+            page.tell("recorder.record", ["what": "running", "rate": 48000, "channels": 1])
+            #expect(isBusy() && !recorder.isRecording && page.asked("recorder.finish").count == 1 && !isBusy())
+            page.end("recorder.record", ["duration": 1.5])
+            // Also while the user is still asked.
+            recorder.record()
+            #expect(isBusy() && !recorder.isRecording && page.cancelled.contains(page.asked("recorder.record")[1].number) && !isBusy())
+            synthesizer.speak(AVSpeechUtterance(string: "Good day"))
+            page.tell("speech.speak", ["what": "started"])
+            #expect(isBusy() && !synthesizer.isSpeaking && page.cancelled.contains(page.asked("speech.speak")[0].number) && !isBusy())
         }
     }
 
@@ -176,11 +192,13 @@ extension SystemModules {
             #expect(recorder.record(forDuration: 3) && page.asked("recorder.record")[0].values["seconds"] as? Double == 3)
             page.fail("recorder.record", "NotAllowedError")
             #expect(listener.told == ["error", "finished false"] && !recorder.isRecording)
-            // Stopped while the user is still asked.
-            page.known["recorder.time"] = nil
+            // Stopped before it hears anything: while the user is still asked, or before its time.
             recorder.record()
+            recorder.pause()
+            #expect(page.asked("recorder.pause").last?.values["recorder"] as? Int == Int(page.asked("recorder.record")[1].number))
             recorder.stop()
-            #expect(page.cancelled.contains(page.asked("recorder.record")[1].number) && listener.told.last == "finished false")
+            #expect(page.cancelled.contains(page.asked("recorder.record")[1].number) && listener.told.last == "finished false" && page.asked("recorder.finish").isEmpty)
+            #expect(recorder.record() && page.asked("recorder.record").count == 3)
         }
     }
 
@@ -211,7 +229,7 @@ extension SystemModules {
             page.tell("speech.speak", ["what": "word", "from": 5, "length": 3])
             #expect(synthesizer.pauseSpeaking(at: .word) && !synthesizer.isPaused)
             page.tell("speech.speak", ["what": "word", "from": 5, "length": 3])
-            #expect(synthesizer.isPaused && page.asked("speech.pause").count == 1 && synthesizer.isSpeaking && !synthesizer.pauseSpeaking(at: .immediate))
+            #expect(synthesizer.isPaused && page.asked("speech.pause").map { $0.values["speech"] as? Int } == [Int(page.asked("speech.speak")[0].number)] && synthesizer.isSpeaking && !synthesizer.pauseSpeaking(at: .immediate))
             #expect(synthesizer.continueSpeaking() && page.asked("speech.resume").count == 1)
             page.end("speech.speak")
             #expect(page.asked("speech.speak").count == 2 && reader.told == ["start Good day", "day", "pause", "day", "continue", "finish Good day"])

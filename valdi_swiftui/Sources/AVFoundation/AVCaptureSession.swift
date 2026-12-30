@@ -97,13 +97,14 @@ open class AVCaptureConnection: NSObject {
     }
 }
 
-/// The error in what `runtimeErrorNotification` tells.
-public let AVCaptureSessionErrorKey = "AVCaptureSessionErrorKey"
+/// The error in what `runtimeErrorNotification` tells, and why in what `wasInterruptedNotification` tells: the number of an `InterruptionReason`.
+public let AVCaptureSessionErrorKey = "AVCaptureSessionErrorKey", AVCaptureSessionInterruptionReasonKey = "AVCaptureSessionInterruptionReasonKey"
 
 /// Has what a camera sees go to what shows it, takes photos of it or finds codes in it.
 ///
 /// A browser takes a while to open a camera, and nobody can wait for that here. A session runs from `startRunning()` on: photos wait until the camera is
-/// there, `didStartRunningNotification` comes when it is, and `runtimeErrorNotification` if it cannot be.
+/// there, `didStartRunningNotification` comes when it is, and `runtimeErrorNotification` if it cannot be. While the page is not seen the camera is closed and the
+/// session interrupted.
 open class AVCaptureSession: NSObject {
     public struct Preset: RawRepresentable, Hashable, Sendable {
         public let rawValue: String
@@ -120,6 +121,10 @@ open class AVCaptureSession: NSObject {
             default: nil
             }
         }
+    }
+    public enum InterruptionReason: Int, Sendable {
+        case videoDeviceNotAvailableInBackground = 1, audioDeviceInUseByAnotherClient, videoDeviceInUseByAnotherClient, videoDeviceNotAvailableWithMultipleForegroundApps
+        case videoDeviceNotAvailableDueToSystemPressure, sensitiveContentMitigationActivated
     }
     public static let didStartRunningNotification = NSNotification.Name("AVCaptureSessionDidStartRunningNotification"), didStopRunningNotification = NSNotification.Name("AVCaptureSessionDidStopRunningNotification")
     public static let wasInterruptedNotification = NSNotification.Name("AVCaptureSessionWasInterruptedNotification"), interruptionEndedNotification = NSNotification.Name("AVCaptureSessionInterruptionEndedNotification")
@@ -206,7 +211,7 @@ open class AVCaptureSession: NSObject {
     // MARK: Running
 
     open private(set) var isRunning = false
-    /// Whether another app or the system has the camera for now.
+    /// Whether another app or the system has the camera for now, or nobody sees the page.
     open private(set) var isInterrupted = false
     private(set) var camera: OpenCamera?
     open func startRunning() {
@@ -249,10 +254,11 @@ open class AVCaptureSession: NSObject {
                 layers.forEach { $0.layer?.update() }
                 tell(Self.didStartRunningNotification)
             case .picture(let picture): for layer in layers { layer.layer?.take(picture) }
-            case .interrupted(let isInterrupted):
+            case .interrupted(let reason):
+                let isInterrupted = reason != nil
                 guard isInterrupted != self.isInterrupted else { return }
                 self.isInterrupted = isInterrupted
-                tell(isInterrupted ? Self.wasInterruptedNotification : Self.interruptionEndedNotification)
+                if let reason { tell(Self.wasInterruptedNotification, [AVCaptureSessionInterruptionReasonKey: reason.rawValue]) } else { tell(Self.interruptionEndedNotification) }
             case .failed(let error):
                 print("The camera does not run: \(error.localizedDescription)")
                 (isRunning, isInterrupted, self.camera) = (false, false, nil)
@@ -266,7 +272,7 @@ open class AVCaptureSession: NSObject {
 
 /// A camera that the page has open for a session, or is about to.
 @MainActor final class OpenCamera {
-    enum Event { case opened, picture(CGImage), interrupted(Bool), failed(AVError) }
+    enum Event { case opened, picture(CGImage), interrupted(AVCaptureSession.InterruptionReason?), failed(AVError) }
     let device: AVCaptureDevice, preset: AVCaptureSession.Preset
     private var call: HostCall?
     private(set) var isOver = false
@@ -279,7 +285,7 @@ open class AVCaptureSession: NSObject {
         // Whoever was asked for the camera is not asked again.
         Cameras.whenAnswered { [weak self] in
             guard let self, !isOver else { return }
-            struct Answer: Decodable { let camera: String?, isInterrupted: Bool? }
+            struct Answer: Decodable { let camera: String?, isInterrupted: Bool?, why: String? }
             var values: [String: Any] = ["id": device.uniqueID]
             if let size = preset.size { values.merge(["width": size.width, "height": size.height]) { $1 } }
             call = HostServices.call("camera.open", values) { [weak self] event in
@@ -297,7 +303,7 @@ open class AVCaptureSession: NSObject {
                             device.open = number
                             heard(.opened)
                         }
-                        if let isInterrupted = answer.isInterrupted { heard(.interrupted(isInterrupted)) }
+                        if let isInterrupted = answer.isInterrupted { heard(.interrupted(isInterrupted ? answer.why == "hidden" ? .videoDeviceNotAvailableInBackground : .videoDeviceInUseByAnotherClient : nil)) }
                     }
                 case .ended: end()
                 case .failed(let failure):

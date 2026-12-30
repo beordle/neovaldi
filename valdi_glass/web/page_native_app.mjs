@@ -212,11 +212,13 @@ async function deliver(list, files) {
   }));
 }
 
-export async function loadNativeApp({ mod, rhi }, url, list, extension) {
+async function compile(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`App fetch failed: ${url} (${response.status})`);
-  const module = await WebAssembly.compileStreaming(response);
+  return WebAssembly.compileStreaming(response);
+}
 
+export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   let app;
   const files = new MemoryFiles();
   files.write(PROGRAM, new Uint8Array(0));
@@ -224,11 +226,10 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   for (const folder of ['Documents', '.cache']) files.makeDirectory(`${ENVIRONMENT.HOME}/${folder}`);
   writePreferences(files);
   for (const name of timeZoneNames()) files.provide(`/usr/share/zoneinfo/${name}`, () => timeZoneFile(name));
-  if (list) await deliver(list, files);
+  const coming = Promise.all([compile(url), list && deliver(list, files)]);
   // A test starts the app with options and with files of its own, and can take over what the app keeps.
   if (window.__neovaldiHooks) window.__neovaldiHooks.appKept = () => files.list(ENVIRONMENT.HOME).map((path) => [path, files.read(path)]);
   const { options = [], contents = {} } = window.__neovaldiHooks?.appLaunch ?? {};
-  for (const [path, content] of Object.entries(contents)) files.write(path, Uint8Array.from(atob(content), (letter) => letter.charCodeAt(0)));
   const bytes = (at, size) => new Uint8Array(app.memory.buffer, at, size);
   const text = (at, size) => new TextDecoder().decode(bytes(at, size));
   // Copies bytes into the engine for the time of a call.
@@ -334,6 +335,9 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   };
 
   const wasi = wasiImports(() => app.memory, files, options);
+  // The browser takes a moment to say what it knows. It has that while the app comes, which mostly takes longer.
+  const [[module]] = await Promise.all([coming, services.prepare()]);
+  for (const [path, content] of Object.entries(contents)) files.write(path, Uint8Array.from(atob(content), (letter) => letter.charCodeAt(0)));
   const imports = { neovaldi: engine, web_system: system, wasi_snapshot_preview1: {} };
   for (const { module: from, name } of WebAssembly.Module.imports(module)) {
     if (from === 'wasi_snapshot_preview1') imports[from][name] = wasi[name];
@@ -342,7 +346,6 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     const { default: own } = await import(new URL(extension, document.baseURI).href);
     Object.assign(imports, own({ files, text, give, exports: () => app }));
   }
-  await services.prepare();
   app = (await WebAssembly.instantiate(module, imports)).exports;
   app._initialize?.();
   app.web_tasks_install?.();

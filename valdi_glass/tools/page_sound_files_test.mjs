@@ -3,7 +3,17 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readSound, writeSound } from '../web/page_sound_files.mjs';
+import { MemoryFiles } from '../web/page_files.mjs';
+import { readSound, SoundWriter } from '../web/page_sound_files.mjs';
+
+function writeSound(values, chunks) {
+  const files = new MemoryFiles();
+  const file = files.create('/sound');
+  const writer = new SoundWriter(values, file);
+  for (const chunk of chunks) writer.add(chunk);
+  writer.end();
+  return files.read('/sound');
+}
 
 /** A second and a half, up and down, another way in each channel. */
 const chunks = (rate, channels) => Array.from({ length: 3 }, (_, part) => Array.from({ length: channels }, (__, channel) =>
@@ -46,6 +56,17 @@ for (const kind of ['wav', 'caf', 'aiff']) {
 test('loud samples stay within what there is', () => {
   const { playable } = readSound(writeSound({ kind: 'wav', rate: 8000, channels: 1, bits: 16 }, [[Float32Array.of(2, -2, 1, -1)]]));
   assert.deepEqual(samplesOf(playable.bytes, { bits: 16 }), [32767 / 32768, -1, 32767 / 32768, -1]);
+});
+
+test('samples are in the file as they come, and an end is one', () => {
+  const file = new MemoryFiles().create('/a.aif');
+  const writer = new SoundWriter({ kind: 'aiff', rate: 8000, channels: 1, bits: 8 }, file);
+  const head = file.size;
+  writer.add([new Float32Array(3)]);
+  assert.equal(file.size, head + 3);
+  writer.end();
+  writer.end();
+  assert.deepEqual([file.size, readSound(file.content).duration], [head + 4, 3 / 8000]);
 });
 
 test('frames of MPEG are counted, with titles before them', () => {

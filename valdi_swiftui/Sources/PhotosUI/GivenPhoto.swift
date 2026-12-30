@@ -76,9 +76,11 @@ struct PickerRequest {
         guard !isAsking else { return }
         isAsking = true
         HostServices.call("photos.choose", ["images": request.admits(.image), "videos": request.admits(.video), "multiple": request.allowsMultiple, "isCompatible": request.isCompatible]) { [weak self] result in
+            // Read also if nobody wants them any more: the page keeps each until its photo here is gone.
+            let given = result.flatMap { answer in Result { try GivenPhoto.all(in: answer) }.mapError { HostFailure(name: "DataError", message: "\($0)") } }
             guard let self else { return }
             isAsking = false
-            switch result.flatMap({ answer in Result { try GivenPhoto.all(in: answer) }.mapError { HostFailure(name: "DataError", message: "\($0)") } }) {
+            switch given {
             case .success(let new): take(new)
             case .failure(let failure):
                 // It is asked again from a button.
