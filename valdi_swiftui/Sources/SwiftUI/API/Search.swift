@@ -277,13 +277,13 @@ private struct SearchField: View {
                     Button { text.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").imageScale(.small).foregroundStyle(Color.secondary) }.accessibilityLabel(isChinese ? "清除" : "Clear")
                 }
             }
-            .padding(.horizontal, 12).frame(height: 44).modifier(FieldPane(isGlass: isOnGlass))
+            .padding(.horizontal, 12).frame(minHeight: 44, maxHeight: isOnGlass ? .infinity : 44).modifier(FieldPane(isGlass: isOnGlass))
             if isSearching {
                 Button(action: close) { Image(systemName: "xmark").font(.system(size: 17, weight: .medium)).foregroundStyle(Color.primary).frame(width: 44, height: 44).modifier(FieldPane(isGlass: isOnGlass)) }
                     .buttonStyle(.plain).accessibilityLabel(isChinese ? "取消" : "Cancel")
             }
         }
-        .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: isOnGlass ? 44 : SearchTraits.height, alignment: .top)
+        .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: isOnGlass ? 44 : SearchTraits.height, maxHeight: isOnGlass ? .infinity : nil, alignment: .top)
     }
 }
 private struct FieldPane: ViewModifier {

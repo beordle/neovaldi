@@ -212,13 +212,13 @@ import Testing
         }
         let screen = Screen { Page() }
         func rims() -> [Double] { screen.all.compactMap { $0.attributes["rimIntensity"] as? Double } }
-        #expect(rims() == [1])
+        #expect(rims() == [GlassPaint.brightRim])
         screen.send("onTap", to: "menu")
-        #expect(rims().first == 1)
+        #expect(rims().first == GlassPaint.brightRim)
         screen.send("onTap", to: "row")
         screen.send("onTap", to: "open")
-        #expect(rims().first == 0 && rims().last == 1)
+        #expect(rims().first == 0 && rims().last == GlassPaint.brightRim)
         screen.send("onTap", to: "close")
-        #expect(rims() == [1])
+        #expect(rims() == [GlassPaint.brightRim])
     }
 }

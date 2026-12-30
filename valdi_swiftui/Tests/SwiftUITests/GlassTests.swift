@@ -15,6 +15,15 @@ import Testing
             for (index, piece) in pieces.enumerated() { #expect(piece.place.contains(screen.text("b\(index)"))) }
         }
     }
+    /// Light along an edge cannot be seen on white: there a shadow all around, or a line where glass flows together, shows where it ends.
+    @Test func lightGlassHasAnOutline() {
+        func looks(_ scheme: ColorScheme, spacing: CGFloat) -> [String: Any] {
+            glass(Screen { GlassEffectContainer(spacing: spacing) { HStack(spacing: 10) { ForEach(0..<2) { Button("b\($0)") {}.glassEffect() } } }.environment(\.colorScheme, scheme) })[0].attributes
+        }
+        let light = looks(.light, spacing: 5), dark = looks(.dark, spacing: 5)
+        #expect(light["hasShadow"] as? Bool == true && light["borderWidth"] != nil && light["outerStrokeAlpha"] == nil && looks(.light, spacing: 20)["outerStrokeAlpha"] != nil)
+        #expect(dark["hasShadow"] as? Bool == false && dark["borderWidth"] == nil && dark["rimIntensity"] as? Double == 1 && looks(.dark, spacing: 20)["outerStrokeAlpha"] == nil)
+    }
     @Test func aUnionIsOneGlass() {
         struct Page: View {
             @Namespace private var space

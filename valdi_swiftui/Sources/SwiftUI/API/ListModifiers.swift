@@ -13,12 +13,16 @@ struct ListIcon: ViewModifier {
 struct ListLook: Equatable, Sendable {
     /// Rows on cards, on a gray ground.
     var hasCards = true
-    var margin: CGFloat = 16, corner: CGFloat = 26, gap: CGFloat = 20
+    var margin: CGFloat = 16, corner: CGFloat = 26
+    /// Before the first section and those with a header, which stands in the room between two cards; and before the others.
+    var gap: CGFloat = 20, headlessGap: CGFloat = 35
+    /// From the edge of a row to what it shows. Lines between rows end as far from the other edge.
+    var inset: CGFloat = 20
     var foldsSections = false
     /// In a column of glass, which is its ground.
     var isOnGlass = false
     var background: Color { isOnGlass ? .clear : hasCards ? .groupedBackground : .background }
-    static let insetGrouped = ListLook(), grouped = ListLook(margin: 0, corner: 0), plain = ListLook(hasCards: false, margin: 0, corner: 0, gap: 8), inset = ListLook(hasCards: false, margin: 16, corner: 0, gap: 8)
+    static let insetGrouped = ListLook(), grouped = ListLook(margin: 0, corner: 0), plain = ListLook(hasCards: false, margin: 0, corner: 0, gap: 8, headlessGap: 8, inset: 16), inset = ListLook(hasCards: false, margin: 16, corner: 0, gap: 8, headlessGap: 8, inset: 16)
     static let sidebar = ListLook(foldsSections: true)
 }
 public protocol ListStyle { var _look: _ListLook { get } }
@@ -62,7 +66,7 @@ private enum IsOnGlassKey: EnvironmentKey { static let defaultValue = false }
 private enum RowSpacingKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
 private enum SectionSpacingKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
 private enum SectionMarginsKey: EnvironmentKey { static let defaultValue = RowTraits.Insets() }
-private enum LeastRowKey: EnvironmentKey { static let defaultValue: CGFloat = 44 }
+private enum LeastRowKey: EnvironmentKey { static let defaultValue: CGFloat = 52 }
 private enum LeastHeaderKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
 private enum HeaderProminenceKey: EnvironmentKey { static let defaultValue = Prominence.standard }
 private enum SectionLinesKey: EnvironmentKey { static let defaultValue = SectionLines() }
@@ -72,7 +76,7 @@ private enum IndexVisibilityKey: EnvironmentKey { static let defaultValue = Visi
 private enum BadgeProminenceKey: EnvironmentKey { static let defaultValue = BadgeProminence.standard }
 extension EnvironmentValues {
     var listLook: ListLook {
-        get { isInGlassColumn ? ListLook(hasCards: false, margin: 10, corner: 0, gap: 12, foldsSections: true, isOnGlass: true) : self[LookKey.self] }
+        get { isInGlassColumn ? ListLook(hasCards: false, margin: 10, corner: 0, gap: 12, headlessGap: 12, inset: 16, foldsSections: true, isOnGlass: true) : self[LookKey.self] }
         set { self[LookKey.self] = newValue }
     }
     var isInGlassColumn: Bool { get { self[IsOnGlassKey.self] } set { self[IsOnGlassKey.self] = newValue } }
@@ -138,7 +142,7 @@ private struct BadgeModifier: ViewModifier {
             content.modifier(RowModifier(part: .badge(Group {
                 if let text {
                     if prominence == .increased {
-                        Text(verbatim: text).font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 8).frame(minWidth: 24, minHeight: 24).background(Color.red, in: Capsule())
+                        Text(verbatim: text).foregroundStyle(.white).padding(.horizontal, 7).frame(minWidth: 24, minHeight: 24).background(Color.red, in: Capsule())
                     } else { Text(verbatim: text).foregroundStyle(prominence == .decreased ? Color.tertiary : .secondary) }
                 }
             })))

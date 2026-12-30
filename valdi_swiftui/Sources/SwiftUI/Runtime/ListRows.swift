@@ -6,7 +6,7 @@ struct SectionStack<Content: View>: ContainerView {
     var body: Never { fatalError() }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { SectionStackItem(node.graph, { [unowned node] in node.environment }) { [unowned node] in node.content.items } }
 }
-@MainActor private final class SectionStackItem: LayoutItem {
+@MainActor final class SectionStackItem: LayoutItem {
     private let environment: () -> EnvironmentValues
     private let read: () -> [LayoutItem]
     private var loose: [ObjectIdentifier: SectionItem] = [:]
@@ -35,16 +35,21 @@ struct SectionStack<Content: View>: ContainerView {
         loose = used
         return sections
     }
+    /// The room above the first section that a large title over it leaves out: a card begins where the title ends, a header does not.
+    var roomBelowTitle: CGFloat {
+        guard environment().listLook.hasCards, let first = sections.first, first.read().header.isEmpty else { return 0 }
+        return environment().listLook.gap
+    }
     /// The room above each section, and below the last.
     private func gaps(_ sections: [SectionItem]) -> [CGFloat] {
-        let around = environment(), usual = around.listLook.gap
-        guard let last = sections.last else { return [usual] }
+        let around = environment(), usual = around.listLook
+        guard let last = sections.last else { return [usual.gap] }
         var gaps: [CGFloat] = []
         for (index, section) in sections.enumerated() {
             let own = section.settings.listSectionSpacing, before = index > 0 ? sections[index - 1].settings.listSectionSpacing : nil
-            gaps.append(index == 0 ? usual : own ?? before ?? usual)
+            gaps.append(index == 0 ? usual.gap : own ?? before ?? (section.read().header.isEmpty ? usual.headlessGap : usual.gap))
         }
-        return gaps + [last.settings.listSectionSpacing.map { min($0, usual) } ?? usual]
+        return gaps + [last.settings.listSectionSpacing.map { min($0, usual.gap) } ?? usual.gap]
     }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let width = proposal.width ?? 320, sections = sections, heights = sections.map { $0.measure(ProposedViewSize(width: width, height: nil)).height }
@@ -67,11 +72,13 @@ struct SectionID: Hashable { let element: UInt32 }
 
 /// A header, rows on one card with lines between them, and a footer.
 @MainActor final class SectionItem: LayoutItem {
-    private static let inset = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16), noteGap: CGFloat = 7
+    /// Above and below what a row shows.
+    private static let inset: CGFloat = 15, noteGap: CGFloat = 7
     /// What stands before and after the rows while they are edited.
-    private static let markRoom: CGFloat = 38, gripRoom: CGFloat = 36, endGap: CGFloat = 8
+    private static let markRoom: CGFloat = 38, gripRoom: CGFloat = 36, endGap: CGFloat = 12
     private let environment: () -> EnvironmentValues
     var settings: EnvironmentValues { environment() }
+    private var side: CGFloat { environment().listLook.inset }
     var read: () -> (header: [LayoutItem], rows: [LayoutItem], footer: [LayoutItem])
     private lazy var header = OverlapItem(graph, .leading) { [unowned self] in read().header }
     private lazy var footer = OverlapItem(graph, .leading) { [unowned self] in read().footer }
@@ -107,17 +114,17 @@ struct SectionID: Hashable { let element: UInt32 }
         var height: CGFloat = 0
     }
     private func insets(_ traits: RowTraits) -> EdgeInsets {
-        EdgeInsets(top: traits.insets.top ?? Self.inset.top, leading: (traits.insets.leading ?? Self.inset.leading) + traits.indent, bottom: traits.insets.bottom ?? Self.inset.bottom, trailing: traits.insets.trailing ?? Self.inset.trailing)
+        EdgeInsets(top: traits.insets.top ?? Self.inset, leading: (traits.insets.leading ?? side) + traits.indent, bottom: traits.insets.bottom ?? Self.inset, trailing: traits.insets.trailing ?? side)
     }
     private func arrange(_ width: CGFloat) -> Arrangement {
         let (above, rows, below) = read(), environment = environment(), margins = environment.listSectionMargins, margin = environment.listLook.margin
         let left = margins.leading ?? margin, right = margins.trailing ?? margin, inside = max(width - left - right, 0)
         let isEditing = environment.editMode?.wrappedValue.isEditing == true, selection = environment.listSelection
-        let note = ProposedViewSize(width: max(inside - Self.inset.leading - Self.inset.trailing, 0), height: nil)
+        let note = ProposedViewSize(width: max(inside - 2 * side, 0), height: nil)
         var result = Arrangement(), y = margins.top ?? 0
         if !above.isEmpty {
             let size = header.measure(note), height = max(size.height, environment.defaultMinListHeaderHeight ?? 0)
-            result.header = CGRect(x: left + Self.inset.leading, y: y + height - size.height, width: size.width, height: size.height)
+            result.header = CGRect(x: left + side, y: y + height - size.height, width: size.width, height: size.height)
             y += height + Self.noteGap
         }
         let top = y
@@ -152,7 +159,7 @@ struct SectionID: Hashable { let element: UInt32 }
         if !below.isEmpty {
             y += Self.noteGap
             let size = footer.measure(note)
-            result.footer = CGRect(origin: CGPoint(x: left + Self.inset.leading, y: y), size: size)
+            result.footer = CGRect(origin: CGPoint(x: left + side, y: y), size: size)
             y += size.height
         }
         result.height = y + (margins.bottom ?? 0)
@@ -166,7 +173,7 @@ struct SectionID: Hashable { let element: UInt32 }
 
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let places = arrange(frame.width), environment = environment(), look = environment.listLook
-        let note = ProposedViewSize(width: max(places.card.width - Self.inset.leading - Self.inset.trailing, 0), height: nil)
+        let note = ProposedViewSize(width: max(places.card.width - 2 * side, 0), height: nil)
         if !swiped.isEmpty {
             let there = Set(places.rows.map { $0.item.elementID("swipe") })
             swiped = swiped.filter { there.contains($0.key) }
@@ -195,22 +202,22 @@ struct SectionID: Hashable { let element: UInt32 }
         if let place = places.footer { footer.render(place.offsetBy(dx: frame.minX, dy: frame.minY), note, &pass) }
     }
     private func drawLines(_ places: Arrangement, _ environment: EnvironmentValues, _ card: inout RenderPass) {
-        let look = environment.listLook, thin = environment.pixelLength
+        let look = environment.listLook, thin: CGFloat = 1
         /// Below a row, the line goes as far as that one says.
         func line(_ row: Row, _ purpose: String, _ y: CGFloat, _ x: CGFloat, below above: Row? = nil, _ tint: Color?) {
             let content = above.map { $0.item.dimensions($0.offered) }, origin = above?.place.minX ?? 0
-            let start = content?[explicit: .listRowSeparatorLeading].map { origin + $0 } ?? x, end = content?[explicit: .listRowSeparatorTrailing].map { origin + $0 } ?? row.frame.width
-            card.add(row.item.elementID(purpose), "view", CGRect(x: start, y: y, width: max(end - start, 0), height: thin), ["background": .string((tint ?? Color.separator).resolved(in: environment).css), "touchEnabled": .bool(false)])
+            let start = content?[explicit: .listRowSeparatorLeading].map { origin + $0 } ?? x, end = content?[explicit: .listRowSeparatorTrailing].map { origin + $0 } ?? row.frame.width - side
+            card.add(row.item.elementID(purpose), "view", CGRect(x: start, y: y, width: max(end - start, 0), height: thin), ["background": .string((tint ?? Color.rowSeparator).resolved(in: environment).css), "touchEnabled": .bool(false)])
         }
         guard !look.isOnGlass, moved == nil else { return }
         for (above, row) in zip(places.rows, places.rows.dropFirst()) where above.traits.lines.bottom != .hidden && row.traits.lines.top != .hidden {
-            line(row, "separator", row.frame.minY, Self.inset.leading, below: above, row.traits.lines.topTint ?? above.traits.lines.bottomTint)
+            line(row, "separator", row.frame.minY, side, below: above, row.traits.lines.topTint ?? above.traits.lines.bottomTint)
         }
         // Without cards, and at the edges of a window, a section has a line at either end.
         guard !look.hasCards || look.corner == 0, let first = places.rows.first, let last = places.rows.last else { return }
         let ends = environment.sectionLines
         if ends.top ?? first.traits.lines.top ?? (look.hasCards ? .visible : .automatic) == .visible { line(first, "first line", 0, 0, ends.topTint ?? first.traits.lines.topTint) }
-        if ends.bottom ?? last.traits.lines.bottom ?? .visible == .visible { line(last, "last line", last.frame.maxY - thin, look.hasCards ? 0 : Self.inset.leading, below: last, ends.bottomTint ?? last.traits.lines.bottomTint) }
+        if ends.bottom ?? last.traits.lines.bottom ?? .visible == .visible { line(last, "last line", last.frame.maxY - thin, look.hasCards ? 0 : side, below: last, ends.bottomTint ?? last.traits.lines.bottomTint) }
     }
 
     private func place(_ row: Row, _ index: Int, _ rows: [Row], _ environment: EnvironmentValues, _ box: [String: AttributeValue]?, _ card: inout RenderPass) {
@@ -266,7 +273,7 @@ struct SectionID: Hashable { let element: UInt32 }
     // MARK: Editing
 
     private func mark(_ row: Row, _ isChosen: Bool, _ environment: EnvironmentValues, _ pass: inout RenderPass) {
-        let isChinese = environment.locale.identifier.hasPrefix("zh"), place = CGRect(x: Self.inset.leading, y: row.frame.height / 2 - 11, width: 22, height: 22)
+        let isChinese = environment.locale.identifier.hasPrefix("zh"), place = CGRect(x: side, y: row.frame.height / 2 - 11, width: 22, height: 22)
         let color = row.deletes ? Color.red.resolved(in: environment).css : isChosen ? TintShapeStyle().css(in: environment) : Color.clear.resolved(in: environment).css
         var attributes: [String: AttributeValue] = ["background": .string(color), "borderRadius": .number(11), "squircleN": .number(2)]
         if row.selects, !isChosen {

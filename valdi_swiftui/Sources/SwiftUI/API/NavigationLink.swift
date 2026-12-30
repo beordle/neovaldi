@@ -24,7 +24,7 @@ public struct NavigationLink<Label: View, Destination: View>: View {
         if isInForm, !isInBar {
             label.frame(maxWidth: .infinity, alignment: .leading).opacity(isLive ? 1 : 0.4)
             .modifier(RowModifier(part: .arrow(Group {
-                if indicator != .hidden { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.tertiary).opacity(isLive ? 1 : 0.4).accessibilityHidden(true) }
+                if indicator != .hidden { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.tertiary).padding(.trailing, 1.3).opacity(isLive ? 1 : 0.4).accessibilityHidden(true) }
             })))
             .modifier(RowModifier(part: .tap(isLive ? open : nil, value: value.map { AnyHashable($0) })))
         } else { Button(action: open) { label }.disabled(!isLive) }

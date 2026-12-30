@@ -18,10 +18,20 @@ struct IconAndTitle: View {
     let configuration: LabelStyleConfiguration
     @Environment(\.labelIconToTitleSpacing) private var spacing
     @Environment(\.labelReservedIconWidth) private var width
+    @Environment(\.isInForm) private var isInForm
+    @Environment(\.isInMenu) private var isInMenu
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: spacing ?? 8) {
-            configuration.icon.modifier(ListIcon()).frame(minWidth: width)
-            configuration.title
+        let isInList = isInForm && !isInMenu
+        HStack(alignment: .firstTextBaseline, spacing: spacing ?? (isInList ? 16 : 8)) {
+            if isInList {
+                // Titles below each other begin at one place. A tile goes a little into the room around the row, and does not make it higher.
+                configuration.icon.modifier(ListIcon()).padding(.vertical, -4).padding(.horizontal, -2).frame(minWidth: width ?? 24)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
+                configuration.title.alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            } else {
+                configuration.icon.modifier(ListIcon()).frame(minWidth: width)
+                configuration.title
+            }
         }
     }
 }

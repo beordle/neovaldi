@@ -110,12 +110,14 @@ private struct Switch: View {
     let color: Color?
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.tint) private var tint
+    @Environment(\.isInForm) private var isInForm
     @State private var isPressed = false
-    var body: some View { LabeledControl(label: configuration.label) { knob } }
+    /// In a row it goes a little into the room around what the row shows.
+    var body: some View { LabeledControl(label: configuration.label) { knob.padding(.vertical, isInForm ? -4 : 0).padding(.trailing, isInForm ? -2 : 0) } }
     private var knob: some View {
         let isOn = configuration.isOn
         return ZStack(alignment: isOn ? .trailing : .leading) {
-            Capsule().fill(isOn ? color.map { AnyShapeStyle($0) } ?? tint ?? AnyShapeStyle(Color.green) : AnyShapeStyle(Color.fill))
+            Capsule().fill(isOn ? color.map { AnyShapeStyle($0) } ?? tint ?? AnyShapeStyle(Color.green) : AnyShapeStyle(Color.tertiary))
             // Under the finger it grows past the track.
             Capsule().fill(Color.white).shadow(color: Color(white: 0, opacity: isPressed ? 0.18 : 0), radius: 6, y: 2).frame(width: 39, height: 24).padding(2).scaleEffect(isPressed ? 1.25 : 1)
         }

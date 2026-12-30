@@ -63,10 +63,10 @@ import Testing
         let screen = Screen { Names() }
         #expect(screen.all.filter { $0.attributes["accessibilityLabel"] as? String == "重新排序" }.count == 3)
         let first = screen.text("row a"), second = screen.text("row b")
-        screen.send("onDrag", toNamed: "重新排序", #"{"deltaX":0,"deltaY":50,"state":1}"#)
+        screen.send("onDrag", toNamed: "重新排序", #"{"deltaX":0,"deltaY":58,"state":1}"#)
         // The next one has made room for it.
         #expect(screen.text("row b").minY == first.minY)
-        screen.send("onDrag", toNamed: "重新排序", #"{"deltaX":0,"deltaY":50,"state":2}"#, 2)
+        screen.send("onDrag", toNamed: "重新排序", #"{"deltaX":0,"deltaY":58,"state":2}"#, 2)
         #expect(rows(screen) == ["row b", "row a", "row c", "row d"] && screen.text("row a").minY == second.minY)
     }
     @Test func aRowIsNotMovedOutOfItsCollection() {
@@ -177,35 +177,56 @@ import Testing
     private func cards(@ViewBuilder _ view: @escaping () -> some View) -> [CGRect] { Screen(CGSize(width: 400, height: 800), view).boxes(.card) }
     @Test func theStylesOfAList() {
         @ViewBuilder func list() -> some View { List { Section { Text(verbatim: "a"); Text(verbatim: "b") }; Section { Text(verbatim: "c") } } }
-        #expect(cards { list() } == [CGRect(x: 16, y: 20, width: 368, height: 88), CGRect(x: 16, y: 128, width: 368, height: 44)])
+        #expect(cards { list() } == [CGRect(x: 16, y: 20, width: 368, height: 104), CGRect(x: 16, y: 159, width: 368, height: 52)])
         #expect(cards { list().listStyle(.grouped) }.map(\.width) == [400, 400])
         // Its ground is the window's, which is as white as a card.
         #expect(cards { list().listStyle(.plain) }.map(\.height) == [800])
-        #expect(cards { list().listSectionSpacing(.compact) }[1].minY == 118)
-        #expect(cards { list().listRowSpacing(6) }.map(\.minY) == [20, 70, 134])
+        #expect(cards { list().listSectionSpacing(.compact) }[1].minY == 134)
+        #expect(cards { list().listRowSpacing(6) }.map(\.minY) == [20, 78, 165])
         #expect(cards { list().listSectionMargins(.horizontal, 40) }.map(\.width) == [320, 320])
         #expect(cards { list().environment(\.defaultMinListRowHeight, 60) }[0].height == 120)
     }
     @Test func linesBetweenRowsCanBeHiddenAndColored() {
         func lines(_ color: Color, @ViewBuilder _ rows: @escaping () -> some View) -> [CGRect] { Screen { List(content: rows) }.boxes(color) }
-        #expect(lines(.separator) { Text(verbatim: "a"); Text(verbatim: "b"); Text(verbatim: "c") }.count == 2)
-        #expect(lines(.separator) { Text(verbatim: "a"); Text(verbatim: "b").listRowSeparator(.hidden, edges: .top); Text(verbatim: "c") }.count == 1)
+        #expect(lines(.rowSeparator) { Text(verbatim: "a"); Text(verbatim: "b"); Text(verbatim: "c") }.count == 2)
+        #expect(lines(.rowSeparator) { Text(verbatim: "a"); Text(verbatim: "b").listRowSeparator(.hidden, edges: .top); Text(verbatim: "c") }.count == 1)
         #expect(lines(.red) { Text(verbatim: "a"); Text(verbatim: "b").listRowSeparatorTint(.red); Text(verbatim: "c") }.count == 2)
         #expect(lines(.red) { Text(verbatim: "a").listRowSeparatorTint(.red, edges: .bottom); Text(verbatim: "b") }.count == 1)
     }
+    /// Titles stand below each other however wide their icons are, and lines begin where they do. A tile does not make its row higher than an icon does.
+    @Test func labelsInRowsShareAColumn() {
+        let screen = Screen(CGSize(width: 400, height: 800)) {
+            List { Section {
+                Label { Text(verbatim: "tile") } icon: { Color.red.frame(width: 28, height: 28) }
+                Label { Text(verbatim: "dot") } icon: { Color.blue.frame(width: 10, height: 10) }
+                Text(verbatim: "none")
+            } }
+        }
+        let lines = screen.boxes(.rowSeparator)
+        #expect(screen.text("tile").minX == 76 && screen.text("dot").minX == 76 && screen.boxes(.red)[0].midX == 48 && screen.boxes(.blue)[0].midX == 48)
+        #expect(lines.map(\.minX) == [76, 76] && lines.allSatisfy { $0.maxX == 364 && $0.height == 1 } && lines[1].minY - lines[0].minY == 52)
+    }
+    /// The first card begins where a large title ends; a header stays apart from it.
+    @Test func cardsBeginBelowALargeTitle() {
+        func top(_ header: String?) -> CGFloat {
+            Screen(CGSize(width: 400, height: 800)) { NavigationStack { List { if let header { Section(header) { Text(verbatim: "a") } } else { Section { Text(verbatim: "a") } } }.navigationTitle("page") } }.boxes(.card)[0].minY
+        }
+        let plain = top(nil), headed = top("head")
+        #expect(plain == 106 && headed > plain + 20)
+    }
     @Test func rowsHaveInsetsAndGrounds() {
         let screen = Screen { List { Text(verbatim: "a").listRowInsets(.leading, 40).listRowBackground(Color.red); Text(verbatim: "b") } }
-        #expect(screen.text("a").minX == 56 && screen.text("b").minX == 32 && screen.boxes(.red)[0].size == CGSize(width: 168, height: 44))
+        #expect(screen.text("a").minX == 56 && screen.text("b").minX == 36 && screen.boxes(.red)[0].size == CGSize(width: 168, height: 52))
         #expect(Screen { List { Text(verbatim: "a") }.scrollContentBackground(.hidden) }.boxes(.groupedBackground).isEmpty)
     }
     @Test func badgesStandAtTheEndOfARow() {
         let screen = Screen { List { Text(verbatim: "a").badge(3); Text(verbatim: "b").badge(0); Text(verbatim: "c").badge("new").badgeProminence(.increased) } }
-        #expect(screen.texts == ["a", "3", "b", "c", "new"] && screen.text("3").maxX == 168 && screen.boxes(.red).count == 1)
+        #expect(screen.texts == ["a", "3", "b", "c", "new"] && screen.text("3").maxX == 164 && screen.boxes(.red).count == 1)
     }
     /// The arrow is the row's last, and what else is said of the row does not keep it from being a link.
     @Test func aBadgeOfALinkStandsBeforeItsArrow() {
         let screen = Screen { NavigationStack { List { NavigationLink("row") { Text(verbatim: "page") }.badge(3); NavigationLink("plain") { Text(verbatim: "other") }.navigationLinkIndicatorVisibility(.hidden).badge(4) } } }
-        #expect(screen.text("3").maxX < screen.text("4").maxX && screen.text("4").maxX == 168)
+        #expect(screen.text("3").maxX < screen.text("4").maxX && screen.text("4").maxX == 164)
         screen.send("onTap", to: "row")
         #expect(screen.texts.contains("page"))
     }

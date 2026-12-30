@@ -469,10 +469,10 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     }
     /// The glass of a menu, an alert and a sheet that floats. Nothing behind it can be read, only its light is seen.
     private func pane(casting castsShadow: Bool = true) -> GlassPaint {
-        let tint = environment.colorScheme == .dark ? Color(red: 96 / 255, green: 97 / 255, blue: 103 / 255, opacity: 0.36) : Color(white: 1, opacity: 0.6)
-        return GlassPaint(tint: tint.resolved(in: environment), blur: GlassPaint.blur(ofPoints: 12, environment), bevel: 20, refraction: 22, rim: 1,
+        let isDark = environment.colorScheme == .dark, tint = isDark ? Color(red: 96 / 255, green: 97 / 255, blue: 103 / 255, opacity: 0.36) : Color(white: 1, opacity: 0.6)
+        return GlassPaint(tint: tint.resolved(in: environment), blur: GlassPaint.blur(ofPoints: 12, environment), bevel: 20, refraction: 22, rim: isDark ? 1 : GlassPaint.brightRim,
                           // In the dark there is none to be seen.
-                          hasShadow: castsShadow && environment.colorScheme != .dark)
+                          hasShadow: castsShadow && !isDark, isBright: !isDark)
     }
     private func going(_ attributes: [String: AttributeValue]) -> Element.Leaving { Element.Leaving(attributes: attributes, animation: .snappy(duration: 0.35), owner: self) }
     private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ glass: GlassPaint, _ corner: CGFloat, lowCorner: CGFloat? = nil, scale: CGFloat? = nil, goesBackTo back: UnitPoint? = nil, _ pass: inout RenderPass,

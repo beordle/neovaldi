@@ -63,7 +63,7 @@ import Testing
                 Text(verbatim: "last")
             }
         }
-        let lines = screen.boxes(.separator)
+        let lines = screen.boxes(.rowSeparator)
         #expect(lines.count == 2 && abs(lines[0].minX - screen.text("name").minX) < 0.1 && abs(lines[0].maxX - screen.text("name").maxX) < 0.1)
         #expect(abs(lines[1].minX - screen.text("next").minX) < 0.1)
     }

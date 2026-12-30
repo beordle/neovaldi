@@ -42,7 +42,7 @@ import Foundation
         }
         return groups
     }
-    static let height: CGFloat = 44, gap: CGFloat = 8
+    static let height: CGFloat = 44, gap: CGFloat = 12
     private static let offered = ProposedViewSize(width: nil, height: height)
     var width: CGFloat {
         switch self {
@@ -231,6 +231,11 @@ import Foundation
         }
         if search.isMinimized {
             return BarGroup.items([search.button], hasPane: true).render(x: right - row, y: line, glass, &pass)
+        }
+        // Alone in its place it is a little larger, and as far from the end of the window as from its sides.
+        if before.isEmpty, after.isEmpty, !search.isSearching, !graph.isEditingText, environment.searchLead == 0 {
+            let height: CGFloat = 48, side: CGFloat = 28, end = max(frame.maxY - 4, min((pass.safeArea?.outer.maxY ?? 0) - side, frame.maxY + side)), scopes = search.height - SearchTraits.height
+            return drawSearch(CGRect(x: frame.minX + side - margin, y: end - height - scopes, width: frame.width - 2 * (side - margin), height: height + scopes), onGlass: true, &pass)
         }
         // The field has its margins itself.
         drawSearch(CGRect(x: left - margin, y: line - row / 2 - (search.height - SearchTraits.height), width: right - left + 2 * margin, height: search.height - SearchTraits.height + row), onGlass: true, &pass)
