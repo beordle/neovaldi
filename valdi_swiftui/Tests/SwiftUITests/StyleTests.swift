@@ -156,6 +156,9 @@ import Testing
     @Test func theAccentIsTheTint() {
         let screen = Screen { VStack { Color.accentColor.frame(height: 10); Color.accentColor.frame(height: 20).accentColor(.red).tint(.green).accentColor(.green); Rectangle().fill(.tint).frame(height: 30).accentColor(.orange).tint(.pink) } }
         #expect(screen.boxes(.blue).map(\.height) == [10] && screen.boxes(.red).map(\.height) == [20] && screen.boxes(.orange).map(\.height) == [30])
+        // Nil is what is around the view.
+        let inherited = Screen { VStack { VStack { Color.accentColor.frame(height: 10).accentColor(nil) }.accentColor(.red); VStack { Rectangle().fill(.tint).frame(height: 20).accentColor(nil) }.tint(.green) } }
+        #expect(inherited.boxes(.red).map(\.height) == [10] && inherited.boxes(.green).map(\.height) == [20])
     }
     @Test func aRoleHasAName() {
         let screen = Screen { VStack { Button(role: .close) {}; Button(role: .confirm) {}; Button(role: .cancel) {} } }

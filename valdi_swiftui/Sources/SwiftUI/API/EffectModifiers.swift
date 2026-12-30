@@ -125,8 +125,9 @@ extension View {
     nonisolated public func monospaced(_ isActive: Bool = true) -> some View { fontDesign(isActive ? .monospaced : nil) }
     nonisolated public func bold(_ isActive: Bool = true) -> some View { fontWeight(isActive ? .bold : nil) }
     nonisolated public func foregroundColor(_ color: Color?) -> some View { environment(\.foreground, color.map { AnyShapeStyle($0) }) }
+    /// With nil, it is that of what is around the view.
     nonisolated public func accentColor(_ accentColor: Color?) -> some View {
-        modifier(EnvironmentModifier(value: accentColor) { ($0.accent, $0.tint) = ($1, nil) })
+        modifier(EnvironmentModifier(value: accentColor) { if let color = $1 { ($0.accent, $0.tint) = (color, nil) } })
     }
     nonisolated public func tint(_ tint: Color?) -> some View { environment(\.tint, tint.map { AnyShapeStyle($0) }) }
     nonisolated public func tint<S: ShapeStyle>(_ tint: S?) -> some View { environment(\.tint, tint.map { AnyShapeStyle($0) }) }
