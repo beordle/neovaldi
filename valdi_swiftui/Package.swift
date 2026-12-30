@@ -18,14 +18,15 @@ let package = Package(
     ],
     dependencies: [.package(url: "https://github.com/OpenCombine/OpenCombine", from: "0.14.0"), .package(path: "web_system")],
     targets: [
-        // Apple's Combine by its name, for systems that have none. A web page has no run loop, so there
-        // it goes without the publishers that Foundation adds (timers, notifications, URL sessions).
+        // Apple's Combine by its name, for systems that have none. What OpenCombine adds to Foundation needs
+        // more of it than a web page has; what can be there is in `RunLoop+Scheduler.swift`.
         .target(name: "Combine", dependencies: ["OpenCombine", .product(name: "OpenCombineFoundation", package: "OpenCombine",
                                                                              condition: .when(platforms: [.linux, .android, .windows, .macOS, .iOS])),
-                                                 .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi]))],
+                                                 .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi])),
+                                                 .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // What Apple's Foundation has and the open one has not: texts looked up in the app's languages, and Markdown.
-        .target(name: "FoundationAdditions", swiftSettings: [.swiftLanguageMode(.v5)], linkerSettings: [.linkedLibrary("_FoundationICU", .when(platforms: [.linux, .wasi, .android]))]),
+        .target(name: "FoundationAdditions", dependencies: [.product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)], linkerSettings: [.linkedLibrary("_FoundationICU", .when(platforms: [.linux, .wasi, .android]))]),
         // Kinds of files by their identifiers, for systems that have no such module.
         .target(name: "UniformTypeIdentifiers"),
         // What can be given from one place to another, and in which forms.

@@ -193,18 +193,25 @@ private struct ProgressLook: View {
         }
     }
 }
+/// Eight spokes, each fainter than the one that comes after it, which goes on by one spoke at a time.
 struct _Spinner: View {
-    var body: Never { fatalError() }
-    static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { LeafNode(view, context) { SpinnerItem($0) } }
-}
-@MainActor private final class SpinnerItem: LayoutItem {
-    private unowned let node: LeafNode<_Spinner>
-    init(_ node: LeafNode<_Spinner>) {
-        self.node = node
-        super.init(node.graph)
-    }
-    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions(by: CGSize(width: 20, height: 20)) }
-    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        pass.add(elementID("spinner"), "spinner", frame, node.environment.tint.map { ["color": .string($0._resolve(in: node.environment).paint.color.css)] } ?? [:])
+    static let turn = 0.96
+    @Environment(\.tint) private var tint
+    var body: some View {
+        let style = tint ?? AnyShapeStyle(Color.secondary)
+        TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: Self.turn / 8)) { time in
+            let step = Int((time.date.timeIntervalSinceReferenceDate / Self.turn).truncatingRemainder(dividingBy: 1) * 8 + 0.5) % 8
+            GeometryReader { place in
+                let side = min(place.size.width, place.size.height)
+                ZStack {
+                    ForEach(0..<8, id: \.self) { spoke in
+                        Capsule().fill(style).opacity(1 - Double(7 - spoke) * 0.11).frame(width: side * 0.115, height: side * 0.27).offset(y: side * -0.36)
+                            .rotationEffect(.degrees(Double(spoke) * 45))
+                    }
+                }
+                .frame(width: place.size.width, height: place.size.height)
+                .rotationEffect(.degrees(Double(step) * 45))
+            }
+        }
     }
 }

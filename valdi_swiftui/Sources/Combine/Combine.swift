@@ -6,6 +6,7 @@
 #if os(WASI)
 // Foundation brings it along on the systems that have it, and code that uses the two together counts on that.
 @_exported import Dispatch
+@_exported import RunLoops
 #endif
 
 #if os(WASI)
