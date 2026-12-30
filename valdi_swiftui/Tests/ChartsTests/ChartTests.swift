@@ -45,6 +45,25 @@ import Testing
         let mirrored = shown { [sales] in Chart(sales, id: \.day) { BarMark(x: .value("Day", $0.day), y: .value("Sales", $0.count)) }.environment(\.layoutDirection, .rightToLeft) }
         #expect(mirrored.text("Mon").minX > mirrored.text("Wed").maxX && mirrored.text("0").maxX < mirrored.text("Wed").minX)
     }
+    /// Measured on Apple's system, in points.
+    @Test func partsOfAChartHaveTheirDistances() {
+        let screen = shown(CGSize(width: 300, height: 200)) {
+            Chart(0..<9, id: \.self) { LineMark(x: .value("x", $0), y: .value("y", $0)).foregroundStyle(by: .value("Kind", $0 < 5 ? "aa" : "bb")) }.chartXScale(domain: 0...8).chartYScale(domain: 0...8)
+        }
+        let labels = screen.all.filter { $0.name == "label" }, y = labels.first { $0.place.minX > 280 && $0.attributes["value"] as? String == "0" }!.place, legend = screen.text("aa")
+        // Labels at the side are as wide as they are, 4 from the plot, and all of the axis takes whole points.
+        let plot = CGRect(x: 0, y: 0, width: y.minX - 4, height: y.midY)
+        #expect(plot.width == 300 - 10 && screen.all.contains { $0.attributes["font"] as? String == "system 11.0" })
+        // Below the plot 4 to the labels, each 4 beside its line; then 6 to the legend, whose entries are 8 apart.
+        let x = labels.map(\.place).filter { $0.minY > plot.maxY && $0.maxY < legend.minY - 1 }.sorted { $0.minX < $1.minX }
+        #expect(x.first?.minX == 4 && x.allSatisfy { $0.minY == plot.maxY + 4 } && legend.minY == plot.maxY + 15 + 6 && legend.maxY == 200)
+        #expect(legend.height == 11 && screen.text("bb").minX - legend.maxX == 8 + 8 + 5)
+    }
+    @Test func anAxisStaysHidden() {
+        func texts(_ change: @escaping (AnyView) -> some View) -> [String] { shown { change(AnyView(Chart { PointMark(x: .value("x", "a"), y: .value("y", 5)) }.chartLegend(.hidden))) }.texts }
+        #expect(texts { $0.chartXAxis { AxisMarks { _ in AxisValueLabel("own") } }.chartXAxis(.hidden).chartYAxis(.hidden) } == [])
+        #expect(texts { $0.chartXAxis(.hidden).chartXAxis { AxisMarks { _ in AxisValueLabel("own") } }.chartYAxis(.hidden) } == [])
+    }
     @Test func axesAsAnAppWantsThem() {
         let screen = shown { [sales] in
             Chart(sales, id: \.day) { BarMark(x: .value("Day", $0.day), y: .value("Sales", $0.count)) }
