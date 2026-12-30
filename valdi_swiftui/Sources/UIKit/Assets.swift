@@ -43,13 +43,13 @@ public final class _AssetCatalog: @unchecked Sendable {
         struct File: Decodable { let file: String; let width, height: Double; let scale: CGFloat; let vector, dark, contrast: Bool?; let idiom: String? }
         struct Image: Decodable { let files: [File]; let rendering: String? }
         struct Color: Decodable { let color: [Double]?; let system: String?; let dark, contrast: Bool?; let idiom: String? }
-        var images: [String: Image] = [:], colors: [String: [Color]] = [:]
+        var images: [String: Image] = [:], colors: [String: [Color]] = [:], symbols: [String: String]?
         var accent: String?
     }
     private let folder: String
     private let index: Index
     private let lock = NSLock()
-    private var pictures: [String: CGImage] = [:], loose: [String: [Index.File]] = [:], missing: Set<String> = []
+    private var pictures: [String: CGImage] = [:], loose: [String: [Index.File]] = [:], symbols: [String: Symbol] = [:], missing: Set<String> = []
 
     private init(_ folder: String) {
         self.folder = folder
@@ -127,6 +127,43 @@ public final class _AssetCatalog: @unchecked Sendable {
         if picture == nil { report("image", name) }
         return picture
     }
+    /// A symbol of the app's own: its drawings, by weight and scale.
+    public final class Symbol: Sendable {
+        public struct Drawing: Decodable, Sendable {
+            public struct Layer: Decodable, Sendable {
+                /// How far back it stands, and the color that it has of its own: of the system, or `#rrggbb`.
+                public let level: Int?, color: String?
+                /// Moves, lines and curves, of which 100 are an em, from the left and from the baseline on.
+                public let path: String
+            }
+            public let width, top, bottom: CGFloat, layers: [Layer]
+        }
+        /// In the names of a template: `Semibold-M`.
+        public let drawings: [String: Drawing]
+        fileprivate init(_ drawings: [String: Drawing]) { self.drawings = drawings }
+        private static let weights = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
+        /// The drawing for a weight, from 0 for the lightest to 8 for the heaviest, and a scale, and how much larger or smaller than drawn it is to be shown.
+        public func drawing(weight: Int = 3, scale: Character = "M") -> (drawing: Drawing, factor: CGFloat)? {
+            let sizes: [Character: CGFloat] = ["S": 0.8, "M": 1, "L": 1.28]
+            for other in [scale] + "MSL".filter({ $0 != scale }) {
+                let near = Self.weights.indices.sorted { abs($0 - weight) < abs($1 - weight) }
+                guard let drawing = near.lazy.compactMap({ self.drawings["\(Self.weights[$0])-\(other)"] }).first else { continue }
+                return (drawing, sizes[scale, default: 1] / sizes[other]!)
+            }
+            return nil
+        }
+    }
+    public func symbol(_ name: String) -> Symbol? {
+        guard let file = index.symbols?[name] else { return nil }
+        return lock.withLock {
+            if let known = symbols[name] { return known }
+            guard let data = FileManager.default.contents(atPath: folder + "/Assets.catalog/" + file), let drawings = try? JSONDecoder().decode([String: Symbol.Drawing].self, from: data) else { return nil }
+            let new = Symbol(drawings)
+            symbols[name] = new
+            return new
+        }
+    }
+
     /// The pictures of that name that are files of the bundle: `name.png`, `name@2x.png`, or with the ending said.
     private func lying(_ name: String) -> [Index.File] {
         guard !name.isEmpty else { return [] }

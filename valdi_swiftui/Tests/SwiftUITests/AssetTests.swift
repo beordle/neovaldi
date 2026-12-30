@@ -131,10 +131,62 @@ import Testing
         folder.write("A.xcassets/v1.0/ok.colorset/Contents.json", color)
         folder.write("A.xcassets/Icons.old/Contents.json", #"{"properties":{"provides-namespace":true}}"#)
         folder.write("A.xcassets/Icons.old/ok.colorset/Contents.json", color)
-        folder.write("A.xcassets/heart.symbolset/Contents.json", "{}")
+        folder.write("A.xcassets/heart.dataset/Contents.json", "{}")
         let said = folder.compile("A.xcassets"), catalog = _AssetCatalog.of(folder.bundle)
         #expect(catalog.color("ok") != nil && catalog.color("Icons.old/ok") != nil)
-        #expect(said.contains("heart.symbolset: this kind") && !said.contains("v1.0") && !said.contains("Icons.old:"))
+        #expect(said.contains("heart.dataset: this kind") && !said.contains("v1.0") && !said.contains("Icons.old:"))
+    }
+
+    /// Two squares and a circle on a baseline at 200, as wide as 80 of 100, in the weights that a template has at least.
+    private static func template() -> String {
+        func group(_ name: String, _ x: Int, _ size: Int) -> String {
+            """
+            <g id="\(name)" transform="matrix(1 0 0 1 \(x) 200)">
+             <path class="hierarchical-0:secondary multicolor-0:systemRedColor" d="M10-\(size)h60v\(size)h-60z"/>
+             <path class="hierarchical-1:primary multicolor-1:custom" d="M20,-10 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0 Z"/>
+            </g>
+            """
+        }
+        return """
+            <svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><style>.multicolor-1:custom {fill:#00FF00}</style>
+            <g id="Guides"><line id="Baseline-S" x1="0" x2="800" y1="200" y2="200"/><line id="Capline-S" x1="0" x2="800" y1="130" y2="130"/>
+            <line id="left-margin-Regular-S" x1="300" x2="300" y1="0" y2="300"/><line id="right-margin-Regular-S" x1="380" x2="380" y1="0" y2="300"/></g>
+            <g id="Symbols">\(group("Ultralight-S", 100, 60))\(group("Regular-S", 300, 80))\(group("Black-S", 500, 100))</g></svg>
+            """
+    }
+    @Test func anAppDrawsItsOwnSymbols() {
+        let folder = Folder()
+        for (name, content) in [("mark", Self.template()), ("broken", "<svg"), ("bare", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>")] {
+            folder.write("A.xcassets/\(name).symbolset/Contents.json", #"{"symbols":[{"idiom":"universal","filename":"s.svg"}]}"#)
+            folder.write("A.xcassets/\(name).symbolset/s.svg", content)
+        }
+        let said = folder.compile("A.xcassets", "--swift", folder.url.appendingPathComponent("Assets.swift").path)
+        #expect(said.contains("broken.symbolset/s.svg") && said.contains("bare.symbolset/s.svg") && !said.contains("mark.symbolset"))
+        #expect(folder.text("Assets.swift").contains("static let mark = ImageResource(name: \"mark\""))
+        let bundle = folder.bundle, symbol = _AssetCatalog.of(bundle).symbol("mark")!
+        // A template of three weights has the others between them, and those of other scales are as much larger or smaller.
+        func top(_ weight: Font.Weight) -> CGFloat? { symbol.drawing(weight: weight.rawValue)?.drawing.top }
+        #expect(top(.regular) == -80 && top(.black) == -100 && top(.thin) == -65 && symbol.drawing()?.factor == 1.25)
+        #expect(symbol.drawing()?.drawing.width == 80)
+
+        let image = UIImage(named: "mark", in: bundle, compatibleWith: nil)
+        #expect(image?.isSymbolImage == true && image?.cgImage == nil && abs(image!.size.width - 17) < 0.01)
+        #expect(UIImage(named: "broken", in: bundle, compatibleWith: nil) == nil)
+
+        func colors(_ mode: SymbolRenderingMode?) -> [String] {
+            Screen { Image("mark", bundle: bundle).symbolRenderingMode(mode).foregroundStyle(.blue, .orange).font(.system(size: 100)) }.all.compactMap { $0.attributes["fillColor"] as? String }
+        }
+        func css(_ color: Color) -> String { color.resolved(in: EnvironmentValues()).css }
+        // One color for all of it is one shape.
+        #expect(colors(.monochrome) == [css(.blue)])
+        #expect(colors(.palette) == [css(.orange), css(.blue)])
+        #expect(colors(.multicolor) == [css(.red), css(Color(red: 0, green: 1, blue: 0))])
+
+        // It stands on the line of the letters beside it, and a screen reader says its name.
+        let line = Screen { HStack(alignment: .firstTextBaseline, spacing: 0) { Image("mark", bundle: bundle); Text(verbatim: "a"); Button {} label: { Image("mark", bundle: bundle) } }.font(.system(size: 100)) }
+        let drawn = line.all.first { $0.attributes["path"] != nil }!
+        #expect(drawn.frame.size == CGSize(width: 100, height: 100))
+        #expect(line.all.contains { ($0.attributes["accessibilityLabel"] as? String) == "mark" })
     }
 
     @Test func everySymbolCanBeCompiled() {

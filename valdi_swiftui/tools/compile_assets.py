@@ -3,7 +3,7 @@
 
     compile_assets.py <bundle folder> <catalog.xcassets>... [--swift <file>] [--module]
 
-writes `<bundle folder>/Assets.catalog`: the pictures, and `index.json`, which says what there is under which name. The folder is
+writes `<bundle folder>/Assets.catalog`: the pictures, the drawings of symbols, and `index.json`, which says what there is under which name. The folder is
 the app's own, beside its program, or that of a package's resources (`<package>_<target>.bundle`). Nothing is written when an
 option or a catalog is wrong.
 
@@ -20,6 +20,8 @@ import struct
 import sys
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
+
+import symbol_templates
 
 VERSION = 1
 FOLDER = "Assets.catalog"
@@ -45,7 +47,7 @@ TAKEN = {
 UNSEEN = {".appiconset", ".solidimagestack", ".launchimage"}
 # The other kinds that Xcode knows. Any other folder is a group, whatever dots are in its name.
 UNSUPPORTED = {
-    ".symbolset", ".dataset", ".arimageset", ".arobject", ".arresourcegroup", ".brandassets", ".complicationset", ".cubetextureset", ".gcdashboardimage",
+    ".dataset", ".arimageset", ".arobject", ".arresourcegroup", ".brandassets", ".complicationset", ".cubetextureset", ".gcdashboardimage",
     ".gcleaderboard", ".gcleaderboardset", ".iconset", ".imagestack", ".imagestacklayer", ".mipmapset", ".solidimagestacklayer", ".spriteatlas", ".sticker",
     ".stickerpack", ".stickersequence", ".stickersiconset", ".textureset",
 }
@@ -202,6 +204,10 @@ def in_srgb(color):
     return [red, green, blue, alpha]
 
 
+def system_color(name):
+    return next((known for known in (name, re.sub("Color$", "", name)) if known in SYSTEM_COLORS), None)
+
+
 # MARK: Catalogs
 
 def conditions(entry):
@@ -225,7 +231,7 @@ def conditions(entry):
 
 class Catalog:
     def __init__(self, problems):
-        self.problems, self.images, self.colors, self.files, self.accent = problems, {}, {}, {}, None
+        self.problems, self.images, self.symbols, self.colors, self.files, self.accent = problems, {}, {}, {}, {}, None
 
     def read(self, folder, namespace=""):
         for place in sorted(folder.iterdir()):
@@ -234,6 +240,8 @@ class Catalog:
             name = namespace + place.stem
             if place.suffix == ".imageset":
                 self.image(place, name)
+            elif place.suffix == ".symbolset":
+                self.symbol(place, name)
             elif place.suffix == ".colorset":
                 self.color(place, name)
             elif place.suffix in UNSEEN:
@@ -260,7 +268,7 @@ class Catalog:
         return name not in among
 
     def image(self, place, name):
-        if not self.is_new(self.images, place, name):
+        if not self.is_new(self.images, place, name) or not self.is_new(self.symbols, place, name):
             return
         contents = self.contents(place)
         made = {"files": []}
@@ -309,6 +317,24 @@ class Catalog:
         self.files[file] = content
         return file
 
+    def symbol(self, place, name):
+        if not self.is_new(self.images, place, name) or not self.is_new(self.symbols, place, name):
+            return
+        for entry in self.contents(place).get("symbols", []):
+            if not entry.get("filename") or conditions(entry) is None:
+                continue
+            file = place / entry["filename"]
+            if file.parent != place or not file.is_file():
+                self.problems(file, "is not there")
+                continue
+            try:
+                drawings = symbol_templates.symbol(file.read_bytes(), system_color)
+            except ValueError as error:
+                self.problems(file, str(error))
+                continue
+            self.symbols[name] = self.keep(name, {}, 1, ".symbol.json", json.dumps(drawings, separators=(",", ":")).encode())
+            return
+
     def color(self, place, name):
         if not self.is_new(self.colors, place, name):
             return
@@ -320,9 +346,8 @@ class Catalog:
             if color.get("platform", "ios") not in ("ios", "universal"):
                 continue
             if "reference" in color:
-                system = color["reference"]
-                system = system if system in SYSTEM_COLORS else re.sub("Color$", "", system)
-                if system in SYSTEM_COLORS:
+                system = system_color(color["reference"])
+                if system:
                     made.append({"system": system, **only})
                 else:
                     self.problems(place, f"there is no color {color['reference']} on iOS")
@@ -343,7 +368,7 @@ class Catalog:
         folder.mkdir(parents=True)
         for file, content in self.files.items():
             (folder / file).write_bytes(content)
-        index = {"version": VERSION, "images": self.images, "colors": self.colors}
+        index = {"version": VERSION, "images": self.images, "symbols": self.symbols, "colors": self.colors}
         if self.accent:
             index["accent"] = self.accent
         (folder / "index.json").write_text(json.dumps(index, ensure_ascii=False, sort_keys=True, separators=(",", ":")), encoding="utf-8")
@@ -426,7 +451,7 @@ def swift(catalog, is_module, problems):
         if body:
             lines.extend([f"extension {head} {{", *body, "}", ""])
 
-    colors, images = tree(catalog.colors, "Color", problems), tree(catalog.images, "Image", problems)
+    colors, images = tree(catalog.colors, "Color", problems), tree({**catalog.images, **catalog.symbols}, "Image", problems)
     extension("ColorResource", put(colors, lambda name, path, asset: f"static let {name} = ColorResource(name: {asset}, bundle: resourceBundle)"))
     extension("ImageResource", put(images, lambda name, path, asset: f"static let {name} = ImageResource(name: {asset}, bundle: resourceBundle)"))
     extension("SwiftUI.Color", put(colors, lambda name, path, asset: f"static var {name}: SwiftUI.Color {{ SwiftUI.Color(ColorResource{path}) }}", TAKEN["Color"]))
@@ -460,7 +485,7 @@ def main():
             given.swift.write_text(text, encoding="utf-8")
     for line in problems.lines:
         print(f"warning: {line}", file=sys.stderr)
-    print(f"{folder}: {len(made.images)} images in {len(made.files)} files, {len(made.colors)} colors")
+    print(f"{folder}: {len(made.images)} images in {len(made.files) - len(made.symbols)} files, {len(made.symbols)} symbols, {len(made.colors)} colors")
 
 
 if __name__ == "__main__":

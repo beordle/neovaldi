@@ -31,12 +31,13 @@ open class UIImage: NSObject, @unchecked Sendable {
     /// Nil if neither a catalog nor a file of the app is called so.
     public convenience init?(named name: String) { self.init(named: name, in: nil, compatibleWith: nil) }
     public convenience init?(named name: String, in bundle: Bundle?, compatibleWith traitCollection: UITraitCollection?) {
-        guard _AssetCatalog.of(bundle).picture(name, .init(traitCollection ?? .current)) != nil else { return nil }
+        let catalog = _AssetCatalog.of(bundle)
+        guard catalog.symbol(name) != nil || catalog.picture(name, .init(traitCollection ?? .current)) != nil else { return nil }
         self.init(_content: .asset(name, bundle ?? .main, traitCollection))
     }
     /// Empty if it is not there after all, which the log says.
     public convenience init(resource: ImageResource) {
-        let isThere = _AssetCatalog.of(resource.bundle).expectedPicture(resource.name, .init(.current)) != nil
+        let catalog = _AssetCatalog.of(resource.bundle), isThere = catalog.symbol(resource.name) != nil || catalog.expectedPicture(resource.name, .init(.current)) != nil
         self.init(_content: isThere ? .asset(resource.name, resource.bundle, nil) : .nothing)
     }
 
@@ -47,6 +48,7 @@ open class UIImage: NSObject, @unchecked Sendable {
         case .asset(let name, let bundle, let traits): _AssetCatalog.of(bundle).picture(name, .init(traits ?? .current))
         }
     }
+    private var ownSymbol: _AssetCatalog.Symbol? { if case .asset(let name, let bundle, _) = _content { _AssetCatalog.of(bundle).symbol(name) } else { nil } }
     /// Nil for a symbol, which is drawn anew in each size.
     open var cgImage: CGImage? { picture?.image }
     /// How many pixels make a point.
@@ -54,10 +56,12 @@ open class UIImage: NSObject, @unchecked Sendable {
     /// In points.
     open var size: CGSize {
         if case .symbol(_, let size) = _content { return size }
+        // As large as it is beside the text of a body.
+        if let (drawing, factor) = ownSymbol?.drawing() { return CGSize(width: drawing.width * factor * 0.17, height: (drawing.bottom - drawing.top) * factor * 0.17) }
         guard let picture else { return .zero }
         return CGSize(width: CGFloat(picture.image.width) / picture.scale, height: CGFloat(picture.image.height) / picture.scale)
     }
-    open var isSymbolImage: Bool { if case .symbol = _content { true } else { false } }
+    open var isSymbolImage: Bool { if case .symbol = _content { true } else { ownSymbol != nil } }
     open func withRenderingMode(_ renderingMode: RenderingMode) -> UIImage {
         let image = UIImage(_content: _content)
         image.renderingMode = renderingMode

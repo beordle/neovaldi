@@ -100,6 +100,12 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
         }
         self.init(color(light, opacity.0), color(dark, opacity.1))
     }
+    /// A layer's own in a symbol of an app: of the system, or `#rrggbb`.
+    nonisolated init?(ofSymbol name: String) {
+        if let system = _SystemColors.all[name] { self.init(system) } else if name.hasPrefix("#"), let hex = UInt32(name.dropFirst(), radix: 16) {
+            self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
+        } else { return nil }
+    }
     nonisolated init(_ shades: _ColorShades) {
         func color(_ shade: SIMD4<Double>) -> RGBA { RGBA(red: shade.x, green: shade.y, blue: shade.z, opacity: shade.w) }
         self.init(color(shades.light), color(shades.dark))
