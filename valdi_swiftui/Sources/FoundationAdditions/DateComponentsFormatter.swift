@@ -47,7 +47,7 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
     private static let units: [(unit: NSCalendar.Unit, component: Calendar.Component, name: String, count: WritableKeyPath<DateComponents, Int?>)] = [
         (.year, .year, "year", \.year), (.month, .month, "month", \.month), (.weekOfMonth, .weekOfYear, "week", \.weekOfYear), (.day, .day, "day", \.day),
         (.hour, .hour, "hour", \.hour), (.minute, .minute, "minute", \.minute), (.second, .second, "second", \.second)]
-    private typealias Part = (unit: NSCalendar.Unit, name: String, count: Int)
+    private typealias Part = (unit: NSCalendar.Unit, name: String, count: Double)
 
     open func string(from startDate: Date, to endDate: Date) -> String? {
         let allowed = Self.units.filter { allowedUnits.isEmpty ? $0.unit != .weekOfMonth : allowedUnits.contains($0.unit) || $0.unit == .weekOfMonth && allowedUnits.contains(.weekOfYear) }
@@ -55,7 +55,7 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
         let isBefore = endDate < startDate
         func parts(_ units: ArraySlice<(unit: NSCalendar.Unit, component: Calendar.Component, name: String, count: WritableKeyPath<DateComponents, Int?>)>) -> [Part] {
             let between = (calendar ?? .current).dateComponents(Set(units.map(\.component)), from: min(startDate, endDate), to: max(startDate, endDate))
-            return units.map { ($0.unit, $0.name, between[keyPath: $0.count] ?? 0) }
+            return units.map { ($0.unit, $0.name, Double(between[keyPath: $0.count] ?? 0)) }
         }
         var all = parts(allowed[...])
         // One of the largest and something of the next is that many of the next, up to a hundred of them.
@@ -70,7 +70,8 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
         }.map(\.element)
         if kept.isEmpty { kept = [all[all.count - 1]] }
         if maximumUnitCount > 0 { kept = Array(kept.prefix(maximumUnitCount)) }
-        if isBefore { kept[0].count.negate() }
+        // The sign stands before all of it, also where that begins with none of a unit: there is a negative zero for that.
+        if isBefore, kept.contains(where: { $0.count > 0 }) { kept[0].count.negate() }
         return isPositional ? positional(kept, isPadded: isPadded) : written(kept, unitsStyle)
     }
     /// That many seconds from the reference date on.
@@ -103,11 +104,11 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
     private func written(_ parts: [Part], _ style: UnitsStyle) -> String {
         let width = switch style { case .full, .spellOut: "full-name"; case .short, .brief: "short"; default: "narrow" }
         var texts = parts.map { part -> String in
-            guard let written = MeasurementFormatter.written(Double(part.count), "unit/\(part.name) unit-width-\(width)", locale.identifier) else { return "\(part.count) \(part.name)" }
+            guard let written = MeasurementFormatter.written(part.count, "unit/\(part.name) unit-width-\(width)", locale.identifier) else { return "\(part.count.formatted()) \(part.name)" }
             guard style == .spellOut else { return written.text }
             let speller = NumberFormatter()
             (speller.locale, speller.numberStyle) = (locale, .spellOut)
-            return written.text.replacingCharacters(in: written.number, with: speller.string(from: NSNumber(value: part.count)) ?? "\(part.count)")
+            return written.text.replacingCharacters(in: written.number, with: speller.string(from: NSNumber(value: part.count)) ?? part.count.formatted())
         }
         if style == .brief { texts = texts.map { $0.filter { !$0.isWhitespace } } }
         guard texts.count > 1 else { return texts[0] }
