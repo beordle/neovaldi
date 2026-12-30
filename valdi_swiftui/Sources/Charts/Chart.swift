@@ -99,7 +99,7 @@ struct ChartFrame: View {
             let geometry = PlotGeometry(model, seen ?? CGSize(width: plot.width * times.width, height: plot.height * times.height), x: x?.dimension, y: y?.dimension)
             ForEach(all, id: \.self) { id in
                 let note = model.marks[id.mark].notes[id.note]
-                note.content(AnnotationContext(targetSize: note.isMeasuring ? geometry.form(id.mark)?.box.size ?? .zero : .zero)).layoutValue(key: Role.self, value: .note(id.mark, id.note))
+                note.content(AnnotationContext(targetSize: note.isMeasuring ? geometry.target(id.mark)?.size ?? .zero : .zero)).layoutValue(key: Role.self, value: .note(id.mark, id.note))
             }
         }
     }
@@ -197,7 +197,7 @@ private struct MaskMarks: View {
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize { geometry.size }
         func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
             for subview in subviews {
-                guard case .note(let index, let number) = subview[Role.self], let box = geometry.form(index)?.box else { subview.leaveOut(); continue }
+                guard case .note(let index, let number) = subview[Role.self], let box = geometry.target(index) else { subview.leaveOut(); continue }
                 let mark = geometry.model.marks[index], place = ChartLayout.place(subview.sizeThatFits(.unspecified), mark.notes[number], box, isSector: mark.kind == .sector)
                 subview.place(at: CGPoint(x: bounds.minX + place.minX, y: bounds.minY + place.minY), proposal: .unspecified)
             }
@@ -208,7 +208,7 @@ private struct MaskMarks: View {
         Pieces(pieces: geometry.pieces(), geometry: geometry).overlay(alignment: .topLeading) {
             Notes(geometry: geometry) {
                 ForEach(all, id: \.self) { id in
-                    marks[id.mark].notes[id.note].content(AnnotationContext(targetSize: geometry.form(id.mark)?.box.size ?? .zero)).layoutValue(key: Role.self, value: .note(id.mark, id.note))
+                    marks[id.mark].notes[id.note].content(AnnotationContext(targetSize: geometry.target(id.mark)?.size ?? .zero)).layoutValue(key: Role.self, value: .note(id.mark, id.note))
                 }
             }
         }

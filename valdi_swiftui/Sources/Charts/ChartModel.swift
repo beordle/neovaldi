@@ -77,7 +77,7 @@ final class ChartModel {
     static let lineStyles = [[], [6, 4], [2, 3], [8, 3, 2, 3], [10, 5], [4, 2, 1, 2]].map { StrokeStyle(lineWidth: 2, lineJoin: .round, dash: $0) }
     static let heat = [Color.blue.opacity(0.15), .blue].map(StyleBox.init)
     /// The area of a point that has no other.
-    static let symbolArea: CGFloat = 36
+    static let symbolArea: CGFloat = 50
 
     @MainActor convenience init(_ content: some ChartContent, _ settings: ChartSettings = ChartSettings(), locale: Locale = .current, calendar: Calendar = .current) {
         let collector = _MarkCollector()

@@ -150,6 +150,15 @@ struct PlotGeometry {
         }
     }
 
+    /// What an annotation stands beside: of a point all of its symbol.
+    func target(_ index: Int) -> CGRect? {
+        guard let form = form(index) else { return nil }
+        guard case .point(let point) = form else { return form.box }
+        let mark = model.marks[index]
+        guard case .shape(let shape) = symbol(mark) ?? .shape(BasicChartSymbolShape.circle) else { return form.box }
+        return symbolBox(mark, shape, around: point)
+    }
+
     // MARK: Looks
 
     /// The paint of a mark: its own, or that of its value, or the first of all.
@@ -183,8 +192,11 @@ struct PlotGeometry {
         mark.line ?? mark.lineValue.flatMap { model.lines?.look($0.datum) } ?? StrokeStyle(lineWidth: mark.kind == .rule ? 1 : 2, lineCap: mark.kind == .rule ? .butt : .round, lineJoin: .round)
     }
     func symbolPath(_ mark: Mark, _ symbol: any ChartSymbolShape, around point: CGPoint) -> Path {
-        if case .box(let size)? = mark.symbolSize { return symbol.path(in: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)) }
-        return symbol.path(in: symbol.box(area(mark), around: point))
+        symbol.path(in: symbolBox(mark, symbol, around: point))
+    }
+    private func symbolBox(_ mark: Mark, _ symbol: any ChartSymbolShape, around point: CGPoint) -> CGRect {
+        if case .box(let size)? = mark.symbolSize { return CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height) }
+        return symbol.box(area(mark), around: point)
     }
     func area(_ mark: Mark) -> CGFloat {
         if case .area(let area)? = mark.symbolSize { return area }

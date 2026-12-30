@@ -5,13 +5,11 @@ struct AxisLine: View {
     let axis: Axis
     /// Without one it is thin: from side to side solid, and upright dashed, so that one that an app draws solid stands out.
     var stroke: StrokeStyle?
-    /// Goes on where the line of the plot ends, and not from there.
-    var isTick = false
     let style: StyleBox?
     @Environment(\.displayScale) private var displayScale
     /// It takes no more room than its thickness across.
     var body: some View {
-        LineShape(isUpright: axis == .horizontal, width: width, stroke: stroke, isTick: isTick).fill(style?.shown ?? AnyShapeStyle(Color.gridLine))
+        LineShape(isUpright: axis == .horizontal, width: width, stroke: stroke).fill(style?.shown ?? AnyShapeStyle(Color.gridLine))
             .frame(width: axis == .horizontal ? width : nil, height: axis == .horizontal ? nil : width)
             .accessibilityHidden(true)
     }
@@ -19,13 +17,12 @@ struct AxisLine: View {
     private var width: CGFloat { stroke.map { max($0.lineWidth, 0.1) } ?? (0.5 * max(displayScale, 1)).rounded(.up) / max(displayScale, 1) }
 }
 private struct LineShape: Shape {
-    let isUpright: Bool, width: CGFloat, stroke: StrokeStyle?, isTick: Bool
+    let isUpright: Bool, width: CGFloat, stroke: StrokeStyle?
     func path(in rect: CGRect) -> Path {
         guard let stroke else {
-            // A short one would be no more than a dot. The dashes are counted from where the plot ends, on both sides of it.
+            // A short one would be no more than a dot. The dashes are counted from the top.
             guard isUpright, rect.height > 8 else { return Path(rect) }
-            let ends = [rect.minY, rect.maxY].map { CGPoint(x: rect.midX, y: $0) }
-            return Path { $0.move(to: ends[isTick ? 0 : 1]); $0.addLine(to: ends[isTick ? 1 : 0]) }.strokedPath(StrokeStyle(lineWidth: width, dash: [2, 2], dashPhase: isTick ? 2 : 0))
+            return Path { $0.move(to: CGPoint(x: rect.midX, y: rect.minY)); $0.addLine(to: CGPoint(x: rect.midX, y: rect.maxY)) }.strokedPath(StrokeStyle(lineWidth: width, dash: [2, 2]))
         }
         let (from, to) = isUpright ? (CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.midX, y: rect.maxY)) : (CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY))
         return stroke.boxes(from: from, to: to) ?? Path { $0.move(to: from); $0.addLine(to: to) }.strokedPath(stroke)
@@ -70,7 +67,7 @@ struct AxisView: View {
         let content = AxisLayout(edge: group.edge, preset: group.preset, values: group.values, dimension: dimension, room: room, offsets: items.map(\.part.offset)) {
             ForEach(items) { item in
                 switch item.part.kind {
-                case .tick(_, _, let stroke): AxisLine(axis: axis, stroke: stroke, isTick: true, style: item.part.style).layoutValue(key: AxisLayout.Key.self, value: (item.value, item.part.kind))
+                case .tick(_, _, let stroke): AxisLine(axis: axis, stroke: stroke, style: item.part.style).layoutValue(key: AxisLayout.Key.self, value: (item.value, item.part.kind))
                 case .label(let label):
                     self.label(label, group.values[item.value].value.datum, item.part).layoutValue(key: AxisLayout.Key.self, value: (item.value, item.part.kind))
                 case .grid: EmptyView()
@@ -243,7 +240,7 @@ struct AxisLayout: Layout {
             switch tick.length.kind {
             case .label(let more): extent = max((reach[tick.value] ?? 0) + more, 0)
             case .longestLabel(let more): extent = max(longest + more, 0)
-            case .automatic where tickLength(tick.length) == nil: extent = longest
+            case .automatic where tickLength(tick.length) == nil: extent = longest.rounded(.up)
             default: break
             }
             let width = subviews[tick.index].sizeThatFits(.unspecified)

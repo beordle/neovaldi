@@ -126,7 +126,8 @@ import Testing
             .chartXScale(domain: 0...10).chartYScale(domain: 0...10).chartXAxis(.hidden).chartYAxis(.hidden)
         }
         let note = screen.text("note")
-        #expect(abs(note.midX - 170) < 0.6 && abs(note.maxY - 110) < 0.6, "\(note)")
+        // Above all of the point, which is 5 high.
+        #expect(abs(note.midX - 170) < 0.6 && abs(note.maxY - 107.5) < 0.6, "\(note)")
     }
     /// Without a size to go by it is as wide as it is high.
     @Test func aChartHasASize() {

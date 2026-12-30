@@ -176,7 +176,7 @@ struct ChartLayout: Layout {
         guard !notes.isEmpty, plot.width > 0, plot.height > 0 else { return inside }
         let geometry = PlotGeometry(model, plot, x: x?.dimension, y: y?.dimension)
         for (size, note, index) in notes {
-            guard let box = geometry.form(index)?.box, let edge = note.position.edge(.top) else { continue }
+            guard let box = geometry.target(index), let edge = note.position.edge(.top) else { continue }
             let mark = model.marks[index], strategy = edge.isVertical ? note.overflow.x : note.overflow.y
             switch strategy.way { case .automatic, .padScale: break; default: continue }
             // Only what goes with the scale gets out of the way when that shrinks.
@@ -195,7 +195,7 @@ struct ChartLayout: Layout {
         let inside = room.inside, region = CGSize(width: max(plot.width - inside.leading - inside.trailing, 0), height: max(plot.height - inside.top - inside.bottom, 0))
         let geometry = PlotGeometry(model, region, x: x?.dimension, y: y?.dimension, plot: CGRect(x: -inside.leading, y: -inside.top, width: plot.width, height: plot.height))
         for (subview, note, index) in notes {
-            guard let box = geometry.form(index)?.box.offsetBy(dx: plot.minX + inside.leading, dy: plot.minY + inside.top) else { subview.leaveOut(); continue }
+            guard let box = geometry.target(index)?.offsetBy(dx: plot.minX + inside.leading, dy: plot.minY + inside.top) else { subview.leaveOut(); continue }
             let size = subview.sizeThatFits(.unspecified)
             var place = Self.place(size, note, box, isSector: model.marks[index].kind == .sector)
             /// Moves it inside, or as far as it goes.
