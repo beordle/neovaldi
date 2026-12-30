@@ -21,6 +21,8 @@ swift build --package-path "$package" --scratch-path "$scratch" --swift-sdk "$sd
 
 mkdir -p "$out"
 cp -RL "$here/../valdi_glass/web/." "$out/"
+mkdir -p "$out/licenses"
+cp -RL "$here/licenses/." "$out/licenses/"
 cp "$(find -L "$scratch" -path '*elease*' -name "$product.wasm" -print -quit)" "$out/app.wasm"
 fill() { # <name of the meta element> <content>
     sed -i.orig "s|<meta name=\"$1\" content=\"\" />|<meta name=\"$1\" content=\"$2\" />|" "$out/index.html"

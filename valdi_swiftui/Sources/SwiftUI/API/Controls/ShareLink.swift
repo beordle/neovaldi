@@ -3,10 +3,36 @@ import Foundation
 /// What is shared is called this. The engine hands a file to the system, which shows it by its name and has no place for a picture.
 public struct SharePreview<Image: Transferable, Icon: Transferable> { let title: String }
 extension SharePreview where Image == Never, Icon == Never {
-    public init(_ title: Text) { self.title = title.text }
-    public init(_ titleKey: LocalizedStringKey) { self.init(Text(titleKey)) }
+    public init(_ title: Text) { self.init(title: title.text) }
+    public init(_ titleKey: LocalizedStringKey) { self.init(title: Text(titleKey).text) }
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S) { self.init(Text(title)) }
+    public init(_ titleResource: LocalizedStringResource) { self.init(title: Text(titleResource).text) }
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S) { self.init(title: String(title)) }
+}
+extension SharePreview where Icon == Never {
+    public init(_ title: Text, image: Image) { self.init(title: title.text) }
+    public init(_ titleKey: LocalizedStringKey, image: Image) { self.init(title: Text(titleKey).text) }
+    @_disfavoredOverload
+    public init(_ titleResource: LocalizedStringResource, image: Image) { self.init(title: Text(titleResource).text) }
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, image: Image) { self.init(title: String(title)) }
+}
+extension SharePreview where Image == Never {
+    public init(_ title: Text, icon: Icon) { self.init(title: title.text) }
+    public init(_ titleKey: LocalizedStringKey, icon: Icon) { self.init(title: Text(titleKey).text) }
+    @_disfavoredOverload
+    public init(_ titleResource: LocalizedStringResource, icon: Icon) { self.init(title: Text(titleResource).text) }
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, icon: Icon) { self.init(title: String(title)) }
+}
+extension SharePreview {
+    public init(_ title: Text, image: Image, icon: Icon) { self.init(title: title.text) }
+    public init(_ titleKey: LocalizedStringKey, image: Image, icon: Icon) { self.init(title: Text(titleKey).text) }
+    @_disfavoredOverload
+    public init(_ titleResource: LocalizedStringResource, image: Image, icon: Icon) { self.init(title: Text(titleResource).text) }
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, image: Image, icon: Icon) { self.init(title: String(title)) }
 }
 
 /// Opens the system's share sheet. It takes files: a file goes as it is, and links and texts as one document, which begins with

@@ -51,3 +51,13 @@ The effect package `valdi_glass/effects/dissolve` contains a shader adapted from
 | Project | Source | What is adapted | Where |
 |---------|--------|-----------------|-------|
 | GL Transitions | https://github.com/gl-transitions/gl-transitions | `PerlinDissolve` by Rich Harris | `valdi_glass/effects/dissolve/effect.wgsl` |
+
+## Swift programs
+
+A program built with `valdi_swiftui` for the web contains these libraries of the Swift toolchain. They are not copied into this repository; whoever publishes such a program passes their licenses on, which are in `valdi_swiftui/licenses`.
+
+| Project | Source | License |
+|---------|--------|---------|
+| Swift standard library and runtime | https://github.com/swiftlang/swift | Apache License 2.0 with Runtime Library Exception (`Swift.txt`) |
+| Foundation | https://github.com/swiftlang/swift-foundation, https://github.com/swiftlang/swift-corelibs-foundation | Apache License 2.0 (`Foundation.txt`) |
+| ICU, which Foundation contains | https://github.com/swiftlang/swift-foundation-icu | Unicode License V3 and those of its data (`ICU.txt`) |

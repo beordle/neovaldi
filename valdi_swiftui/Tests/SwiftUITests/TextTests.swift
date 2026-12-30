@@ -148,6 +148,25 @@ import Testing
         #expect(try String(contentsOf: names, encoding: .utf8).contains(#"static var myTitle: LocalizedStringResource { LocalizedStringResource("MY_TITLE", defaultValue: "The \"title\"", table: "Localizable") }"#))
     }
 
+    @Test func measurementsAreWrittenAsARegionDoes() {
+        func say<U: Dimension>(_ value: Double, _ unit: U, _ style: Measurement<U>.FormatStyle, _ locale: String) -> String { style.locale(Locale(identifier: locale)).format(Measurement(value: value, unit: unit)) }
+        #expect(say(1234.5, UnitArea.squareKilometers, .measurement(width: .abbreviated, usage: .asProvided), "en_US") == "1,234.5 km²")
+        #expect(say(1234.5, UnitArea.squareKilometers, .measurement(width: .abbreviated, usage: .asProvided), "zh_CN") == "1,234.5平方公里")
+        #expect(say(8848, UnitLength.meters, .measurement(width: .wide, usage: .asProvided), "de_DE") == "8.848 Meter")
+        #expect(say(100, UnitLength.kilometers, .measurement(width: .abbreviated, usage: .road), "en_US") == "62 mi" && say(100, UnitLength.kilometers, .measurement(width: .abbreviated, usage: .road), "zh_CN") == "100公里")
+        #expect(say(20, UnitTemperature.celsius, .measurement(width: .abbreviated, usage: .weather), "en_US") == "68°F" && say(20, UnitTemperature.celsius, .measurement(width: .narrow, hidesScaleName: true), "en_US") == "68°")
+        #expect(say(-1234.567, UnitLength.meters, .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(1))), "de_DE") == "-1.234,6 m")
+        #expect(say(3, UnitLength(symbol: "ell", converter: UnitConverterLinear(coefficient: 1.1)), .measurement(width: .wide), "en_US") == "3\u{A0}ell")
+        var environment = EnvironmentValues()
+        environment.locale = Locale(identifier: "zh_CN")
+        #expect(Text(Measurement(value: 5, unit: UnitLength.kilometers), format: .measurement(width: .abbreviated, usage: .asProvided)).string(in: environment) == "5公里")
+        // The library knows those of odd names too.
+        let units: [Measurement<Dimension>] = [UnitLength.fathoms, UnitPressure.inchesOfMercury, UnitVolume.metricCups, UnitFuelEfficiency.litersPer100Kilometers, UnitMass.stones, UnitArea.acres, UnitEnergy.kilowattHours, UnitAcceleration.gravity]
+            .map { Measurement(value: 2, unit: $0) }
+        #expect(units.map { $0.formatted(.measurement(width: .wide, usage: .asProvided).locale(Locale(identifier: "en_US"))) }
+            == ["2 fathoms", "2 inches of mercury", "2 metric cups", "2 liters per 100 kilometers", "2 stones", "2 acres", "2 kilowatt-hours", "2 g-force"])
+    }
+
     @Test func aResourceIsShownAsAKeyIs() {
         let screen = Screen { VStack { Text(LocalizedStringResource("**B** \(1234)")); Text(LocalizedStringResource("[a](https://a.b)")) } }
         #expect(screen.texts == ["B", " 1,234", "a"] && attribute(screen, "B", "font") as? String == "system-bold 17.0")
