@@ -1,5 +1,5 @@
-// OpenCombine has the interface of Apple's Combine.
-@_exported import OpenCombine
+// OpenCombine has the interface of Apple's Combine, and `ObservableObjects`, which brings it along, what stands in place of a part of it.
+@_exported import ObservableObjects
 #if !os(WASI)
 @_exported import OpenCombineFoundation
 #endif

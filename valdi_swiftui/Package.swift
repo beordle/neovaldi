@@ -19,15 +19,17 @@ let package = Package(
     ],
     dependencies: [.package(url: "https://github.com/OpenCombine/OpenCombine", from: "0.14.0"), .package(path: "web_system")],
     targets: [
+        // The part of Combine that Foundation brings along: objects that are observed.
+        .target(name: "ObservableObjects", dependencies: ["OpenCombine"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Apple's Combine by its name, for systems that have none. What OpenCombine adds to Foundation needs
         // more of it than a web page has; what can be there is in `RunLoop+Scheduler.swift`.
-        .target(name: "Combine", dependencies: ["OpenCombine", .product(name: "OpenCombineFoundation", package: "OpenCombine",
+        .target(name: "Combine", dependencies: ["OpenCombine", "ObservableObjects", .product(name: "OpenCombineFoundation", package: "OpenCombine",
                                                                              condition: .when(platforms: [.linux, .android, .windows, .macOS, .iOS])),
                                                  .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi])),
                                                  .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // What Apple's Foundation has and the open one has not: texts looked up in the app's languages, Markdown, and objects that can be observed.
-        .target(name: "FoundationAdditions", dependencies: ["Combine", .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi])), .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)], linkerSettings: [.linkedLibrary("_FoundationICU", .when(platforms: [.linux, .wasi, .android]))]),
+        .target(name: "FoundationAdditions", dependencies: ["Combine", "ObservableObjects", .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi])), .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)], linkerSettings: [.linkedLibrary("_FoundationICU", .when(platforms: [.linux, .wasi, .android]))]),
         // Kinds of files by their identifiers, for systems that have no such module.
         .target(name: "UniformTypeIdentifiers"),
         // What can be given from one place to another, and in which forms.

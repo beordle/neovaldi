@@ -79,4 +79,59 @@ private final class Model: ObservableObject {
         screen.session.update()
         #expect(screen.texts.contains("none"))
     }
+
+    /// Whoever listens to a property hears its value at once, and then each new one while the property still has the old.
+    @Test func aPublishedPropertyTellsOfEachValue() {
+        final class Pair: ObservableObject { @Published var a = 1; @Published var b = 0 }
+        let pair = Pair()
+        var heard: [[Int]] = [], changes = 0
+        let watches = [pair.$a.sink { heard.append([$0, pair.a]) }, pair.objectWillChange.sink { changes += 1 }]
+        pair.a = 2
+        #expect(heard == [[1, 1], [2, 1]] && changes == 1)
+        pair.$a.map { $0 * 10 }.assign(to: &pair.$b)
+        #expect(pair.b == 20 && changes == 2)
+        pair.a = 3
+        #expect(pair.b == 30 && pair.a == 3 && changes == 4)
+        watches.forEach { $0.cancel() }
+        weak var gone: Pair?
+        do { let other = Pair(); other.$a.assign(to: &other.$b); gone = other }
+        #expect(gone == nil)
+    }
+    /// One that has nothing `@Published` says by itself when it changes, to whoever asked for its publisher before.
+    @Test func anObjectWithoutPublishedPropertiesTellsOfItsChanges() {
+        final class Settings: ObservableObject {
+            private var raw = "a"
+            var name: String { get { raw } set { objectWillChange.send(); raw = newValue } }
+        }
+        class Base: ObservableObject { @Published var count = 0 }
+        final class Derived: Base { var other = 0 }
+        struct Page: View {
+            @StateObject private var settings = Settings()
+            @StateObject private var derived = Derived()
+            var body: some View {
+                VStack {
+                Text(verbatim: "\(settings.name) \(derived.count) \(derived.other)")
+                Picker("name", selection: $settings.name) { ForEach(["a", "b"], id: \.self) { Text(verbatim: "is \($0)") } }.pickerStyle(.segmented)
+                Button("more") { derived.count += 1 }
+                Button("other") { derived.objectWillChange.send(); derived.other += 1 }
+                }
+            }
+        }
+        let screen = Screen { Page() }
+        screen.send("onTap", to: "is b")
+        #expect(screen.texts[0] == "b 0 0")
+        screen.send("onTap", to: "more")
+        screen.send("onTap", to: "other")
+        #expect(screen.texts[0] == "b 1 1")
+        let one = Settings(), two = Derived()
+        #expect(one.objectWillChange === one.objectWillChange && two.objectWillChange === two.objectWillChange && one.objectWillChange !== Settings().objectWillChange)
+        // Each object has its own, also where one that is gone stood before.
+        for _ in 0..<300 {
+            var told = 0
+            let object = Settings(), watch = object.objectWillChange.sink { told += 1 }
+            object.name = "b"
+            #expect(told == 1)
+            watch.cancel()
+        }
+    }
 }
