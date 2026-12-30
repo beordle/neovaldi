@@ -47,7 +47,7 @@ struct SectionStack<Content: View>: ContainerView {
         var gaps: [CGFloat] = []
         for (index, section) in sections.enumerated() {
             let own = section.settings.listSectionSpacing, before = index > 0 ? sections[index - 1].settings.listSectionSpacing : nil
-            let around = !section.read().header.isEmpty ? usual.headerGap : index == 0 ? usual.gap : sections[index - 1].read().footer.isEmpty ? usual.headlessGap : usual.footerGap
+            let around = !section.read().header.isEmpty ? index == 0 ? usual.firstHeaderGap ?? usual.headerGap : usual.headerGap : index == 0 ? usual.gap : sections[index - 1].read().footer.isEmpty ? usual.headlessGap : usual.footerGap
             gaps.append(index == 0 ? around : own ?? before ?? around)
         }
         return gaps + [last.settings.listSectionSpacing.map { min($0, usual.gap) } ?? usual.gap]
@@ -100,12 +100,13 @@ struct SectionID: Hashable { let element: UInt32 }
 /// A header, rows on one card with lines between them, and a footer.
 @MainActor class SectionItem: LayoutItem {
     /// Above and below what a row shows.
-    private static let inset: CGFloat = 15, headerGap: CGFloat = 6, footerGap: CGFloat = 8
+    private static let footerGap: CGFloat = 8
     /// What stands before and after the rows while they are edited.
     private static let markRoom: CGFloat = 38, gripRoom: CGFloat = 36, endGap: CGFloat = 12
     private let environment: () -> EnvironmentValues
     var settings: EnvironmentValues { environment() }
     private var side: CGFloat { environment().listLook.inset }
+    private var room: CGFloat { environment().listLook.rowInset }
     var read: () -> (header: [LayoutItem], rows: [LayoutItem], footer: [LayoutItem])
     private lazy var header = OverlapItem(graph, .leading) { [unowned self] in read().header }
     private lazy var footer = OverlapItem(graph, .leading) { [unowned self] in read().footer }
@@ -141,10 +142,10 @@ struct SectionID: Hashable { let element: UInt32 }
         var height: CGFloat = 0
     }
     private func insets(_ traits: RowTraits) -> EdgeInsets {
-        EdgeInsets(top: traits.insets.top ?? Self.inset, leading: (traits.insets.leading ?? side) + traits.indent, bottom: traits.insets.bottom ?? Self.inset, trailing: traits.insets.trailing ?? side)
+        EdgeInsets(top: traits.insets.top ?? room, leading: (traits.insets.leading ?? side) + traits.indent, bottom: traits.insets.bottom ?? room, trailing: traits.insets.trailing ?? side)
     }
     private func arrange(_ width: CGFloat) -> Arrangement {
-        let (above, rows, below) = read(), environment = environment(), margins = environment.listSectionMargins, margin = environment.listLook.margin
+        let (above, rows, below) = read(), environment = environment(), margins = environment.listSectionMargins, margin = environment.listLook.margin(width)
         let left = margins.leading ?? margin, right = margins.trailing ?? margin, inside = max(width - left - right, 0)
         let isEditing = environment.editMode?.wrappedValue.isEditing == true, selection = environment.listSelection
         let note = ProposedViewSize(width: max(inside - 2 * side, 0), height: nil)
@@ -152,7 +153,7 @@ struct SectionID: Hashable { let element: UInt32 }
         if !above.isEmpty {
             let size = header.measure(note), height = max(size.height, environment.defaultMinListHeaderHeight ?? 0)
             result.header = CGRect(x: left + side, y: y + height - size.height, width: size.width, height: size.height)
-            y += height + Self.headerGap
+            y += height + environment.listLook.headerEnd
         }
         let top = y
         for (index, item) in rows.enumerated() {
@@ -237,19 +238,22 @@ struct SectionID: Hashable { let element: UInt32 }
             card.add(row.item.elementID(purpose), "view", CGRect(x: start, y: y, width: max(end - start, 0), height: thin), ["background": .string((tint ?? Color.rowSeparator).resolved(in: environment).css), "touchEnabled": .bool(false)])
         }
         guard !look.isOpenRows, moved == nil else { return }
-        for (above, row) in zip(places.rows, places.rows.dropFirst()) where above.traits.lines.bottom != .hidden && row.traits.lines.top != .hidden {
+        /// The box of the row that is chosen stands free.
+        func stands(_ row: Row) -> Bool { look.chosenCorner > 0 && isChosen(row, environment) }
+        for (above, row) in zip(places.rows, places.rows.dropFirst()) where above.traits.lines.bottom != .hidden && row.traits.lines.top != .hidden && !stands(above) && !stands(row) {
             line(row, "separator", row.frame.minY, side, below: above, row.traits.lines.topTint ?? above.traits.lines.bottomTint)
         }
         // Without cards, and at the edges of a window, a section has a line at either end.
         guard !look.hasCards || look.corner == 0, let first = places.rows.first, let last = places.rows.last else { return }
         let ends = environment.sectionLines
         if ends.top ?? first.traits.lines.top ?? (look.hasCards ? .visible : .automatic) == .visible { line(first, "first line", 0, 0, ends.topTint ?? first.traits.lines.topTint) }
-        if ends.bottom ?? last.traits.lines.bottom ?? .visible == .visible { line(last, "last line", last.frame.maxY - thin, look.hasCards ? 0 : side, below: last, ends.bottomTint ?? last.traits.lines.bottomTint) }
+        if ends.bottom ?? last.traits.lines.bottom ?? .visible == .visible, !stands(last) { line(last, "last line", last.frame.maxY - thin, look.hasCards ? 0 : side, below: last, ends.bottomTint ?? last.traits.lines.bottomTint) }
     }
 
+    private func isChosen(_ row: Row, _ environment: EnvironmentValues) -> Bool { row.traits.isOpen || value(row).map { environment.listSelection?.contains($0) == true } == true }
     private func place(_ row: Row, _ index: Int, _ rows: [Row], _ environment: EnvironmentValues, _ box: [String: AttributeValue]?, _ card: inout RenderPass) {
         let traits = row.traits, id = row.item.elementID("row"), selection = environment.listSelection, isEditing = environment.editMode?.wrappedValue.isEditing == true
-        let value = value(row), isChosen = traits.isOpen || value.map { selection?.contains($0) == true } == true
+        let value = value(row), isChosen = isChosen(row, environment)
         // A tap opens a link, or else chooses the row; of several rows only while the list is edited.
         var tap = isEditing && selection?.isMultiple == true ? nil : traits.tap
         if tap == nil, let value, let choose = selection?.choose, !traits.isSelectionDisabled, selection?.isMultiple != true || isEditing { tap = { withAnimation(.easeOut(duration: 0.2)) { choose(value) } } }
@@ -288,7 +292,7 @@ struct SectionID: Hashable { let element: UInt32 }
             }
             if pressed == id || isChosen {
                 inside.add(row.item.elementID("chosen"), "view", whole, ["background": .string(Color.fill.resolved(in: environment).css), "touchEnabled": .bool(false),
-                                                                         "borderRadius": .number(environment.listLook.isOpenRows ? 12 : 0)])
+                                                                         "borderRadius": .number(min(environment.listLook.chosenCorner, row.frame.height / 2)), "squircleN": .number(2)])
             }
             let shown = CGRect(x: 0, y: 0, width: whole.width, height: whole.height)
             show(row, shown, isChosen, environment, &inside)

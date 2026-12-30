@@ -13,11 +13,22 @@ struct ListIcon: ViewModifier {
 struct ListLook: Equatable, Sendable {
     /// Rows on cards, on a gray ground.
     var hasCards = true
-    var margin: CGFloat = 16, corner: CGFloat = 26
+    private var margin: CGFloat = 16
+    var corner: CGFloat = 26
+    /// Beside the rows. Cards keep off the edges as a page does: a little farther where that is wide.
+    func margin(_ width: CGFloat) -> CGFloat { hasCards && margin > 0 && width >= 414 ? 20 : margin }
     /// Before the first section, and between two others; above a header; and below a footer, where no header comes next.
     var gap: CGFloat = 20, headlessGap: CGFloat = 35, headerGap: CGFloat = 28, footerGap: CGFloat = 24
+    /// Above a header that is the first of all, where that is less. And from any header to its rows.
+    var firstHeaderGap: CGFloat?, headerEnd: CGFloat = 6
     /// From the edge of a row to what it shows. Lines between rows end as far from the other edge.
     var inset: CGFloat = 20
+    /// Above and below what a row shows.
+    var rowInset: CGFloat = 15
+    /// How round the box is that the chosen row stands on, where it does not fill its card.
+    var chosenCorner: CGFloat = 0
+    /// From the symbol of a row to its title. In a sidebar the symbols are larger, and nearer to it.
+    var iconGap: CGFloat = 16
     var foldsSections = false
     /// In a column of glass, which is its ground.
     var isOnGlass = false
@@ -27,7 +38,9 @@ struct ListLook: Equatable, Sendable {
     var background: Color { isOnGlass ? .clear : hasCards ? .groupedBackground : .background }
     static let insetGrouped = ListLook(), grouped = ListLook(margin: 0, corner: 0), plain = ListLook(hasCards: false, margin: 0, corner: 0, gap: 8, headlessGap: 8, headerGap: 8, footerGap: 8, inset: 16), inset = ListLook(hasCards: false, margin: 16, corner: 0, gap: 8, headlessGap: 8, headerGap: 8, footerGap: 8, inset: 16)
     static let sidebar = ListLook(foldsSections: true)
-    static let glassSidebar = ListLook(hasCards: false, margin: 10, corner: 0, gap: 12, headlessGap: 12, inset: 16, foldsSections: true, isOnGlass: true, isOpenRows: true)
+    static let glassSidebar = ListLook(hasCards: false, margin: 16, corner: 0, gap: 0, headlessGap: 12, headerGap: 22, firstHeaderGap: 12, headerEnd: 12, inset: 16, chosenCorner: 26, iconGap: 10, foldsSections: true, isOnGlass: true, isOpenRows: true)
+    /// In the column after the sidebar.
+    static let column = ListLook(hasCards: false, margin: 16, corner: 0, gap: 10, headlessGap: 10, headerGap: 40, firstHeaderGap: 10, headerEnd: 18, inset: 8, rowInset: 11, chosenCorner: 26)
 }
 public protocol ListStyle { var _look: _ListLook { get } }
 /// Nil is that of the place where the list stands.
@@ -68,6 +81,7 @@ struct SectionLines {
 
 private enum LookKey: EnvironmentKey { static let defaultValue: ListLook? = nil }
 private enum IsOnGlassKey: EnvironmentKey { static let defaultValue = false }
+private enum IsInListColumnKey: EnvironmentKey { static let defaultValue = false }
 private enum RowSpacingKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
 private enum SectionSpacingKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
 private enum SectionMarginsKey: EnvironmentKey { static let defaultValue = RowTraits.Insets() }
@@ -82,11 +96,13 @@ private enum BadgeProminenceKey: EnvironmentKey { static let defaultValue = Badg
 extension EnvironmentValues {
     /// A style that the app chose holds in a column of glass as well, only that the glass stays its ground.
     var listLook: ListLook {
-        guard isInGlassColumn else { return ownListLook ?? .insetGrouped }
+        guard isInGlassColumn else { return isInListColumn && ownListLook ?? .sidebar == .sidebar ? .column : ownListLook ?? .insetGrouped }
         guard let ownListLook, ownListLook != .sidebar else { return .glassSidebar }
         return ownListLook.onGlass
     }
     fileprivate var ownListLook: ListLook? { get { self[LookKey.self] } set { self[LookKey.self] = newValue } }
+    /// The one between the sidebar and the page.
+    var isInListColumn: Bool { get { self[IsInListColumnKey.self] } set { self[IsInListColumnKey.self] = newValue } }
     var isInGlassColumn: Bool { get { self[IsOnGlassKey.self] } set { self[IsOnGlassKey.self] = newValue } }
     var listRowSpacing: CGFloat? { get { self[RowSpacingKey.self] } set { self[RowSpacingKey.self] = newValue } }
     var listSectionSpacing: CGFloat? { get { self[SectionSpacingKey.self] } set { self[SectionSpacingKey.self] = newValue } }

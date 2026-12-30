@@ -41,6 +41,8 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
         func opacity(_ opacity: Double) -> RGBA { RGBA(red: red, green: green, blue: blue, opacity: self.opacity * opacity) }
         private var brightness: Double { 0.2126 * red + 0.7152 * green + 0.0722 * blue }
         var isLight: Bool { brightness > 0.75 }
+        /// What stands on it is light or dark for it; nil where what is behind it shows, and halfway between the two.
+        var isDarkGround: Bool? { opacity < 0.9 || (0.4...0.6).contains(brightness) ? nil : brightness < 0.4 }
         /// As bright, and gray.
         var withoutHue: RGBA { RGBA(red: brightness, green: brightness, blue: brightness, opacity: opacity) }
         /// Partly another color, as the eye sees what is between the two.

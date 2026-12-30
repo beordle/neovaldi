@@ -132,15 +132,15 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         values.afterButton = {}
         values.dismiss = DismissAction(action: presentation.dismiss)
         (values.searchSlot, values.isChosenPage) = (nil, true)
-        (values.tabBar, values.isInTabs, values.searchLead, values.isInGlassColumn) = (nil, false, 0, false)
+        (values.tabBar, values.isInTabs, values.searchLead, values.isInGlassColumn, values.isInListColumn) = (nil, false, 0, false, false)
         (values.listSelection, values.selectionMenu, values.editMode, values.scroll, values.refresh) = (nil, nil, nil, ScrollSettings(), nil)
         // A menu is one of the controls of its page: a link in it opens where one beside it would.
         if case .menu = presentation.kind {} else { (values.stack, values.columnLink) = (nil, nil) }
         (values.outerBack, values.sidebarToggle, values.isPresented) = (nil, nil, true)
-        values.isInSheet = switch presentation.kind {
-        case .sheet: true
-        case .popover: values.horizontalSizeClass == .compact
-        default: false
+        switch presentation.kind {
+        // It has the room of a phone, however wide the window is.
+        case .sheet, .popover: (values.isInSheet, values.horizontalSizeClass) = (true, .compact)
+        default: values.isInSheet = false
         }
         return values
     }
@@ -193,6 +193,9 @@ extension Array where Element == SwiftUI.Element {
 }
 
 private enum IsInSheetKey: EnvironmentKey { static let defaultValue = false }
+private enum NarrowWindowKey: EnvironmentKey { static let defaultValue = false }
+/// Whether the window has only the width of a phone. That decides what something presented looks like, wherever it is asked for.
+extension EnvironmentValues { var isWindowNarrow: Bool { get { self[NarrowWindowKey.self] } set { self[NarrowWindowKey.self] = newValue } } }
 extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self] } set { self[IsInSheetKey.self] = newValue } } }
 
 /// Whether a sheet is still to grow before what is in it scrolls.
@@ -256,9 +259,9 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
 
     /// What it is in this window: in a narrow one its content may say that it is something else.
     private var kind: Presentation.Kind {
-        let adaptation = traits.adaptation.map { environment.verticalSizeClass == .compact ? $0.vertical.kind : environment.horizontalSizeClass == .compact ? $0.horizontal.kind : .automatic } ?? .automatic
+        let adaptation = traits.adaptation.map { environment.verticalSizeClass == .compact ? $0.vertical.kind : environment.isWindowNarrow ? $0.horizontal.kind : .automatic } ?? .automatic
         switch (presentation.kind, adaptation) {
-        case (.popover, .automatic): return environment.horizontalSizeClass == .compact ? .sheet : presentation.kind
+        case (.popover, .automatic): return environment.isWindowNarrow ? .sheet : presentation.kind
         case (.popover, .sheet): return .sheet
         case (.popover, .cover), (.sheet, .cover): return .cover
         case (.sheet, .popover): return .sheet
@@ -366,7 +369,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
             let size = content.measure(.unspecified), room = area.insetBy(dx: 10, dy: 10)
             showBeside(attachment.place(on: origin ?? area), CGSize(width: min(max(size.width, 44), room.width), height: min(max(size.height, 44), room.height)), edge, area, &pass)
         case .sheet:
-            if environment.horizontalSizeClass == .regular, traits.detents == nil { showWideSheet(area, &pass) } else { showSheet(window, area, safeArea.bottom, &pass) }
+            if !environment.isWindowNarrow, traits.detents == nil { showWideSheet(area, &pass) } else { showSheet(window, area, safeArea.bottom, &pass) }
         }
         // Some views are only made, or chosen, once their place is known.
         if !content.presentationTraits.isLike(traits) { graph.layOutAgain() }

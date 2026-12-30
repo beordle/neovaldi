@@ -61,10 +61,6 @@ extension View {
             if let item = item.wrappedValue { content(item).id(item.id) }
         })
     }
-    /// A column at the end of a wide window, a sheet in a narrow one.
-    nonisolated public func inspector<V: View>(isPresented: Binding<Bool>, @ViewBuilder content: () -> V) -> some View { modifier(InspectorModifier(isPresented: isPresented, view: content())) }
-    nonisolated public func inspectorColumnWidth(_ width: CGFloat) -> some View { navigationSplitViewColumnWidth(width) }
-    nonisolated public func inspectorColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View { navigationSplitViewColumnWidth(min: min, ideal: ideal, max: max) }
 
     // MARK: What the content says about it
 
@@ -187,22 +183,5 @@ private struct PresentationModifier<Presented: View>: ViewModifier {
         let shows = isPresented.wrappedValue
         PresentingView(content: content, presentation: shows ? Presentation(kind: kind, view: view()) { isPresented.wrappedValue = false } : nil)
             .onChange(of: shows) { _, shows in if !shows { onDismiss?() } }
-    }
-}
-private struct InspectorModifier<Inspector: View>: ViewModifier {
-    let isPresented: Binding<Bool>
-    nonisolated(unsafe) let view: Inspector
-    @Environment(\.horizontalSizeClass) private var width
-    nonisolated init(isPresented: Binding<Bool>, view: Inspector) { (self.isPresented, self.view) = (isPresented, view) }
-    func body(content: Content) -> some View {
-        let isWide = width == .regular, isPresented = isPresented
-        HStack(spacing: 0) {
-            content.frame(maxWidth: isWide ? .infinity : nil, maxHeight: isWide ? .infinity : nil)
-            if isWide, isPresented.wrappedValue {
-                Color.separator.frame(width: 0.5).ignoresSafeArea()
-                SplitColumn(width: 280, isGlass: false, isBesidePane: false) { view }
-            }
-        }
-        .sheet(isPresented: Binding(get: { !isWide && isPresented.wrappedValue }, set: { isPresented.wrappedValue = $0 })) { view }
     }
 }

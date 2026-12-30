@@ -36,6 +36,8 @@ struct BarLook {
     var columnWidth: ColumnWidth?
     /// What the page stands on, and whose view that is.
     var ground: (view: any View, owner: _ViewNode)?
+    /// Whether the page is filled with something dark, or with something light: the buttons over it show on either.
+    var isOnDark: Bool?
 
     struct Destination {
         let owner: _ViewNode
@@ -62,17 +64,22 @@ struct BarLook {
         search = search ?? other.search
         columnWidth = columnWidth ?? other.columnWidth
         ground = ground ?? other.ground
+        isOnDark = isOnDark ?? other.isOnDark
     }
 }
 extension BarTraits {
     /// What views beside each other say together: the first one that says something counts, and all of their items.
-    init(of items: [LayoutItem]) { for item in items { fill(from: item.barTraits) } }
+    init(of items: [LayoutItem]) {
+        for item in items { fill(from: item.barTraits) }
+        // What fills a part of a page is not its ground.
+        isOnDark = nil
+    }
 
     /// Whether a page that says the one has the same bar as with the other.
     func hasSameBar(as other: BarTraits) -> Bool {
         func words(_ traits: BarTraits) -> [String?] { [traits.title, traits.subtitle] }
         func flags(_ traits: BarTraits) -> [Bool?] {
-            [traits.hidesBar, traits.hidesBottomBar, traits.hidesTabBar, traits.hidesBack, traits.isStack, traits.renames == nil, traits.titleMenu == nil, traits.search?.isSearching, traits.search?.isMinimized, traits.ground == nil]
+            [traits.hidesBar, traits.hidesBottomBar, traits.hidesTabBar, traits.hidesBack, traits.isStack, traits.renames == nil, traits.titleMenu == nil, traits.search?.isSearching, traits.search?.isMinimized, traits.ground == nil, traits.isOnDark]
         }
         func parts(_ traits: BarTraits) -> [[ObjectIdentifier]] { traits.items.map { $0.known.map { ObjectIdentifier($0) } } }
         return words(self) == words(other) && flags(self) == flags(other) && parts(self) == parts(other) && mode == other.mode && removed == other.removed && next?.page === other.next?.page
@@ -157,7 +164,10 @@ struct BarModifier: PrimitiveModifier {
             side.unmount()
             (sides[place], schemes[place]) = (nil, nil)
         }
+        // What is said around a view stands before what is said in it.
+        let within = traits.items, atEnd = own.items.filter { $0.isSidebarToggle && $0.placement.side == .trailing }
         traits.fill(from: own)
+        traits.items = own.items.filter { !($0.isSidebarToggle && $0.placement.side == .trailing) } + within + atEnd
         return traits
     }
     private func dressed(_ entry: _ToolbarEntry) -> any View {
@@ -166,7 +176,7 @@ struct BarModifier: PrimitiveModifier {
             case .title, .largeTitle, .subtitle, .largeSubtitle: view
             case .middle: view.environment(\.isInMiddleOfBar, true)
             case .overflow: Menu { view } label: { Image(systemName: "ellipsis") }.buttonStyle(BarButtonStyle()).toolbarContext()
-            default: view.buttonStyle(BarButtonStyle(isStrong: entry.placement.isStrong)).toolbarContext()
+            default: view.buttonStyle(BarButtonStyle(isStrong: entry.placement.isStrong, isOfSystem: entry.isSidebarToggle)).toolbarContext()
             }
         }
         return dress(entry.view)
@@ -190,12 +200,14 @@ private struct BarLabelStyle: LabelStyle {
 
 struct BarButtonStyle: ButtonStyle {
     var isStrong = false
-    func makeBody(configuration: Configuration) -> some View { BarButtonLabel(configuration: configuration, isStrong: isStrong) }
+    /// One that the app has not put there.
+    var isOfSystem = false
+    func makeBody(configuration: Configuration) -> some View { BarButtonLabel(configuration: configuration, isStrong: isStrong, isOfSystem: isOfSystem) }
 }
-/// Written in the color of the text: it stands on glass, and the most important one on glass in the tint.
+/// Written in the color of the text, or in a tint that the app asks for: it stands on glass, and the most important one on glass in the tint.
 private struct BarButtonLabel: View {
     let configuration: ButtonStyleConfiguration
-    let isStrong: Bool
+    let isStrong, isOfSystem: Bool
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.self) private var environment
     /// Glass in it is as dense as writing on it needs.
@@ -204,27 +216,40 @@ private struct BarButtonLabel: View {
         return Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.opacity)
     }
     var body: some View {
-        let isWritten = showsText(configuration.label.view) ?? true
-        let label = configuration.label.foregroundStyle(!isEnabled ? Color.tertiary : isStrong ? .white : configuration.role == .destructive ? .red : .primary)
+        let kind = barLabelKind(configuration.label.view) ?? .words, isWritten = kind == .words, room: CGFloat = isWritten ? 0 : 12
+        // A picture that the app has drawn keeps its colors.
+        let color = !isEnabled ? Color.tertiary : isStrong ? .white : configuration.role == .destructive ? .red : environment.tint == nil || isOfSystem || kind == .drawing ? .primary : tint
+        let label = configuration.label.foregroundStyle(color)
             .opacity(configuration.isPressed ? 0.5 : 1).fontWeight(isStrong ? .semibold : .medium).imageScale(.large)
-            // A symbol alone stands in a circle.
-            .padding(.horizontal, isWritten ? 16 : 0).frame(minWidth: 44, minHeight: 44)
-            .alignmentGuide(HorizontalAlignment(BarButtonsStartID.self)) { _ in 0 }.alignmentGuide(HorizontalAlignment(BarButtonsEndID.self)) { $0.width }
+            .padding(.horizontal, isWritten ? 16 : 0)
+            // A symbol alone stands in a circle. Beside others it has the same room at either side, however wide it is.
+            .alignmentGuide(HorizontalAlignment(BarButtonsStartID.self)) { _ in -room }.alignmentGuide(HorizontalAlignment(BarButtonsEndID.self)) { $0.width + room }
+            .frame(minWidth: 44, minHeight: 44)
         if isStrong {
             label.glassEffect(isEnabled ? .regular.tint(tint).dense : .regular, in: Capsule())
         } else { label }
     }
 }
-/// Whether a label has words, or only a symbol; nil where it does not say before it is made.
-@MainActor func showsText(_ label: Any, depth: Int = 0) -> Bool? {
-    if label is Text { return true }
-    if label is Image || label is any IconLabel { return false }
+/// What stands on a button in a bar: words, a symbol, or what the app has drawn as large as it is to be, whatever is in it.
+enum BarLabelKind { case symbol, drawing, words }
+/// Nil where the label does not say before it is made. Words beside anything else make it one of words.
+@MainActor func barLabelKind(_ label: Any, depth: Int = 0) -> BarLabelKind? {
+    if label is Text { return .words }
+    if label is Image || label is any IconLabel { return .symbol }
+    if (label as? any SizedLabel)?.isOfOneSize == true { return .drawing }
     guard depth < 8 else { return nil }
-    let parts: [Any] = (label as? any ManyViews)?.views ?? Mirror(reflecting: label).children.map(\.value)
-    var found: Bool?
-    for part in parts { if let shows = showsText(part, depth: depth + 1) { if shows { return true }; found = false } }
+    let parts: [Any] = (label as? any ManyViews)?.views ?? Mirror(reflecting: label).children.map(\.value), kinds = parts.lazy.compactMap { barLabelKind($0, depth: depth + 1) }
+    var found: BarLabelKind?
+    for kind in kinds { if kind == .words { return kind }; found = found == .drawing ? found : kind }
     return found
 }
 /// A label of a title and a symbol, of which a bar shows the symbol.
 protocol IconLabel {}
 extension Label: IconLabel {}
+protocol SizedLabel { var isOfOneSize: Bool { get } }
+extension ModifiedContent: SizedLabel {
+    var isOfOneSize: Bool {
+        guard let frame = modifier as? FrameModifier, let width = frame.maxWidth, let height = frame.maxHeight else { return false }
+        return frame.minWidth == width && frame.minHeight == height
+    }
+}

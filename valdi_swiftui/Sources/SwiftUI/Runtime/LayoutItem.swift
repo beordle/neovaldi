@@ -201,6 +201,8 @@ struct RenderPass {
     var container: ContainerShape?
     /// The bar that the page is under, until something that scrolls has taken it up.
     var underBar: UnderBar?
+    /// The place of a column at the end of the page, for the navigation stack that the page is: its bar goes over both.
+    var inspector: InspectorPlace?
 
     /// The element that these are put into.
     var parent: UInt32 = 0
@@ -310,6 +312,10 @@ struct RenderPass {
 
     override var parts: [LayoutItem] { contents() }
     override var tabTraits: TabTraits { contents().first?.tabTraits ?? TabTraits() }
+    override var barTraits: BarTraits {
+        let contents = contents()
+        return contents.count == 1 ? contents[0].barTraits : BarTraits(of: contents)
+    }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { arrange(proposal).size }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         combinedGuide(key, arrange(dimensions.proposal).frames.map { ($0.0, $0.1, dimensions.proposal) })

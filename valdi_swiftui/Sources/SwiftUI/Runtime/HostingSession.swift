@@ -91,6 +91,7 @@ import Foundation
         environment.colorScheme = shownScheme
         environment.scenePhase = scenePhase
         environment.horizontalSizeClass = sizeClass
+        environment.isWindowNarrow = sizeClass == .compact
         environment.isWindowTall = size.height > size.width
         environment.verticalSizeClass = verticalSizeClass
         environment.layoutDirection = Locale.Language(identifier: environment.locale.identifier).characterDirection == .rightToLeft ? .rightToLeft : .leftToRight

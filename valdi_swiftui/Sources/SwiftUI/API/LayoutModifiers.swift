@@ -191,11 +191,18 @@ struct SideViewModifier: PrimitiveModifier {
     var view: any View
     var alignment: Alignment
     var isBehind: Bool
+    /// What fills all behind it, up to the edges of the window.
+    var ground: AnyShapeStyle?
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { SideViewItem(self, inner, node) }
 }
 @MainActor private final class SideViewItem: ModifierItem<SideViewModifier> {
     private lazy var side = SideView()
     override func bring() { _ = side.item(modifier.view, modifier.alignment, node) }
+    override var barTraits: BarTraits {
+        var traits = inner.barTraits
+        if traits.isOnDark == nil, let ground = modifier.ground, case .color(let color) = ground._resolve(in: node.environment).paint { traits.isOnDark = color.isDarkGround }
+        return traits
+    }
     /// What it brings along is hit as well.
     override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? { nil }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
@@ -264,7 +271,7 @@ extension View {
     nonisolated public func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { background(BackgroundStyle(), ignoresSafeAreaEdges: edges) }
     /// It goes on into what lies beside the safe area.
     nonisolated public func background<S: ShapeStyle>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
-        background { Rectangle().fill(style).ignoresSafeArea(edges: edges) }
+        modifier(SideViewModifier(view: Rectangle().fill(style).ignoresSafeArea(edges: edges), alignment: .center, isBehind: true, ground: edges.contains(.top) ? AnyShapeStyle(style) : nil))
     }
     nonisolated public func background<S: ShapeStyle, T: Shape>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View {
         background { shape.fill(style, style: fillStyle) }
