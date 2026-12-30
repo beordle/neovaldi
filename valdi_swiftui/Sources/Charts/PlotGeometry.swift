@@ -185,8 +185,9 @@ struct PlotGeometry {
         return box
     }
     func symbol(_ mark: Mark) -> Mark.Symbol? {
-        if let symbol = mark.symbol { return symbol }
-        return mark.symbolValue.flatMap { model.symbols?.look($0.datum) }.map { .shape($0) }
+        if case .view? = mark.symbol { return mark.symbol }
+        let shape: (any ChartSymbolShape)? = if case .shape(let shape)? = mark.symbol { shape } else { mark.symbolValue.flatMap { model.symbols?.look($0.datum) } }
+        return shape.map { .shape($0.bare) }
     }
     func line(_ mark: Mark) -> StrokeStyle {
         mark.line ?? mark.lineValue.flatMap { model.lines?.look($0.datum) } ?? StrokeStyle(lineWidth: mark.kind == .rule ? 1 : 2, lineCap: mark.kind == .rule ? .butt : .round, lineJoin: .round)
@@ -334,7 +335,7 @@ struct PlotGeometry {
                 let isBox = (shape as? BasicChartSymbolShape).map { $0.figure == .circle || $0.figure == .square } ?? false
                 let path = symbolPath(mark, shape, around: point), isClear = mark.opacity < 1 || !style(mark).isOpaque
                 var cell = isBox || isDense && max(size.width, size.height) < 1400 ? [] : [Int((point.x / far).rounded(.down)), Int((point.y / far).rounded(.down))]
-                // Of many that shine through each other one path has only those that do not touch: where two lie on each other it is darker.
+                // Of many that shine through each other one path has only those that do not touch: where two lie on each other it is darker. That ends where so many do that one more is hardly seen.
                 if isDense, isClear { cell.append(crowd.depth(of: path.boundingRect)) }
                 draw("symbol", path, mark, joins: isDense || isBox && !isClear, cell: cell)
             case .view(let view)?: drawn.append((Piece(id: PieceID(kind: "view", number: number("view")), content: .view(view, point), opacity: mark.opacity), mark.zIndex ?? 0, mark.layers))
@@ -384,17 +385,20 @@ struct PlotGeometry {
         return result
     }
 }
-/// Boxes in layers, none of which touches another in its own.
+/// Boxes in layers, none of which touches another in its own, except in the last.
 private struct Crowd {
     private var layers: [[SIMD2<Int>: [CGRect]]] = []
     private static let side: CGFloat = 40
-    /// Puts one into the first layer where nothing is in its way.
+    /// Each layer is drawn by itself, and searched for each box.
+    static let most = 16
+    /// Puts one into the first layer where nothing is in its way, or into the last.
     mutating func depth(of box: CGRect) -> Int {
         func cell(_ x: CGFloat, _ y: CGFloat) -> SIMD2<Int> { SIMD2(Int((x / Self.side).rounded(.down)), Int((y / Self.side).rounded(.down))) }
         guard !box.isNull, box.minX.isFinite, box.minY.isFinite, box.maxX.isFinite, box.maxY.isFinite else { return 0 }
         let first = cell(box.minX, box.minY), last = cell(box.maxX, box.maxY)
         let cells = (first.x...last.x).flatMap { x in (first.y...last.y).map { SIMD2(x, $0) } }
         let depth = layers.firstIndex { layer in !cells.contains { layer[$0]?.contains { $0.intersects(box) } ?? false } } ?? layers.count
+        guard depth < Self.most else { return Self.most - 1 }
         if depth == layers.count { layers.append([:]) }
         for cell in cells { layers[depth][cell, default: []].append(box) }
         return depth

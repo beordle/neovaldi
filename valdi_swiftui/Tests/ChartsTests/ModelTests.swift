@@ -228,12 +228,25 @@ import Testing
         let line = LineMark(x: .value("x", 1), y: .value("y", 1))
         #expect(gap(line).isNull && gap(line.symbol(.circle)).isNull)
         #expect(gap(line.symbol(Circle().strokeBorder(lineWidth: 2)).symbolSize(CGSize(width: 10, height: 8))).size == CGSize(width: 8, height: 8))
+        #expect(gap(line.symbol(AnyChartSymbolShape(Circle().strokeBorder(lineWidth: 2))).symbolSize(CGSize(width: 10, height: 8))).size == CGSize(width: 8, height: 8), "Wrapped up it is the same")
         #expect(gap(line.symbol(.circle).symbolSize(CGSize(width: 10, height: 8)).foregroundStyle(.red.opacity(0.5))).size == CGSize(width: 10, height: 8))
     }
     /// However many there are, two clear points on each other are darker where they meet.
     @Test func clearPointsShineThroughEachOther() {
         func layers(_ opacity: Double) -> Int { geometry(ChartModel(ForEach(0..<900, id: \.self) { PointMark(x: .value("x", $0 / 3), y: .value("y", 5)).opacity(opacity) })).pieces().count }
-        #expect(layers(1) == 1 && layers(0.5) >= 3 && layers(0.5) < 60)
+        #expect(layers(1) == 1 && layers(0.5) >= 3 && layers(0.5) <= 16)
+        // Many at one place are no more than some layers: beyond these one more is not seen.
+        let heap = geometry(ChartModel(ForEach(0..<4000, id: \.self) { PointMark(x: .value("x", Double($0 % 7) / 100), y: .value("y", 5 + Double($0 % 11) / 100)).opacity(0.5) })).pieces()
+        #expect(heap.count == 16)
+    }
+    /// Which marks there are does not change where a scale ends, however wide they are; an app makes room with a padding.
+    @Test func aScaleGoesByItsDataAndNotByTheirMarks() {
+        func ends(_ content: some ChartContent) -> [Double] { let scale = ChartModel(content).plan(.horizontal, length: 400)!.dimension.scale; return [scale.lower, scale.upper] }
+        #expect(ends(ForEach([1, 2], id: \.self) { BarMark(x: .value("x", $0), y: .value("y", 1)) }) == [0, 2])
+        #expect(ends(ForEach([1, 2], id: \.self) { PointMark(x: .value("x", $0), y: .value("y", 1)) }) == [0, 2])
+        var settings = ChartSettings()
+        settings.x.range = PlotDimensionScaleRange.plotDimension(padding: 60)._range
+        #expect(boxes(ForEach([0, 1, 2], id: \.self) { BarMark(x: .value("x", $0), y: .value("y", 1)) }, settings).allSatisfy { $0.minX >= 0 && $0.maxX <= 400 })
     }
     @Test func aHiddenAxisDoesNotRoundItsScale() {
         let content = ForEach([3, 57], id: \.self) { BarMark(x: .value("x", $0), y: .value("y", $0)) }
@@ -241,6 +254,8 @@ import Testing
         #expect(ChartModel(content, settings).plan(.vertical, length: 200)?.dimension.scale.upper == 60)
         settings.yAxis.isHidden = true
         #expect(ChartModel(content, settings).plan(.vertical, length: 200)?.dimension.scale.upper == 57)
+        let around = ChartModel(pair(.center, [87, 125]), settings).plan(.vertical, length: 200)!.dimension.scale
+        #expect(around.lower == -106 && around.upper == 106)
     }
     @Test func wholeNumbersOfAnAxis() {
         #expect(AxisValue(datum: .number(1.8), index: 0, count: 1).as(Int.self) == 1 && AxisValue(datum: .number(-0.2), index: 0, count: 1).as(Int.self) == 0)

@@ -67,6 +67,8 @@ struct OutlinedSymbol<Symbol: ChartSymbolShape>: HollowSymbol {
     func path(in rect: CGRect) -> Path { symbol.path(in: rect.insetBy(dx: min(style.lineWidth, rect.width) / 2, dy: min(style.lineWidth, rect.height) / 2)).strokedPath(style) }
 }
 extension ChartSymbolShape {
+    /// The symbol itself, where an app has wrapped it up.
+    var bare: any ChartSymbolShape { (self as? AnyChartSymbolShape)?.symbol ?? self }
     public func strokeBorder(style: StrokeStyle) -> some ChartSymbolShape { OutlinedSymbol(symbol: self, style: style) }
     @_disfavoredOverload public func strokeBorder(lineWidth: CGFloat = 1) -> some ChartSymbolShape { strokeBorder(style: StrokeStyle(lineWidth: lineWidth)) }
     /// The box around a point in which it looks as large as an area.
