@@ -336,7 +336,7 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         // The views are made in here as well: what they read, this depends on.
         let given = reading {
             read(view).map { child in
-                let made = { holder.map { Self.with(SharedTransition(holder: $0), child.view()) } ?? child.view() }
+                let made = { [weak holder] in holder.map { Self.with(SharedTransition(holder: $0), child.view()) } ?? child.view() }
                 return (key: child.key, make: made, view: waits && kept[child.key]?.node == nil ? nil : made())
             }
         }

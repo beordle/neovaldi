@@ -229,8 +229,8 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
 
     public var body: Never { fatalError() }
     @MainActor public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
-        LeafNode(view, context) { [graph = context.graph] node in
-            FillItem(graph) { [unowned node] in node.view.resolved(in: node.environment) }
+        LeafNode(view, context) { node in
+            FillItem(node.graph) { [unowned node] in node.view.resolved(in: node.environment) }
         }
     }
 }

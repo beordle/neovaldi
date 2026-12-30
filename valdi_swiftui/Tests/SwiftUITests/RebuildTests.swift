@@ -322,6 +322,7 @@ import Testing
             return screen
         }
         let screen = open()
+        var held = HeldViews()
         for step in 1...40 {
             let tab = model.tab
             for _ in 0..<Int.random(in: 1...3, using: &random) {
@@ -352,7 +353,9 @@ import Testing
             screen.session.update()
             if let problem = Self.whatATestMisses(screen, model) { Issue.record("Step \(step): \(problem)"); return }
             screen.settle()
-            let there = Self.describe(screen.backend.root!), wanted = Self.describe(open().backend.root!)
+            var new: Screen? = open()
+            let there = Self.describe(screen.backend.root!), wanted = Self.describe(new!.backend.root!)
+            if let problem = held.problem(screen) ?? HeldViews.problem(closing: &new) { Issue.record("Step \(step): \(problem)"); return }
             if there != wanted {
                 let line = zip(there, wanted).first { $0 != $1 }
                 Issue.record("Step \(step): \(there.count) and \(wanted.count) elements, first other: \(line.map { "\($0.0)\n\($0.1)" } ?? "at the end")")

@@ -228,7 +228,7 @@ import Foundation
         state.container.size = room.size
         // With a background of its own the bar is no place to go on under.
         let look = traits.looks[.navigation] ?? BarLook(), isOpen = top > 0 && look.paint(in: environment) == nil
-        let under = isOpen ? UnderBar(title: titleHeight, drawTitle: { drawTitleRoom(in: $0, &$1) }, scrolled: isLarge && !isOnlySearch ? { collapse($0) } : nil) : nil
+        let under = isOpen ? UnderBar(title: titleHeight, drawTitle: { drawTitleRoom(in: $0, &$1) }, scrolled: isLarge && !isOnlySearch ? collapse : nil) : nil
         func content(_ pass: inout RenderPass) {
             ground(&pass)
             (pass.safeArea, pass.underBar) = (SafeArea(inner: room, outer: around?.outer ?? frame), under)
@@ -259,6 +259,7 @@ import Foundation
         }
         // Once its title scrolls with the page, the bar is only the row of its buttons.
         let height = isTaken ? top - titleHeight : top
+        guard height > 0 else { return }
         var attributes: [String: AttributeValue] = ["accessibilityCategory": .string("navigation-bar")]
         if let title { attributes["accessibilityLabel"] = .string(title) }
         // What goes on under the bar is not touched through it: a finger on the bar moves the sheet that it is in, not the page.
@@ -269,11 +270,13 @@ import Foundation
             if !isTaken { drawTitleRoom(in: CGRect(x: 0, y: bar, width: frame.width, height: titleHeight), &$0) }
         }
     }
-    private func collapse(_ y: CGFloat) {
-        let isCollapsed = y > largeHeight - 14
-        guard isCollapsed != state.isCollapsed else { return }
-        state.isCollapsed = isCollapsed
-        graph.moveLayout(.easeInOut(duration: 0.2))
+    /// What the page is scrolled by tells whether the large title has gone. It stays with the element that scrolls, and holds no view.
+    private var collapse: (CGFloat) -> Void {
+        { [weak state, unowned graph, end = largeHeight - 14] y in
+            guard let state, state.isCollapsed != (y > end) else { return }
+            state.isCollapsed = y > end
+            graph.moveLayout(.easeInOut(duration: 0.2))
+        }
     }
 
     private func drawTitleRoom(in frame: CGRect, _ pass: inout RenderPass) {

@@ -5,7 +5,7 @@ import Foundation
 @MainActor public final class HostingSession {
     private let backend: any ElementBackend
     private let graph: ViewGraph
-    private var root: _ViewNode!
+    private(set) var root: _ViewNode!
     private var item: OverlapItem!
     private let tree = ElementTree()
     private let rootElement: UInt32
@@ -32,6 +32,11 @@ import Foundation
         UIApplication.shared._open = { [weak backend] in backend?.openURL($0) }
         self.root = makeNode(makeRoot(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
+    }
+    /// The views go with their window: their tasks end, and what they said to each other holds none of them.
+    isolated deinit {
+        root.unmount()
+        PastValues.isShown(in: graph)
     }
 
     public func resize(_ size: CGSize, safeArea: EdgeInsets = EdgeInsets(), displayScale: CGFloat? = nil) {

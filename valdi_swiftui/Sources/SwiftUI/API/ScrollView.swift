@@ -171,7 +171,7 @@ private struct Scroller<Content: View>: ContainerView {
             attributes["contentOffsetY"] = .number(Double(wanted.y))
             attributes["contentOffsetAnimated"] = .bool(isAnimated)
         }
-        let handlers = handlers(settings, under)
+        let handlers = handlers(settings, under?.scrolled)
         guard isBoth else {
             pass.add(elementID("scroll"), "scroll", whole, attributes, handlers: handlers) { $0.elements = flow.elements }
             drawEdge(&pass)
@@ -323,14 +323,14 @@ private struct Scroller<Content: View>: ContainerView {
     private func isPaged(_ settings: ScrollSettings) -> Bool { settings.paged && lead == .zero && trail == .zero }
 
     /// Each event is a call from the engine: beside where it is, only what someone waits for is asked for.
-    private func handlers(_ settings: ScrollSettings, _ under: UnderBar?) -> [String: Element.Handler] {
+    private func handlers(_ settings: ScrollSettings, _ told: ((CGFloat) -> Void)?) -> [String: Element.Handler] {
         let snaps = settings.behavior != nil && !isPaged(settings), refreshes = node.environment.refresh != nil && axes.contains(.vertical)
         let listens = !settings.listeners.isEmpty || !places.visibilities.isEmpty || settings.position != nil || refreshes || settings.anchors[.sizeChanges] != nil || snaps
             // To go as little as is needed, it has to know where it is.
             || node.environment.scrollReader != nil
         var handlers: [String: Element.Handler] = [:]
         let isBoth = axes == [.horizontal, .vertical], axis: Axis.Set = axes.contains(.vertical) ? .vertical : .horizontal
-        handlers["onScroll"] = { [unowned self] in scrolled(isBoth ? CGPoint(x: offset.x, y: $0.location.y) : $0.location, along: axis, under) }
+        handlers["onScroll"] = { [unowned self] in scrolled(isBoth ? CGPoint(x: offset.x, y: $0.location.y) : $0.location, along: axis, told) }
         guard listens || settings.anchors[.initialOffset] != nil else { return handlers }
         handlers["onDragStart"] = { [unowned self] _ in
             velocity = nil
@@ -361,7 +361,7 @@ private struct Scroller<Content: View>: ContainerView {
         change(to: .idle)
     }
 
-    private func scrolled(_ location: CGPoint, along axis: Axis.Set, _ under: UnderBar?) {
+    private func scrolled(_ location: CGPoint, along axis: Axis.Set, _ told: ((CGFloat) -> Void)?) {
         guard location != offset else { return }
         // No finger comes before the turn of a wheel. But the engine also tells of where it was sent, to about a point, and of an end that came nearer.
         if !isMoved, !underway.contains(axis) {
@@ -373,7 +373,7 @@ private struct Scroller<Content: View>: ContainerView {
         offset = location
         // Most steps change nothing of what is laid out.
         if places.isWatched || axes.contains(.vertical) && places.turns.contains(where: { (before.y >= $0) != (location.y >= $0) }) || places.comfort.map({ !$0.contains(CGRect(origin: location, size: places.visible.size)) }) ?? false { graph.invalidatePlaces() }
-        under?.scrolled?(offset.y)
+        told?(offset.y)
         let settings = settings, geometry = geometry
         settings.listeners.forEach { $0.geometry?(geometry) }
         tellWatchers()

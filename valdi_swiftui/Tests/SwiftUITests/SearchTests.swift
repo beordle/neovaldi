@@ -124,4 +124,29 @@ import Testing
         screen.send("onTap", to: "go")
         #expect(field(screen).attributes["focused"] as? Bool == true)
     }
+
+    /// Whatever else a page has, it has one field, and its bar takes no room without anything in it.
+    @Test func aPageHasOneFieldWhateverIsAroundIt() {
+        struct Page: View {
+            let place: SearchFieldPlacement, title: String, isInTabs, hasButton, scrolls: Bool
+            @State var text = ""
+            @State var isSearching: Bool
+            var body: some View { if isInTabs { TabView { stack.tabItem { Text(verbatim: "tab") } } } else { stack } }
+            var stack: some View {
+                NavigationStack {
+                    Group { if scrolls { List { Text(verbatim: "row") } } else { Text(verbatim: "row") } }
+                        .navigationTitle(title).toolbar { if hasButton { ToolbarItem { Button("go") {} } } }.searchable(text: $text, isPresented: $isSearching, placement: place, prompt: "find")
+                }
+            }
+        }
+        for place in [SearchFieldPlacement.automatic, .toolbar, .navigationBarDrawer, .navigationBarDrawer(displayMode: .always)] {
+            for title in ["", "title"] { for tabs in [false, true] { for button in [false, true] { for scrolls in [false, true] { for searches in [false, true] { for width in [390.0, 1000] {
+                let screen = Screen(CGSize(width: width, height: 844)) { Page(place: place, title: title, isInTabs: tabs, hasButton: button, scrolls: scrolls, isSearching: searches) }
+                screen.settle()
+                let fields = screen.all.filter { $0.name == "textfield" }
+                #expect(fields.count == 1, "\(place) \(title) tabs \(tabs) button \(button) scrolls \(scrolls) searches \(searches) \(width)")
+                #expect(screen.all.contains { ($0.attributes["value"] as? String) == "row" })
+            } } } } } }
+        }
+    }
 }

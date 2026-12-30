@@ -220,7 +220,8 @@ struct RenderPass {
 
     /// The element that these are put into.
     var parent: UInt32 = 0
-    var ghosts: Ghosts?
+    /// Those of the window. What is laid out keeps its pass, and they keep what may leave: they are not a pass's to hold.
+    unowned var ghosts: Ghosts?
     /// What goes along with the change that is laid out, as far as it concerns what is here.
     var transaction = Transaction()
     /// What went along before each of the scopes around, for the content that they are not about.

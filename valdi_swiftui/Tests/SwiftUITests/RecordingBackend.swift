@@ -135,6 +135,23 @@ import Testing
     var isWatched = false
 }
 
+/// Whatever is gone from a window, or went with it, is held by nothing any more.
+@MainActor struct HeldViews {
+    private var before: () -> [_ViewNode] = { [] }
+    /// Asked after each step, when nothing is on its way.
+    mutating func problem(_ screen: Screen) -> String? {
+        defer { before = screen.watchedViews }
+        let held = before().filter { !$0.isMounted }
+        return held.first.map { "\(held.count) views are gone and still held, one a \(type(of: $0))" }
+    }
+    /// Closes a window.
+    static func problem(closing screen: inout Screen?) -> String? {
+        guard let views = screen?.watchedViews else { return nil }
+        screen = nil
+        return views().first.map { "The window is gone, and one of its views is held, a \(type(of: $0))" }
+    }
+}
+
 /// A view on a recording engine.
 @MainActor struct Screen {
     let backend = RecordingBackend()
@@ -143,6 +160,12 @@ import Testing
     init<V: View>(_ size: CGSize = CGSize(width: 200, height: 400), safeArea: EdgeInsets = EdgeInsets(), @ViewBuilder _ view: @escaping () -> V) {
         session = HostingSession(size: size, safeArea: safeArea, backend: backend, now: { [clock] in clock.time }) { view().environment(\.locale, Locale(identifier: "zh_CN")) }
         session.update()
+    }
+    /// Asks later which of the views that are there now still are.
+    var watchedViews: () -> [_ViewNode] {
+        func weak(_ node: _ViewNode) -> [() -> _ViewNode?] { [{ [weak node] in node }] + (node.children + node.sides.values).flatMap(weak) }
+        let views = weak(session.root)
+        return { views.compactMap { $0() } }
     }
     var all: [RecordingBackend.Node] {
         if !clock.isWatched { settle() }
