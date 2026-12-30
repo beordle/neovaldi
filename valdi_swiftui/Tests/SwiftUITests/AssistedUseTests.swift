@@ -54,6 +54,31 @@ import Testing
         #expect(screen.backend.details[mail] == #"{"actions":["unmark","move","reply"]}"#)
         #expect(screen.session.perform(.named, on: mail, index: 1) && screen.session.perform(.named, on: mail, index: 2) && log.lines == ["move", "labeled"])
     }
+    @Test func aRowLeavesItsButtonWhatItDoes() {
+        let log = Log()
+        let screen = Screen { VStack {
+            HStack { Text("a"); Button("b") { log("b") } }.accessibilityAction { log("row") }
+            Button("c") { log("c") }.accessibilityAction { log("instead") }
+            Toggle("t", isOn: .constant(true)).accessibilityAction { log("toggle") }
+        } }
+        let button = element(screen, "b")
+        // The press is the button's own, and what the row does is one more thing to do.
+        #expect(screen.backend.details[button] == #"{"actions":["a, b"]}"# && !screen.session.perform(.activate, on: button) && screen.session.perform(.named, on: button))
+        // Said of the control itself, it is what the control does.
+        #expect(screen.session.perform(.activate, on: element(screen, "c")) && screen.session.perform(.activate, on: element(screen, "t")) && log.lines == ["row", "instead", "toggle"])
+    }
+    @Test func whatIsReadAsOneDoesWhatItsPartsDo() {
+        let log = Log()
+        let screen = Screen { VStack {
+            Text("q").accessibilityAction(named: "y") { log("y") }.accessibilityCustomContent("k", "v").accessibilityElement(children: .combine)
+            HStack { Text("one"); Button("press") { log("press") } }.accessibilityElement(children: .combine)
+            HStack { Button("x") { log("x") }; Button("z") { log("z") }; Button("off") {}.disabled(true) }.accessibilityElement(children: .combine)
+        } }
+        func leaf(_ name: String) -> UInt32 { screen.all.first { $0.attributes["accessibilityNavigation"] as? String == "leaf" && $0.attributes["accessibilityLabel"] as? String == name }!.id }
+        let (text, one, two) = (leaf("q"), leaf("one, press"), leaf("x, z, off"))
+        #expect(screen.backend.details[text] == #"{"actions":["y"],"notes":[["k","v"]]}"# && screen.backend.details[one] == #"{"activates":true}"# && screen.backend.details[two] == #"{"actions":["x","z"]}"#)
+        #expect(screen.session.perform(.named, on: text) && screen.session.perform(.activate, on: one) && screen.session.perform(.named, on: two, index: 1) && log.lines == ["y", "press", "z"])
+    }
     @Test func whatIsOutOfUseHasNoActions() {
         let screen = Screen { Text("a").accessibilityAction {}.accessibilityAdjustableAction { _ in }.accessibilityHeading(.h3).disabled(true) }
         #expect(details(screen) == [#"{"level":3}"#])
@@ -92,6 +117,19 @@ import Testing
         #expect(details(Screen { Text("t").accessibilityCustomContent(key, "3").accessibilityCustomContent(key, nil as Text?) }).isEmpty)
         #expect(details(Screen { Text("t").accessibilityHeading(.unspecified).accessibilityInputLabels(["a"], isEnabled: false) }).isEmpty)
         #expect(details(Screen { Color.red.frame(width: 40, height: 20).accessibilityLabel("c").accessibilityActivationPoint(UnitPoint(x: 0.25, y: 0.5)).accessibilityRespondsToUserInteraction() }) == [#"{"point":[10,10],"responds":true}"#])
+    }
+    @Test func aPlaceToPressStaysWhereItIs() {
+        let screen = Screen { VStack {
+            Button("small") {}.buttonStyle(.plain).frame(width: 20, height: 20).padding(50).accessibilityActivationPoint(.center)
+            Color.red.frame(width: 20, height: 20).accessibilityLabel("red").accessibilityAddTraits(.isButton).padding(.leading, 30).accessibilityActivationPoint(CGPoint(x: 35, y: 5))
+        } }
+        /// Where the page presses, in the window.
+        func pressed(_ name: String) -> CGPoint {
+            let id = element(screen, name), place = screen.backend.nodes[id]!.place
+            let point = (try! JSONSerialization.jsonObject(with: Data(screen.backend.details[id]!.utf8)) as! [String: Any])["point"] as! [Double]
+            return CGPoint(x: place.minX + point[0] - (name == "small" ? place.midX : place.minX), y: place.minY + point[1] - (name == "small" ? place.midY : place.minY))
+        }
+        #expect(pressed("small") == .zero && pressed("red") == CGPoint(x: 5, y: 5))
     }
     @Test func whatIsSaidIsTakenBack() {
         struct Changing: View {
@@ -163,13 +201,119 @@ import Testing
         #expect(screen.texts.contains("at false 0") && screen.backend.details[second] == #"{"tellsFocus":true}"#)
     }
 
+    @Test func theAppTakesTheFocusAway() {
+        struct Page: View {
+            @FocusState var isFocused: Bool
+            @AccessibilityFocusState var isRead: Bool
+            let log: Log
+            var body: some View {
+                Text("keys").focusable().focused($isFocused).onKeyPress { log($0.characters); return .handled }
+                Text("read").accessibilityFocused($isRead)
+                Text(verbatim: "f \(isFocused) \(isRead)")
+                Button("off") { (isFocused, isRead) = (false, false) }
+            }
+        }
+        let log = Log(), screen = Screen { VStack { Page(log: log) } }
+        for name in ["keys", "read"] {
+            let id = element(screen, name)
+            screen.session.focus(on: id)
+            screen.session.update()
+            #expect(screen.texts.contains(name == "keys" ? "f true false" : "f false true") && screen.backend.details[id]!.contains("focused\":true"))
+            #expect(press(screen, "q") == (name == "keys"))
+            screen.send("onTap", to: "off")
+            #expect(screen.texts.contains("f false false") && !press(screen, "q") && !screen.backend.details[id]!.contains("focused\":true"))
+            // And it can come again.
+            screen.session.focus(on: id)
+            screen.session.update()
+            #expect(screen.texts.contains(name == "keys" ? "f true false" : "f false true"))
+        }
+        #expect(log.lines == ["q"])
+    }
+    @Test func controlsKnowThatTheyHaveTheFocus() {
+        struct Own: ButtonStyle {
+            struct Face: View { @Environment(\.isFocused) var isFocused; let label: ButtonStyleConfiguration.Label; var body: some View { label; Text(verbatim: "in \(isFocused)").accessibilityHidden(true) } }
+            func makeBody(configuration: Configuration) -> some View { VStack { Face(label: configuration.label) } }
+        }
+        struct Page: View {
+            @FocusState var at: String?
+            @State var level = 0.5
+            var body: some View {
+                Button("a") {}.buttonStyle(Own()).focused($at, equals: "a")
+                Toggle("t", isOn: .constant(true)).focused($at, equals: "t")
+                Slider(value: $level) { Text("s") }.focused($at, equals: "s")
+                Button("plain") { at = "t" }
+                Text(verbatim: "at \(at ?? "none")")
+            }
+        }
+        let screen = Screen { VStack { Page() } }
+        // Nobody asked about this one, and the page is told nothing.
+        #expect(screen.backend.details[element(screen, "plain")] == nil)
+        for name in ["a", "t", "s", "plain"] {
+            screen.session.focus(on: element(screen, name))
+            screen.session.update()
+            #expect(screen.texts.contains("at \(name == "plain" ? "none" : name)") && screen.texts.contains("in \(name == "a")"), "\(name): \(screen.texts)")
+        }
+        screen.send("onTap", to: "plain")
+        #expect(screen.backend.details[element(screen, "t")] == #"{"focused":true,"tellsFocus":true}"#)
+    }
+
     // MARK: Keys
 
+    @Test func aViewWithControlsInItTakesTheKeys() {
+        let screen = Screen { HStack { Button("a") {}; Button("b") {} }.focusable() }
+        let around = screen.backend.details.first { $0.value.contains("hearsKeys") }!.key
+        // To the engine it is something that Tab stops at, and what is in it is still there.
+        #expect(screen.backend.nodes[around]!.attributes["accessibilityCategory"] as? String == "input" && screen.backend.nodes[around]!.attributes["accessibilityNavigation"] as? String == "group")
+    }
+    @Test func aCapitalIsALetterWithShift() {
+        let log = Log(), button = Button("save") { log("save") }.keyboardShortcut("A")
+        let screen = Screen { VStack { button; Text("board").focusable().onKeyPress(keys: ["A"]) { log("key \($0.characters)"); return .handled } } }
+        #expect(screen.backend.details[element(screen, "save")] == #"{"shortcut":"Shift+Meta+A"}"#)
+        #expect(!press(screen, "a", .command) && press(screen, "A", [.command, .shift]))
+        screen.session.focus(on: screen.backend.details.first { $0.value.contains("hearsKeys") }!.key)
+        // With Caps Lock another character is typed, by the same key.
+        #expect(press(screen, "A", .shift) && !press(screen, "a") && !press(screen, "A", .capsLock) && log.lines == ["save", "key A"])
+    }
+    @Test func keysThatHaveNamesTypeSomething() {
+        let log = Log(), screen = Screen { Text("board").focusable().onKeyPress(characters: .newlines) { log($0.characters == "\r" ? "return" : "other"); return .handled } }
+        screen.session.focus(on: screen.backend.details.first!.key)
+        #expect(press(screen, "Enter") && !press(screen, "Tab") && log.lines == ["return"])
+    }
+    @Test func controlIsCommandWhereThereIsNone() {
+        let log = Log()
+        let screen = Screen { VStack {
+            Button("c") { log("control") }.keyboardShortcut("k", modifiers: .control)
+            Button("s") { log("command") }.keyboardShortcut("s")
+            Button("o") { log("other") }.keyboardShortcut("s", modifiers: .control)
+            Text("board").focusable().onKeyPress(keys: ["x"]) { log("\($0.modifiers.contains(.control)) \($0.modifiers.contains(.command))"); return .handled }
+        } }
+        #expect(press(screen, "k", .control) && !press(screen, "k", .command) && press(screen, "s", .control))
+        var host = HostPreferences()
+        host.lacksCommandKey = true
+        screen.session.setPreferences(host)
+        #expect(press(screen, "k", .control) && press(screen, "s", .control))
+        screen.session.focus(on: screen.backend.details.first { $0.value.contains("hearsKeys") }!.key)
+        #expect(press(screen, "x", .control) && log.lines == ["control", "other", "control", "command", "true true"])
+    }
+    @Test func aCoveredPageHasNoShortcuts() {
+        let log = Log()
+        let screen = Screen { NavigationStack { VStack {
+            Button("save") { log("root") }.keyboardShortcut("s")
+            Button("only") { log("only") }.keyboardShortcut("o")
+            NavigationLink("go") { Button("save2") { log("pushed") }.keyboardShortcut("s") }
+        } } }
+        screen.send("onTap", to: "go")
+        screen.settle()
+        #expect(press(screen, "s", .command) && !press(screen, "o", .command) && log.lines == ["pushed"])
+        screen.send("onTap", toNamed: "返回")
+        screen.settle()
+        #expect(press(screen, "s", .command) && press(screen, "o", .command) && log.lines == ["pushed", "root", "only"])
+    }
     @Test func theFocusedViewHearsTheKeysFirst() {
         struct Board: View {
             @FocusState var isFocused: Bool
             let log: Log
-            struct Inner: View { @Environment(\.isFocused) var isFocused; var body: some View { Text(verbatim: "in \(isFocused)") } }
+            struct Inner: View { @Environment(\.isFocused) var isFocused; var body: some View { Text(verbatim: "in \(isFocused)").accessibilityHidden(true) } }
             var body: some View {
                 Inner().focusable().focused($isFocused)
                     .onKeyPress(.upArrow) { log("up"); return .handled }
@@ -188,7 +332,7 @@ import Testing
         screen.session.update()
         #expect(screen.texts.prefix(2) == ["in true", "focus true"])
         #expect(press(screen, "ArrowUp") && press(screen, "3") && !press(screen, "4", [], .up) && !press(screen, "Shift", .shift) && !press(screen, "A", .shift))
-        #expect(log.lines == ["up", "[down] 3", "any 3", "[up] 4", "any a"])
+        #expect(log.lines == ["up", "[down] 3", "any 3", "[up] 4", "any A"])
         screen.session.focus(on: nil)
         screen.session.update()
         #expect(screen.texts.prefix(2) == ["in false", "focus false"] && !press(screen, "ArrowUp"))

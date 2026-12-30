@@ -99,7 +99,9 @@ const setAttribute = (el, name, value) => {
 
 // An element that has nothing more to say.
 const NOTHING = {};
-const POINTER_DOWN = 0, POINTER_UP = 1;
+const POINTER_DOWN = 0, POINTER_UP = 1, POINTER_CANCEL = 3;
+// Far from all that is drawn, also from pages that lie beside the window.
+const NOWHERE = -1e6;
 const UNSEEN = { button: ROLE_BUTTON, link: ROLE_LINK, checkbox: ROLE_CHECKBOX, radio: ROLE_RADIO, slider: ROLE_SLIDER };
 
 // Brings `el` to what `node` and `details` say, changing only what differs from what it last showed.
@@ -271,6 +273,19 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
   root.addEventListener('focusin', () => setTimeout(tellFocus, 0));
   root.addEventListener('focusout', () => setTimeout(tellFocus, 0));
 
+  // Takes the focus from an element that the app no longer wants it on. The engine gives it up when nothing is pressed.
+  const dropFocus = (id) => {
+    if (mod._neovaldi_focused_node() === id) {
+      const now = performance.now();
+      mod._neovaldi_pointer_event(POINTER_DOWN, NOWHERE, NOWHERE, now);
+      mod._neovaldi_pointer_event(POINTER_CANCEL, NOWHERE, NOWHERE, now);
+    }
+    const { el } = shown.get(id);
+    if (el !== document.activeElement) return;
+    ownFocus = null;
+    el.blur();
+  };
+
   // Takes the focus to where the app wants it, once for each time that it says so. Whether the browser has it now and the engine not.
   const sendFocus = () => {
     const wanted = [...shown].find(([, entry]) => entry.details.focused && entry.el !== document.activeElement)?.[0] ?? null;
@@ -291,6 +306,8 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
   const applyTree = (nodes) => {
     const seen = new Set();
     let position = 0;
+    // What had the focus with the app's consent, and is to have it no more. Where the focus went on by itself, the app was told so.
+    let dropped = null;
     for (const node of nodes) {
       const id = node[ID];
       // The engine hands each element out once; a repeat would be two elements for one node.
@@ -310,6 +327,7 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       }
       const details = app?.details(id) ?? NOTHING;
       updateElement(entry.el, node, entry.node, details, entry.details);
+      if (entry.details.focused && !details.focused && app.focusedElement() === id) dropped = id;
       if (details !== entry.details) {
         for (const el of entry.extras) el.remove();
         entry.extras = makeExtras(entry.el, details);
@@ -335,6 +353,7 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
         shown.delete(id);
       }
     }
+    if (dropped !== null) dropFocus(dropped);
   };
 
   const followFocus = (focused) => {

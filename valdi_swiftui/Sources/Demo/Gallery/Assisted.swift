@@ -10,6 +10,7 @@ struct AssistedGallery: View {
     @State private var position = 0
     @State private var pointer = "away"
     @FocusState private var hasBoard: Bool
+    @FocusState private var hasTwo: Bool
     @AccessibilityFocusState private var isAtResult: Bool
     @Environment(\.accessibilityVoiceOverEnabled) private var isRead
     @Environment(\.accessibilityDifferentiateWithoutColor) private var needsSigns
@@ -18,7 +19,7 @@ struct AssistedGallery: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Assisted").font(.title).accessibilityAddTraits(.isHeader).accessibilityHeading(.h1)
             Text(verbatim: "did \(log)").accessibilityFocused($isAtResult)
-            Text(verbatim: "read \(isRead) signs \(needsSigns) result \(isAtResult) board \(hasBoard) at \(position) pointer \(pointer)")
+            Text(verbatim: "read \(isRead) signs \(needsSigns) result \(isAtResult) board \(hasBoard) two \(hasTwo) at \(position) pointer \(pointer)")
             Text("A mail").accessibilityAction { log = "opened" }.accessibilityAction(named: "Archive") { log = "archived" }.accessibilityAction(named: "Flag") { log = "flagged" }
                 .accessibilityCustomContent("Size", "2 KB").accessibilityCustomContent("From", "Ann", importance: .high).accessibilityInputLabels(["Letter", "Message"])
             HStack { ForEach(1..<6) { Image(systemName: $0 <= stars ? "star.fill" : "star") } }
@@ -30,11 +31,15 @@ struct AssistedGallery: View {
                 .focusable().focused($hasBoard).accessibilityLabel("Board").help("Moves by the arrows")
                 .onContinuousHover { if case .active(let at) = $0 { pointer = "\(Int(at.x)),\(Int(at.y))" } else { pointer = "away" } }
                 .onKeyPress(keys: [.leftArrow, .rightArrow]) { position += $0.key == .rightArrow ? 1 : -1; return .handled }
+                .onKeyPress("q") { hasBoard = false; return .handled }
             HStack {
                 Button("Save") { log = "saved" }.keyboardShortcut("s")
                 Button("To board") { hasBoard = true }
                 Button("To result") { isAtResult = true }
             }
+            HStack { Button("One") { log = "one" }; Button("Two") { log = "two" }.focused($hasTwo) }
+                .focusable().accessibilityLabel("Pair").onKeyPress("p") { log = "paired"; return .handled }
+            Button("Aim") { log = "aimed" }.buttonStyle(.plain).padding(.leading, 60).accessibilityActivationPoint(UnitPoint(x: 0.9, y: 0.5)).keyboardShortcut("A")
             TextField("Name", text: $name).onKeyPress(.escape) { log = "left \(name)"; return .ignored }
         }.padding()
     }

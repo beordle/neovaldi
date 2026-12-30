@@ -246,17 +246,28 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
             owner.sides[ObjectIdentifier(self)] = node
             overlap = OverlapItem(owner.graph, alignment) { [unowned node = node!] in node.items }
             overlap!.node = node
+            found = nil
         }
         overlap!.alignment = alignment
         return overlap!
     }
+    /// The controls in the view, which is not shown. Kept until something in it is evaluated: a layout alone changes nothing about them.
+    func controls(_ view: any View, _ owner: _ViewNode, _ pass: RenderPass) -> [Element.Control] {
+        let item = item(view, .center, owner)
+        if let found, found.evaluations == node!.evaluationsInside { return found.controls }
+        let controls = item.controls(pass)
+        // What is evaluated in the course of it is part of it.
+        found = (node!.evaluationsInside, controls)
+        return controls
+    }
+    private var found: (evaluations: Int, controls: [Element.Control])?
     /// The parts of the view, each to be placed by itself. After `item`.
     var parts: [LayoutItem] { node?.items ?? [] }
     /// Before its owner goes: with that, it goes by itself.
     func unmount() {
         node?.parent?.sides[ObjectIdentifier(self)] = nil
         node?.unmount()
-        (node, overlap, made) = (nil, nil, nil)
+        (node, overlap, made, found) = (nil, nil, nil, nil)
     }
 }
 

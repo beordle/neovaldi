@@ -165,13 +165,13 @@ public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top
 public func swiftuiSetDarkMode(_ dark: Int32) { MainActor.assumeIsolated { Host.session?.setColorScheme(dark != 0 ? .dark : .light) } }
 
 /// What the user asked of the whole system: less motion 1, less transparency 2, more contrast 4, inverted colors 8. And what the host
-/// has seen: a screen without colors of the app's 16, an app that is used by something for the user 32.
+/// has seen: a screen without colors of the app's 16, an app that is used by something for the user 32, a keyboard without a Command key 64.
 @_expose(wasm, "swiftui_set_preferences") @_cdecl("swiftui_set_preferences")
 public func swiftuiSetPreferences(_ preferences: UInt32) {
     var wishes = HostPreferences()
     (wishes.reducesMotion, wishes.reducesTransparency) = (preferences & 1 != 0, preferences & 2 != 0)
     (wishes.increasesContrast, wishes.invertsColors) = (preferences & 4 != 0, preferences & 8 != 0)
-    (wishes.lacksColors, wishes.isAssisted) = (preferences & 16 != 0, preferences & 32 != 0)
+    (wishes.lacksColors, wishes.isAssisted, wishes.lacksCommandKey) = (preferences & 16 != 0, preferences & 32 != 0, preferences & 64 != 0)
     MainActor.assumeIsolated { Host.session?.setPreferences(wishes) }
 }
 

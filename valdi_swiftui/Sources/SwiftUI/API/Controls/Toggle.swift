@@ -19,7 +19,7 @@ public struct Toggle<Label: View>: View {
         var configuration = configuration
         configuration.name = name
         return AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(ToggleStyleKey.self)
-            .environment(\.keyboardShortcut, nil).modifier(ShortcutTarget { configuration.isOn.toggle() }))
+            .environment(\.keyboardShortcut, nil).focusableControl().modifier(ShortcutTarget { configuration.isOn.toggle() }))
     }
 }
 extension Toggle {

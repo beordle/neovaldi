@@ -67,6 +67,8 @@ import Foundation
     var sides: [ObjectIdentifier: _ViewNode] = [:]
     /// How often it was evaluated: what was worked out from its view still holds while this stays the same.
     fileprivate(set) var evaluations = 0
+    /// The same, with those of what is in it that were not a part of its own.
+    fileprivate(set) var evaluationsInside = 0
     /// For what is sized by the scroll view, the page or the window that it is in.
     var container: LayoutContainer?
     final var nearestContainer: LayoutContainer {
@@ -356,6 +358,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
         step?.nodes[ObjectIdentifier(node)] = nil
         moments.nodes[ObjectIdentifier(node)] = nil
         node.evaluations += 1
+        node.evaluationsInside += 1
         evaluations += 1
         invalidateLayout()
         Self.evaluating.append(node)
@@ -538,6 +541,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
             var inside = node
             while let parent = inside.parent {
                 parent.childChanged(inside)
+                parent.evaluationsInside += 1
                 inside = parent
             }
         }

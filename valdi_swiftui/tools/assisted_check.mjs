@@ -73,6 +73,36 @@ await step('the app sends the keys to a view that hears them', async () => {
   await page.keyboard.press('Tab');
   await shows('board false');
 });
+await step('the app takes the focus from a view', async () => {
+  await mirror('Board').focus();
+  await shows('board true');
+  await page.keyboard.press('q');
+  await shows('board false');
+  await session.waitFor(() => page.evaluate(() => document.activeElement === document.body), 8000, 100, 'nothing to have the focus');
+  await page.keyboard.press('ArrowRight');
+  await sleep(300);
+  await shows('board false');
+  await shows('at 1');
+});
+await step('Tab stops at a view with controls in it, and at each of them', async () => {
+  await mirror('Pair').focus();
+  await sleep(300);
+  await page.keyboard.press('p');
+  await shows('did paired');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await shows('two true');
+  equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Two');
+  await page.keyboard.press('Enter');
+  await shows('did two');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await session.waitFor(() => page.evaluate(() => document.activeElement.getAttribute('aria-label') === 'Pair'), 8000, 100, 'the view around them to have the focus');
+});
+await step('a control is pressed where the view around it says', async () => {
+  await click(mirror('Aim'));
+  await shows('did aimed');
+});
 await step('the app sends a screen reader to a text', async () => {
   await session.tap('To result');
   await shows('result true');
@@ -87,6 +117,9 @@ await step('shortcuts press controls and commands', async () => {
   await page.keyboard.type('ab');
   await page.keyboard.press('Control+s');
   await shows('did saved');
+  equal(await mirror('Aim').getAttribute('aria-keyshortcuts'), 'Shift+Control+A');
+  await page.keyboard.press('Control+Shift+A');
+  await shows('did aimed');
   await page.keyboard.press('Control+k');
   await session.waitFor(async () => session.logs.some((entry) => entry.text === 'commanded'), 8000, 100, 'the command');
   await page.keyboard.press('Escape');

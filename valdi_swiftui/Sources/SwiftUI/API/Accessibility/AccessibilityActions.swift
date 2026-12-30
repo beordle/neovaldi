@@ -74,6 +74,11 @@ struct SpokenDetails {
     }
     /// What cannot be used can still be read.
     mutating func goOutOfUse() { (activate, escape, actions, adjust, shortcut) = (nil, nil, [], nil, nil) }
+    /// Goes on to an element in the one that it was said of.
+    mutating func goInside(_ element: Element) {
+        guard let point, case .number(let left)? = element.attributes["left"], case .number(let top)? = element.attributes["top"] else { return }
+        self.point = CGPoint(x: point.x - left, y: point.y - top)
+    }
     /// More of the same view, said farther out.
     mutating func add(_ other: SpokenDetails) {
         level = other.level ?? level
@@ -99,7 +104,7 @@ struct SpokenDetails {
         if let responds { parts["responds"] = responds }
         if let point { parts["point"] = [Double(point.x), Double(point.y)] }
         if !actions.isEmpty { parts["actions"] = actions.map(\.name) }
-        for (name, isThere) in [("activates", activate != nil), ("adjusts", adjust != nil), ("tellsFocus", !focus.isEmpty), ("focused", focus.contains(where: \.isFocused)), ("hearsKeys", isKeyTarget)] where isThere {
+        for (name, isThere) in [("activates", activate != nil), ("adjusts", adjust != nil), ("tellsFocus", focus.contains(where: \.isAskedFor)), ("focused", focus.contains(where: \.isFocused)), ("hearsKeys", isKeyTarget)] where isThere {
             parts[name] = true
         }
         if let role { parts["role"] = role }
@@ -164,7 +169,12 @@ extension View {
         return accessibilityActions { Button(action: action) { label } }
     }
     /// The buttons are actions of the view, and nobody sees them.
-    nonisolated public func accessibilityActions<Content: View>(@ViewBuilder _ content: () -> Content) -> some View { modifier(AccessibilityActionsModifier(content: content())) }
+    nonisolated public func accessibilityActions<Content: View>(@ViewBuilder _ content: () -> Content) -> some View { modifier(AccessibilityActionsModifier(content: content().buttonStyle(UnseenButtonStyle()))) }
+}
+/// A button that nobody sees has a name and does something, and spends nothing on its looks.
+private struct UnseenButtonStyle: PrimitiveButtonStyle {
+    nonisolated init() {}
+    func makeBody(configuration: Configuration) -> some View { configuration.label.modifier(GestureModifier { ["onTap": configuration.tapped] }) }
 }
 extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
     nonisolated public func accessibilityAction(_ actionKind: AccessibilityActionKind = .default, _ handler: @escaping () -> Void) -> ModifiedContent<Content, Modifier> { saying(.action(actionKind, .init(call: handler))) }
@@ -220,7 +230,7 @@ private struct AccessibilityActionsModifier: PrimitiveModifier {
         let last = pass.elements.count
         wrap(frame, proposal, &pass, [:])
         var details = SpokenDetails()
-        details.actions = side.item(modifier.content, .center, node).controls(pass).map { ($0.name, $0.press) }
+        details.actions = side.controls(modifier.content, node, pass).map { ($0.name, $0.press) }
         if node.environment.isEnabled { pass.elements[last].describe([:], details) }
     }
     override func unmount() {
@@ -230,7 +240,7 @@ private struct AccessibilityActionsModifier: PrimitiveModifier {
 }
 extension LayoutItem {
     /// The controls in it that can be used, by their names, as if it were laid out.
-    func controls(_ pass: RenderPass) -> [(name: String, press: () -> Void, shortcut: KeyboardShortcut?)] {
+    func controls(_ pass: RenderPass) -> [Element.Control] {
         var unseen = pass.fresh()
         unseen.ghosts = nil
         let size = measure(.unspecified)

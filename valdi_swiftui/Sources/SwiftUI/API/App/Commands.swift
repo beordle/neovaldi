@@ -85,7 +85,7 @@ private struct CommandsModifier: PrimitiveModifier {
     private let side = SideView()
     override func bring() { _ = side.item(modifier.commands, .center, node) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        let own = side.item(modifier.commands, .center, node).controls(pass).compactMap { control in control.shortcut.map { (keys: $0, perform: control.press) } }
+        let own = side.controls(modifier.commands, node, pass).compactMap { control in control.shortcut.map { (keys: $0, perform: control.press) } }
         graph.commands = []
         // The scene in here may have some as well.
         inner.render(frame, proposal, &pass)

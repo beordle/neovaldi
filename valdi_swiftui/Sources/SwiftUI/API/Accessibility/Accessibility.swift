@@ -75,7 +75,7 @@ extension AccessibilityAttachmentModifier: PrimitiveModifier, Equatable {
                 if !isHidden { unsaid.append(("accessibilityNavigation", .string("ignored"))) }
             case .group(let children):
                 wrap(frame, proposal, &pass, ["accessibilityNavigation": .string(children == .contain ? "group" : "leaf")])
-                if children == .combine, let text = pass.elements.last?.spokenText { pass.elements[pass.elements.count - 1].attributes["accessibilityLabel"] = .string(text) }
+                if children == .combine { pass.elements[pass.elements.count - 1].combine() }
                 return
             case .heading(let level): details.level = level.number
             case .inputLabels(let labels): details.inputLabels = labels.map { $0.spoken(in: node.environment) }

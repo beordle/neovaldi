@@ -13,6 +13,7 @@
 
 import { MemoryFiles } from './page_files.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
+import { hasCommandKey, KeyReader, KEY_UP } from './page_native_keys.mjs';
 import { readersTimeZone, timeZoneFile, timeZoneNames } from './page_time_zones.mjs';
 import { Videos } from './page_video.mjs';
 
@@ -20,15 +21,6 @@ const utf8 = new TextEncoder();
 
 /** What is done to an element by its name; the numbers are those of `AccessibilityRequest`. */
 const REQUESTS = { activate: 0, escape: 1, increment: 2, decrement: 3, named: 4 };
-// The phases of a key and what is held with it, as `KeyPress.Phases` and `EventModifiers` count them.
-const KEY_DOWN = 1, KEY_REPEAT = 2, KEY_UP = 4;
-const CAPS_LOCK = 1, SHIFT = 2, CONTROL = 4, OPTION = 8, COMMAND = 16, NUMERIC_PAD = 32;
-/** Whether the keyboard is one with a Command key. On others Control does what that does. */
-const hasCommandKey = /Mac|iPhone|iPad/.test(navigator.platform);
-function modifiersOf(ev) {
-  return (ev.getModifierState('CapsLock') ? CAPS_LOCK : 0) | (ev.shiftKey ? SHIFT : 0) | (ev.altKey ? OPTION : 0) | (ev.metaKey ? COMMAND : 0) |
-    (ev.ctrlKey ? (hasCommandKey ? CONTROL : COMMAND) : 0) | (ev.location === KeyboardEvent.DOM_KEY_LOCATION_NUMPAD ? NUMERIC_PAD : 0);
-}
 
 // Where the app lies in its files: what it is delivered with is beside its program.
 const PROGRAM = '/app/app';
@@ -276,6 +268,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   let focused = 0;
   let isAssisted = false;
   let lastKeyTime = -Infinity;
+  const keys = new KeyReader(hasCommandKey);
   const measured = mod._malloc(12);
   const engine = {
     submit(at, size) {
@@ -316,7 +309,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
         details.delete(element);
       } else {
         const said = JSON.parse(text(at, size));
-        if (!hasCommandKey) said.shortcut = said.shortcut?.replace('Meta', 'Control');
+        if (!hasCommandKey && !said.shortcut?.includes('Control')) said.shortcut = said.shortcut?.replace('Meta', 'Control');
         details.set(element, said);
       }
       detailsRevision += 1;
@@ -390,13 +383,13 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
       focused = element;
       app.swiftui_focus(element);
     },
+    /** The element that the app was last told has the focus; 0 for none. */
+    focusedElement: () => focused,
     /** Asks the app about a key event before anything else hears it. Whether it was for the app. */
     key(ev) {
       if (ev.type === 'keydown') lastKeyTime = ev.timeStamp;
-      const phase = ev.type === 'keyup' ? KEY_UP : ev.repeat ? KEY_REPEAT : KEY_DOWN;
-      const typed = [...ev.key].length === 1 ? ev.key : '';
-      const taken = give(ev.key === ' ' ? 'Space' : ev.key, (name, nameSize) =>
-        give(typed, (at, size) => app.swiftui_key(name, nameSize, at, size, modifiersOf(ev), phase))) !== 0;
+      const { key, typed, modifiers, phase } = keys.read(ev);
+      const taken = give(key, (name, nameSize) => give(typed, (at, size) => app.swiftui_key(name, nameSize, at, size, modifiers, phase))) !== 0;
       if (taken) return true;
       // The arrows step a value that has the focus.
       const step = { ArrowUp: REQUESTS.increment, ArrowRight: REQUESTS.increment, ArrowDown: REQUESTS.decrement, ArrowLeft: REQUESTS.decrement }[ev.key];
@@ -416,7 +409,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   const wishes = [['(prefers-reduced-motion: reduce)'], ['(prefers-reduced-transparency: reduce)'], ['(prefers-contrast: more)'], ['(inverted-colors: inverted)'],
     ['(monochrome)', '(forced-colors: active)']].map((queries) => queries.map((query) => window.matchMedia(query)));
   const tellWishes = () => app.swiftui_set_preferences(
-    wishes.reduce((bits, queries, bit) => bits | (queries.some((query) => query.matches) ? 1 << bit : 0), isAssisted ? 1 << wishes.length : 0));
+    wishes.reduce((bits, queries, bit) => bits | (queries.some((query) => query.matches) ? 1 << bit : 0), (isAssisted ? 1 << wishes.length : 0) | (hasCommandKey ? 0 : 2 << wishes.length)));
   let shown = '';
   // Pixels to a point.
   let density = 1;

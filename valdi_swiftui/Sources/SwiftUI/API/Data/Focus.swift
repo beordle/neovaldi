@@ -17,9 +17,11 @@ import Foundation
 }
 extension FocusState: @unchecked Sendable where Value: Sendable {}
 
-/// Whether a text field has the focus, and how it says that it got or lost it.
+/// Whether a view that takes the focus is to have it, and how it says that it got or lost it.
 struct FocusLink {
     let isFocused: Bool
+    /// Whether that is the app's to say, or only for what the view itself shows.
+    var isAskedFor = true
     let report: (Bool) -> Void
 }
 private enum FocusKey: EnvironmentKey { static var defaultValue: FocusLink? { nil } }

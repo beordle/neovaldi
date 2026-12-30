@@ -152,7 +152,7 @@ private struct ChoiceMenu<Content: View>: View {
                 }
             }
             .font(isInForm ? font : .body).foregroundStyle(isInForm ? Color.secondary : .primary).padding(.horizontal, isInForm ? 0 : 12).padding(.vertical, isInForm ? 0 : 7)
-            .opacity(isEnabled ? 1 : 0.4).modifier(GestureModifier { ["onTap": open] }).modifier(NamedButton(name: name))
+            .opacity(isEnabled ? 1 : 0.4).modifier(GestureModifier { ["onTap": open] }).modifier(NamedButton(name: name)).focusableControl()
         }
     }
 }

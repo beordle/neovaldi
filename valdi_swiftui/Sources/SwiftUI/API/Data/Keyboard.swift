@@ -22,8 +22,13 @@ public struct KeyEquivalent: Hashable, Sendable, ExpressibleByExtendedGraphemeCl
         if let known = Self.names.first(where: { $0.1 == name }) { self = known.0 } else if name.count == 1 { self.init(name.first!) } else { return nil }
     }
     var name: String { Self.names.first { $0.0 == self }?.1 ?? String(character) }
-    /// The same key, whatever Shift makes of it.
-    var plain: KeyEquivalent { character.lowercased().count == 1 ? KeyEquivalent(Character(character.lowercased())) : self }
+    /// The same key without Shift, and a letter with it: a capital stands for the letter and Shift.
+    var plain: KeyEquivalent { cased(isCapital: false) }
+    func cased(isCapital: Bool) -> KeyEquivalent {
+        let cased = isCapital ? character.uppercased() : character.lowercased()
+        return cased.count == 1 ? KeyEquivalent(Character(cased)) : self
+    }
+    var isCapital: Bool { plain != self }
 }
 
 public struct EventModifiers: OptionSet, Hashable, Sendable {
@@ -83,41 +88,53 @@ extension EnvironmentValues {
     /// Whether the nearest view around that takes the focus for the keys has it.
     public internal(set) var isFocused: Bool { get { self[IsFocusedKey.self] } set { self[IsFocusedKey.self] = newValue } }
 }
-/// A view that takes the focus to hear the keys, though it is no control.
+/// What takes the focus: a control, or a view that does so to hear the keys, though it is none.
+private enum FocusTaker { case control, view }
+/// Tells what is in a view that takes the focus whether it has it, and whoever asked for that around it.
 private struct FocusableModifier: ViewModifier {
-    let isFocusable: Bool
+    /// Nil for one that does not.
+    let taker: FocusTaker?
     @State private var isFocused = false
     @Environment(\.focus) private var link
-    nonisolated init(isFocusable: Bool) { self.isFocusable = isFocusable }
+    nonisolated init(_ taker: FocusTaker?) { self.taker = taker }
     func body(content: Content) -> some View {
-        content.environment(\.isFocused, isFocused).environment(\.focus, isFocusable ? nil : link)
-            .modifier(FocusTarget(link: isFocusable ? FocusLink(isFocused: link?.isFocused ?? false) { focused in
+        content.modifier(EnvironmentModifier(value: taker == nil ? nil : isFocused) { if let isFocused = $1 { ($0.isFocused, $0.focus) = (isFocused, nil) } })
+            .modifier(FocusTarget(taker: taker, link: FocusLink(isFocused: link?.isFocused ?? false, isAskedFor: taker == .view || link != nil) { focused in
                 isFocused = focused
                 link?.report(focused)
-            } : nil))
+            }))
     }
 }
 private struct FocusTarget: PrimitiveModifier {
-    let link: FocusLink?
-    nonisolated init(link: FocusLink?) { self.link = link }
+    let taker: FocusTaker?
+    let link: FocusLink
+    nonisolated init(taker: FocusTaker?, link: FocusLink) { (self.taker, self.link) = (taker, link) }
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { FocusTargetItem(self, inner, node) }
 }
 @MainActor private final class FocusTargetItem: ModifierItem<FocusTarget> {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        wrap(frame, proposal, &pass, [:])
-        guard let link = modifier.link, node.environment.isEnabled else { return }
+        let first = pass.elements.count
+        // A control has an element already.
+        if modifier.taker == .control { inner.render(frame, proposal, &pass) } else { wrap(frame, proposal, &pass, [:]) }
+        guard let taker = modifier.taker, node.environment.isEnabled else { return }
         var details = SpokenDetails()
-        details.isKeyTarget = true
-        details.focus = [FocusLink(isFocused: link.isFocused) { [weak node] focused in
+        details.isKeyTarget = taker == .view
+        let link = modifier.link
+        details.focus = [FocusLink(isFocused: link.isFocused, isAskedFor: link.isAskedFor) { [weak node] focused in
             if let node, focused || node.graph.focusedContents.focused === node { node.graph.focusedContents.focused = focused ? node : nil }
             link.report(focused)
         }]
-        pass.elements[pass.elements.count - 1].takeKeys(details)
+        switch taker {
+        case .view: pass.elements[first].takeKeys(details)
+        case .control: pass.elements[first...].describeControl(details)
+        }
     }
 }
 extension View {
     /// Whether the keys can be taken to the view, though it is no control.
-    nonisolated public func focusable(_ isFocusable: Bool = true) -> some View { modifier(FocusableModifier(isFocusable: isFocusable)) }
+    nonisolated public func focusable(_ isFocusable: Bool = true) -> some View { modifier(FocusableModifier(isFocusable ? .view : nil)) }
+    /// The view is a control: it knows whether it has the focus, and `focused` around it does.
+    nonisolated func focusableControl() -> some View { modifier(FocusableModifier(.control)) }
 }
 
 // MARK: Shortcuts
@@ -143,15 +160,17 @@ public struct KeyboardShortcut: Hashable, Sendable {
         guard localization == .automatic, environment.layoutDirection == .rightToLeft, let other = Self.pairs[key] else { return self }
         return KeyboardShortcut(other, modifiers: modifiers, localization: localization)
     }
+    /// With the Shift that a capital stands for.
+    private var allModifiers: EventModifiers { key.isCapital ? modifiers.union(.shift) : modifiers }
     func isPressed(_ press: KeyPress) -> Bool {
         guard key.plain == press.key.plain else { return false }
-        let held = press.modifiers.subtracting([.capsLock, .numericPad]), wanted = modifiers.subtracting([.capsLock, .numericPad])
+        let held = press.modifiers.subtracting([.capsLock, .numericPad]), wanted = allModifiers.subtracting([.capsLock, .numericPad])
         // Some characters are only there with Shift, on some keyboards.
         return held == wanted || !key.character.isLetter && KeyEquivalent(name: key.name) == key && held == wanted.union(.shift) && key.name.count == 1 && key != .space
     }
     /// As a screen reader is told of it.
     var ariaName: String {
-        [(EventModifiers.control, "Control"), (.option, "Alt"), (.shift, "Shift"), (.command, "Meta")].filter { modifiers.contains($0.0) }.map(\.1).joined(separator: "+") + (modifiers.isDisjoint(with: [.control, .option, .shift, .command]) ? "" : "+")
+        [(EventModifiers.control, "Control"), (.option, "Alt"), (.shift, "Shift"), (.command, "Meta")].filter { allModifiers.contains($0.0) }.map(\.1).joined(separator: "+") + (allModifiers.isDisjoint(with: [.control, .option, .shift, .command]) ? "" : "+")
             + (key.name.count == 1 ? key.name.uppercased() : key.name)
     }
 }

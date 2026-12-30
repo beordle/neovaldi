@@ -27,7 +27,7 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `Runtime/ResolvedText.swift`、`Typesetter.swift`、`TextNode.swift`：文字。`Text` 先变成一段段带样式的字，只有一种样式时交给引擎自己排，有几种样式、链接或图时再分段。会走的时间（计时、倒数）由 `API/Text/LiveText.swift` 说下一次什么时候变。
   - `Runtime/Drags.swift`：拖放。手指下的东西、能放的地方都在这里；放的地方在布局时登记，位置按滚动后的算，滚出去看不见的不算。只在 App 里面拖。
   - `HostPreferences`：系统里的「减弱动态效果」「降低透明度」「增强对比度」「反转颜色」、屏幕没有颜色、有没有读屏一类的工具在用，由宿主用 `swiftui_set_preferences` 告诉。网页问不出有没有读屏，要等镜像上来了一次不是指针也不是键盘的点击才知道。
-  - `API/Accessibility/AccessibilityActions.swift`、`API/Data/Keyboard.swift`、`API/App/Commands.swift`：不用手指时能做的事。引擎的无障碍树说不了的（动作、标题级别、别的叫法、快捷键、谁听按键）放在元素的 `SpokenDetails` 里，由 `neovaldi_app_describe` 交给页面；页面按名字做事用 `swiftui_perform`，告诉焦点在哪用 `swiftui_focus`，每个按键先用 `swiftui_key` 问 App。鼠标的位置用 `swiftui_hover` 告诉。
+  - `API/Accessibility/AccessibilityActions.swift`、`API/Data/Keyboard.swift`、`API/App/Commands.swift`：不用手指时能做的事。引擎的无障碍树说不了的（动作、标题级别、别的叫法、快捷键、谁听按键）放在元素的 `SpokenDetails` 里，由 `neovaldi_app_describe` 交给页面；页面按名字做事用 `swiftui_perform`，告诉焦点在哪用 `swiftui_focus`，每个按键先用 `swiftui_key` 问 App（浏览器的按键事件由 `valdi_glass/web/page_native_keys.mjs` 读）。没有 Command 键的键盘上，Control 既当 Command 也当 Control：`HostPreferences.lacksCommandKey`。App 把 `FocusState` 改掉就是把焦点拿走，运行时和页面各自放开。鼠标的位置用 `swiftui_hover` 告诉。
 - **`Sources/SwiftUIMacros`**：`@Entry`、`#Preview` 的编译器插件，自己说编译器的 JSON 协议，不依赖 swift-syntax。预览在 App 里不留下东西。
 - **`Sources/CoreTransferable`**：`Transferable`、各种表示和 `NSItemProvider`，分享和拖放共用。
 - **`Sources/CoreGraphics`**、**`Sources/UIKit`**：SwiftUI 的 App 直接用到的那部分：颜色、画图（记成步骤，由页面画出来）、JPEG 和 PNG 图片（显示时由页面解码）、`UIView`、点按和拖动手势。`UIViewRepresentable` 把它们放进 SwiftUI。

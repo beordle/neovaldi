@@ -146,6 +146,7 @@ import Foundation
                 graph.endStep()
             }
             graph.runAfterUpdate()
+            giveUpFocus()
             if !graph.isDirty { graph.didUpdate() }
         }
         graph.didUpdate()
@@ -212,21 +213,32 @@ import Foundation
         if !graph.hovering.isEmpty { StoredEntry.refreshAll() }
     }
 
-    /// The element that has the focus of the keys or of a screen reader, and whom to tell when it goes on.
-    private var focused: (element: UInt32, links: [FocusLink])?
+    /// The element that has the focus of the keys or of a screen reader, whom to tell when it goes on, and which of them wanted it there last.
+    private var focused: (element: UInt32, links: [FocusLink], wanted: [Bool])?
     /// The keys, or a screen reader, came to an element, or to none.
     public func focus(on element: UInt32?) {
         guard element != focused?.element else { return }
         let last = focused, links = element.flatMap { tree.details(of: $0)?.focus } ?? []
-        focused = element.map { ($0, links) }
+        focused = element.map { ($0, links, []) }
         links.forEach { $0.report(true) }
         last?.links.forEach { $0.report(false) }
+    }
+
+    /// The app takes the focus away by saying that it is no longer there. The page sees the same in what is said of the element.
+    private func giveUpFocus() {
+        guard let last = focused?.wanted, let element = focused?.element, let wanted = tree.details(of: element)?.focus.map(\.isFocused) else { return }
+        focused?.wanted = wanted
+        if last.count == wanted.count, zip(last, wanted).contains(where: { $0 && !$1 }) { focus(on: nil) }
     }
 
     /// A key was pressed, held or let go. Whether that was for the app, and is to have no other effect.
     public func key(_ name: String, characters: String, modifiers: EventModifiers, phase: KeyPress.Phases) -> Bool {
         guard let key = KeyEquivalent(name: name) else { return false }
-        let press = KeyPress(phase: phase, key: key.plain, characters: characters, modifiers: modifiers)
+        // One key that is two: whoever asks for either finds it held.
+        let isBoth = preferences.lacksCommandKey && modifiers.contains(.control) && !modifiers.contains(.command)
+        // What has a name types something as well, which a browser does not say. Caps Lock makes another character, but no other key.
+        let press = KeyPress(phase: phase, key: key.cased(isCapital: modifiers.contains(.shift)), characters: characters.isEmpty && name.count > 1 ? String(key.character) : characters,
+                             modifiers: isBoth ? modifiers.union(.command) : modifiers)
         defer { StoredEntry.refreshAll() }
         if let focused, tree.hears(press, in: focused.element) { return true }
         guard phase == .down else { return false }
@@ -235,8 +247,11 @@ import Foundation
             if key == .return || key == .space, let focused, tree.isPressed(focused.element) { return false }
             if graph.isEditingText, key != .escape { return false }
         }
-        if let press = tree.wanted?.shortcut(for: press) ?? graph.commands.first(where: { $0.keys.isPressed(press) })?.perform {
-            press()
+        // A shortcut names the keys that it wants and no others.
+        for held in isBoth ? [modifiers.subtracting(.control).union(.command), modifiers] : [modifiers] {
+            let press = KeyPress(phase: phase, key: press.key, characters: press.characters, modifiers: held)
+            guard let perform = tree.wanted?.shortcut(for: press) ?? graph.commands.first(where: { $0.keys.isPressed(press) })?.perform else { continue }
+            perform()
             return true
         }
         guard key == .escape, modifiers.isEmpty, let focused, let escape = tree.escape(from: focused.element) else { return false }

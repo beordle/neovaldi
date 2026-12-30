@@ -263,6 +263,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
                 // Some views are only made, or chosen, once their place is known.
                 if !page.item.barTraits.hasSameBar(as: page.traits) { graph.layOutAgain() }
             }
+            pass.elements[pass.elements.count - 1].isBehind = !isLast
         }
     }
     /// The page follows a finger that moves to the right, wherever it lies on it.

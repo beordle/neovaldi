@@ -90,6 +90,7 @@ public struct Slider<Label: View, ValueLabel: View>: View {
                 fraction.wrappedValue += direction == .increment ? scale.step : -scale.step
                 onEditingChanged(false)
             }
+            .focusableControl()
         }
         .frame(height: areLabeled ? height + 24 : height).padding(.bottom, scale.marks.isEmpty || areLabeled ? 0 : 6).opacity(isEnabled ? 1 : 0.5)
     }

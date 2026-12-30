@@ -5,6 +5,8 @@ public struct HostPreferences: Hashable, Sendable {
     public var reducesMotion = false, reducesTransparency = false, increasesContrast = false, invertsColors = false
     /// Whether the screen shows no colors, or only a few of the user's, and whether something else than a hand or a keyboard was seen to use the app.
     public var lacksColors = false, isAssisted = false
+    /// Whether the keyboard has no Command key: Control is what that is, and Control as well.
+    public var lacksCommandKey = false
     public init() {}
 }
 private enum HostPreferencesKey: EnvironmentKey { static let defaultValue = HostPreferences() }

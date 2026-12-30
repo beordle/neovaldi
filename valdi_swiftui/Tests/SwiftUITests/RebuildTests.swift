@@ -58,7 +58,8 @@ import Testing
             HStack { Text(verbatim: "\(model.choice)"); if model.isWide { Text(verbatim: "wide") } }.accessibilityElement(children: model.isOpen ? .combine : .ignore).accessibilityLabel("steps").accessibilityAdjustableAction { _ in }
             Text(verbatim: "seen").accessibilityRepresentation { Toggle(model.title, isOn: $model.isOpen); if model.isWide { Button("wide") {}.disabled(model.look == 1) } }
             Text(verbatim: "keys").focusable(model.look != 1).focused($hearsKeys).onKeyPress(.space) { .handled }.onContinuousHover { _ in }.accessibilityRespondsToUserInteraction(model.isOpen).accessibilityActivationPoint(model.isWide ? .top : .center)
-            Button("save") {}.keyboardShortcut(model.isOpen ? KeyboardShortcut("s") : nil).help(model.title)
+            Button("save") {}.keyboardShortcut(model.isOpen ? KeyboardShortcut("s") : nil).help(model.title).focused($hearsKeys)
+            HStack { Text(verbatim: model.title); Button("more") {}; if model.isWide { Button("less") {} } }.accessibilityAction {}.focusable(model.isOpen)
         }
     }
     /// Every control, in looks that change.
