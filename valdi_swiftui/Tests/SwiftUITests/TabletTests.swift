@@ -35,6 +35,25 @@ import Testing
         #expect(screen.text("Title").minX == 290 && screen.text("Title").maxY == 130)
         #expect(screen.panes.filter { $0.height == 44 }.map(\.maxX) == [1022])
     }
+    /// Large text leaves a bar as it is; the menu that comes out of it is written in it, with room for its words.
+    @Test func largeTextLeavesABarAsItIs() {
+        func screen(_ size: DynamicTypeSize) -> Screen {
+            Screen(Self.upright, safeArea: Self.edges) {
+                NavigationStack {
+                    Text("text").navigationTitle("Title").toolbar {
+                        Menu { Button("Extraordinary") {}; Button("b") {} } label: { Text("AM") }
+                    }
+                }.dynamicTypeSize(size)
+            }
+        }
+        let usual = screen(.large), large = screen(.accessibility2)
+        #expect(large.text("AM") == usual.text("AM") && large.text("text").height > 1.5 * usual.text("text").height)
+        #expect(large.panes == usual.panes)
+        for each in [usual, large] { each.send("onTap", to: "AM"); each.settle() }
+        #expect(usual.panes.map(\.width).max() == 250)
+        #expect(large.text("Extraordinary").height > 1.5 * usual.text("Extraordinary").height && large.text("Extraordinary").height == large.text("b").height)
+        #expect(large.panes.map(\.width).max()! > 250 && large.panes.allSatisfy { $0.maxX <= 1032 })
+    }
     @Test func theRowsOfASidebarStandOpen() {
         let screen = Screen(Self.upright, safeArea: Self.edges) { Shell() }
         #expect(screen.boxes(.green) == [CGRect(x: 26, y: 86, width: 228, height: 52), CGRect(x: 26, y: 138, width: 228, height: 52)])

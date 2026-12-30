@@ -128,7 +128,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         (values.isInForm, values.isInMenu, values.isEnabled) = (false, false, true)
         values.multilineTextAlignment = .leading
         values.buttonStyle = DefaultButtonStyle()
-        if let outside = values.outsideBar { (values.labelStyle, values.colorScheme, values.isInBar, values.isInMiddleOfBar, values.outsideBar) = (outside.labelStyle, outside.colorScheme, false, false, nil) }
+        if let outside = values.outsideBar { (values.labelStyle, values.colorScheme, values.dynamicTypeSize, values.isInBar, values.isInMiddleOfBar, values.outsideBar) = (outside.labelStyle, outside.colorScheme, outside.dynamicTypeSize, false, false, nil) }
         values.afterButton = {}
         values.dismiss = DismissAction(action: presentation.dismiss)
         (values.searchSlot, values.isChosenPage) = (nil, true)
@@ -336,14 +336,14 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
             if let preview = presentation.preview {
                 // The menu comes out of the preview as it would of the view.
                 let room = CGSize(width: area.width - 2 * 27, height: area.height * 0.5), item = ground.item(preview, .center, node, token: node.parent?.evaluations), offered = ProposedViewSize(room), size = item.measure(offered)
-                let low = min(max(anchor.midY - size.height / 2, area.minY + 8), max(area.maxY - size.height - min(content.measure(ProposedViewSize(width: 250, height: nil)).height, area.height * 0.4) - 16, area.minY + 8))
+                let low = min(max(anchor.midY - size.height / 2, area.minY + 8), max(area.maxY - size.height - min(content.measure(ProposedViewSize(width: menuWidth, height: nil)).height, area.height * 0.4) - 16, area.minY + 8))
                 let place = CGRect(x: min(max(anchor.midX - size.width / 2, area.minX + 27), area.maxX - 27 - size.width), y: low, width: size.width, height: size.height)
                 pass.add(elementID("preview"), "view", place, ["background": .string(Color.card.resolved(in: environment).css), "borderRadius": .number(26), "slowClipping": .bool(true), "boxShadow": .string("0 8 30 rgba(0, 0, 0, 0.25)")],
                          handlers: ["onTap": { _ in }], entering: ["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)], leaving: going(["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)])) { item.render(CGRect(origin: .zero, size: size), offered, &$0) }
                 anchor = place
             }
             // Its corner lies just outside of that of what it covers.
-            let margin: CGFloat = 8, beside: CGFloat = 27, width = min(traits.width ?? 250, area.width - (traits.width == nil ? 2 * beside : 2 * margin))
+            let margin: CGFloat = 8, beside: CGFloat = 27, width = min(traits.width ?? menuWidth, area.width - (traits.width == nil ? 2 * beside : 2 * margin))
             let (top, bottom) = switch kind {
             case .overControl: (anchor.minY - 3, anchor.maxY + 3)
             case .overBarItem: (anchor.minY, anchor.maxY)
@@ -475,6 +475,11 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         return false
     }
     /// The glass of a menu, an alert and a sheet that floats. Nothing behind it can be read, only its light is seen.
+    /// In the largest sizes of text a word may not find room in the width that menus have otherwise.
+    private var menuWidth: CGFloat {
+        let width: CGFloat = 250
+        return environment.dynamicTypeSize.isAccessibilitySize ? max(width, content.measure(.unspecified).width.rounded(.up)) : width
+    }
     private func pane(casting castsShadow: Bool = true) -> GlassPaint {
         let isDark = environment.colorScheme == .dark, tint = isDark ? Color(red: 96 / 255, green: 97 / 255, blue: 103 / 255, opacity: 0.36) : Color(white: 1, opacity: 0.6)
         return GlassPaint(tint: tint.resolved(in: environment), blur: GlassPaint.blur(ofPoints: 12, environment), bevel: 20, refraction: 22, rim: isDark ? 1 : GlassPaint.brightRim,
