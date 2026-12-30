@@ -132,7 +132,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
                 guard let self, let side, let index = self.known?.pages.firstIndex(where: { $0.side === side }) else { return }
                 self.leave(index)
             }
-            let item = side.item(StackPage(view: AnyView(anyView: make()).modifier(PageScope()).modifier(PageEnvironment(back: back)).id(key)), .center, node, token: token)
+            let item = side.item(StackPage(view: AnyView(anyView: make()).modifier(SidebarToggleModifier()).modifier(PageScope()).modifier(PageEnvironment(back: back)).id(key)), .center, node, token: token)
             add(item, (item as? OverlapItem)?.node, origin, side)
         }
         func links(_ depth: Int) {

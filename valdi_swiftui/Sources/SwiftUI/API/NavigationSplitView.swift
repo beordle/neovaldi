@@ -34,6 +34,7 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
     @State private var stacks = [ColumnStack(), ColumnStack(), ColumnStack()]
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.splitStyleIsProminent) private var isProminent
+    @Environment(\.isWindowTall) private var isTall
     @Environment(\.locale) private var locale
 
     private var hasContent: Bool { Content.self != EmptyView.self }
@@ -42,12 +43,29 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
         if width == .compact {
             NavigationStack { pages(column) }
         } else {
-            let columns = visible.wrappedValue.columns, showsSidebar = columns == .automatic ? !isProminent : columns == .all || columns == .doubleColumn && !hasContent
-            let toggle = { withAnimation(.snappy(duration: 0.35)) { visible.wrappedValue = showsSidebar ? (hasContent ? .doubleColumn : .detailOnly) : .all } }
-            HStack(spacing: 0) {
-                SplitColumn(width: 320, isGlass: true, isShown: showsSidebar) { NavigationStack { linked(sidebar, 0, column).modifier(SidebarToggle(isAtEnd: true, toggle: toggle)) } }.zIndex(1)
-                if hasContent { SplitColumn(width: 320, isGlass: false, isShown: columns != .detailOnly, isBehindPane: showsSidebar) { NavigationStack { linked(replaced(content, 1), 1, column) } } }
-                SplitColumn(width: nil, isGlass: false, isBehindPane: showsSidebar && !hasContent) { NavigationStack { replaced(detail, 2).modifier(SidebarToggle(isAtEnd: false, isShown: !showsSidebar, toggle: toggle)) } }
+            // In a window that is higher than wide the page stays as it is, and the columns before it come over it when they are asked for.
+            let isOver = isProminent ?? isTall, columns = visible.wrappedValue.columns
+            let shows = switch columns {
+            case .automatic: isOver ? 0 : 2
+            case .all: 2
+            case .doubleColumn: hasContent ? 1 : 2
+            case .detailOnly: 0
+            }
+            let showsSidebar = shows == 2, showsContent = hasContent && shows > 0
+            let change = { (columns: NavigationSplitViewVisibility) in withAnimation(.snappy(duration: 0.35)) { visible.wrappedValue = columns } }
+            let hide = { change(hasContent && !isOver ? .doubleColumn : .detailOnly) }, show = { change(hasContent && isOver && !showsContent ? .doubleColumn : .all) }
+            SplitLayout(isOver: isOver) {
+                SplitColumn(width: 320, isGlass: true, isShown: showsSidebar) { NavigationStack { linked(sidebar, 0, column) }.environment(\.sidebarToggle, SidebarToggle(isAtEnd: true, toggle: hide)) }.zIndex(2)
+                if hasContent {
+                    SplitColumn(width: 320, isGlass: false, isShown: showsContent, isBehindPane: showsSidebar) {
+                        NavigationStack { linked(replaced(content, 1), 1, column) }.environment(\.sidebarToggle, showsSidebar ? nil : SidebarToggle(toggle: show))
+                    }.zIndex(1)
+                }
+                // Below the others, the page keeps its button, and with it its bar.
+                SplitColumn(width: nil, isGlass: false, isBehindPane: showsSidebar && !hasContent && !isOver) {
+                    NavigationStack { replaced(detail, 2) }.environment(\.sidebarToggle, shows == 0 || isOver ? SidebarToggle(toggle: show) : nil)
+                        .overlay { if isOver, shows > 0 { Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { change(.detailOnly) }.accessibilityHidden(true) } }
+                }
             }
         }
     }
@@ -151,22 +169,48 @@ struct ColumnLink {
 }
 private enum ColumnLinkKey: EnvironmentKey { static var defaultValue: ColumnLink? { nil } }
 private enum ColumnStackKey: EnvironmentKey { static var defaultValue: ColumnStack? { nil } }
-private enum SplitStyleKey: EnvironmentKey { static let defaultValue = false }
+private enum SplitStyleKey: EnvironmentKey { static let defaultValue: Bool? = nil }
+private enum WindowTallKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     var columnLink: ColumnLink? { get { self[ColumnLinkKey.self] } set { self[ColumnLinkKey.self] = newValue } }
     var columnStack: ColumnStack? { get { self[ColumnStackKey.self] } set { self[ColumnStackKey.self] = newValue } }
-    fileprivate var splitStyleIsProminent: Bool { get { self[SplitStyleKey.self] } set { self[SplitStyleKey.self] = newValue } }
+    /// Whether the window is higher than wide.
+    var isWindowTall: Bool { get { self[WindowTallKey.self] } set { self[WindowTallKey.self] = newValue } }
+    /// Nil where the window decides.
+    fileprivate var splitStyleIsProminent: Bool? { get { self[SplitStyleKey.self] } set { self[SplitStyleKey.self] = newValue } }
 }
 
-private struct SidebarToggle: ViewModifier {
-    let isAtEnd: Bool
-    var isShown = true
+/// Columns beside each other. The last one takes what the others leave, or lies below them in the whole window.
+private struct SplitLayout: Layout {
+    let isOver: Bool
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions(by: CGSize(width: 800, height: 600)) }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let detail = subviews.last else { return }
+        var x = bounds.minX
+        for column in subviews.dropLast() {
+            let offered = ProposedViewSize(width: nil, height: bounds.height)
+            column.place(at: CGPoint(x: x, y: bounds.minY), proposal: offered)
+            x += column.sizeThatFits(offered).width
+        }
+        if isOver { x = bounds.minX }
+        detail.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: max(0, bounds.maxX - x), height: bounds.height))
+    }
+}
+
+/// The button of a column that shows or hides the sidebar. It stands in the bar of whichever stack is there, on each of its pages.
+struct SidebarToggle {
+    var isAtEnd = false
     let toggle: () -> Void
+}
+private enum SidebarToggleKey: EnvironmentKey { static var defaultValue: SidebarToggle? { nil } }
+extension EnvironmentValues { var sidebarToggle: SidebarToggle? { get { self[SidebarToggleKey.self] } set { self[SidebarToggleKey.self] = newValue } } }
+struct SidebarToggleModifier: ViewModifier {
+    @Environment(\.sidebarToggle) private var toggle
     @Environment(\.locale) private var locale
     func body(content: Content) -> some View {
-        content.modifier(BarModifier(entries: !isShown ? [] : [_ToolbarEntry(placement: isAtEnd ? .topBarTrailing : .topBarLeading, view: Button(action: toggle) {
+        content.modifier(BarModifier(entries: toggle.map { toggle in [_ToolbarEntry(placement: toggle.isAtEnd ? .topBarTrailing : .topBarLeading, view: Button(action: toggle.toggle) {
             Label(locale.identifier.hasPrefix("zh") ? "边栏" : "Sidebar", systemImage: "sidebar.left")
-        }, kind: .view, isSidebarToggle: true)]))
+        }, kind: .view, isSidebarToggle: true)] } ?? []))
     }
 }
 
@@ -258,11 +302,11 @@ extension View {
     nonisolated public func navigationSplitViewColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View { modifier(ColumnWidthModifier(width: ColumnWidth(min: min, ideal: ideal, max: max))) }
 }
 
-@MainActor @preconcurrency public protocol NavigationSplitViewStyle { nonisolated var _isProminent: Bool { get } }
-public struct AutomaticNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; nonisolated public var _isProminent: Bool { false } }
-public struct BalancedNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; nonisolated public var _isProminent: Bool { false } }
+@MainActor @preconcurrency public protocol NavigationSplitViewStyle { nonisolated var _isProminent: Bool? { get } }
+public struct AutomaticNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; nonisolated public var _isProminent: Bool? { nil } }
+public struct BalancedNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; nonisolated public var _isProminent: Bool? { false } }
 /// The detail has the window to itself until the sidebar is asked for.
-public struct ProminentDetailNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; nonisolated public var _isProminent: Bool { true } }
+public struct ProminentDetailNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; nonisolated public var _isProminent: Bool? { true } }
 extension NavigationSplitViewStyle where Self == AutomaticNavigationSplitViewStyle { public static var automatic: AutomaticNavigationSplitViewStyle { AutomaticNavigationSplitViewStyle() } }
 extension NavigationSplitViewStyle where Self == BalancedNavigationSplitViewStyle { public static var balanced: BalancedNavigationSplitViewStyle { BalancedNavigationSplitViewStyle() } }
 extension NavigationSplitViewStyle where Self == ProminentDetailNavigationSplitViewStyle { public static var prominentDetail: ProminentDetailNavigationSplitViewStyle { ProminentDetailNavigationSplitViewStyle() } }

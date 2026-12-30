@@ -114,6 +114,37 @@ import Testing
             NavigationSplitView { List([1, 2], id: \.self, selection: $model.id) { NavigationLink("row \($0)", value: $0) } } detail: { Text(verbatim: "detail \(model.id ?? 0)") }
         }
     }
+    @Test func inATallWindowTheSidebarComesOverThePage() throws {
+        let tall = CGSize(width: 820, height: 1180)
+        func buttons(_ screen: Screen) -> Int { screen.all.filter { $0.attributes["accessibilityLabel"] as? String == "边栏" && $0.attributes["accessibilityCategory"] as? String == "button" }.count }
+        let screen = Screen(tall) { Deep() }, place = screen.text("root")
+        #expect(!screen.texts.contains("go") && buttons(screen) == 1 && abs(place.midX - 410) < 1, "\(screen.texts) \(buttons(screen)) \(place)")
+        screen.send("onTap", toNamed: "边栏")
+        #expect(screen.texts.contains("go") && screen.text("root") == place)
+        screen.send("onTap", to: "go")
+        #expect(screen.texts.contains("page 5") && screen.texts.contains("go"))
+        // A tap on the page puts it away.
+        let pane = try #require(screen.all.first { $0.name == "LiquidGlassView" && $0.frame.width == 304 }).place
+        #expect(screen.touched(at: CGPoint(x: pane.midX, y: 1000)).contains { $0.place == pane })
+        let outside = try #require(screen.touched(at: CGPoint(x: 700, y: 1000)).last { $0.attributes["onTap"] != nil })
+        screen.session.event(element: outside.id, name: "onTap", arguments: "[{}]")
+        screen.session.update()
+        #expect(!screen.texts.contains("go") && screen.texts.contains("page 5"))
+
+        #expect(Screen(tall) { Deep().navigationSplitViewStyle(.balanced) }.texts.contains("go"))
+        #expect(!Screen(Self.wide) { Deep().navigationSplitViewStyle(.prominentDetail) }.texts.contains("go"))
+
+        struct Three: View { var body: some View { NavigationSplitView { Text(verbatim: "side") } content: { Text(verbatim: "content") } detail: { Text(verbatim: "detail") } } }
+        let three = Screen(tall) { Three() }
+        func seen() -> [Bool] { ["side", "content", "detail"].map(three.texts.contains) }
+        #expect(seen() == [false, false, true] && buttons(three) == 1)
+        three.send("onTap", toNamed: "边栏")
+        #expect(seen() == [false, true, true] && three.text("content").midX == 160)
+        three.send("onTap", toNamed: "边栏")
+        #expect(seen() == [true, true, true] && three.text("content").midX > 320 && abs(three.text("detail").midX - 410) < 1)
+        three.send("onTap", toNamed: "边栏", "{}", 1)
+        #expect(seen() == [false, false, true], "\(seen())")
+    }
     @Test func columnsKeepTheirStateWhileTheSidebarHides() {
         struct Counter: View { let name: String; @State var n = 0; var body: some View { Button("\(name) \(n)") { n += 1 } } }
         struct Two: View { var body: some View { NavigationSplitView { Counter(name: "side") } detail: { Counter(name: "detail") } } }
