@@ -93,7 +93,7 @@ struct ButtonFace<Back: ShapeStyle>: ViewModifier {
     @Environment(\.buttonSizing) private var sizing
     @Environment(\.font) private var font
     func body(content: Content) -> some View {
-        let label = content.font(font ?? (size.isSmall ? .subheadline : .body)).fontWeight(size >= .large ? .semibold : nil).lineLimit(size.isSmall ? 1 : nil).multilineTextAlignment(.center)
+        let label = content.font(font ?? (size.isSmall ? .subheadline : .body)).fontWeight(size >= .large ? .semibold : nil).transformEnvironment(\.lineLimit) { if size.isSmall { $0 = 1 } }.multilineTextAlignment(.center)
         if shape == .circle { label.labelStyle(.iconOnly).padding(size.padding.height).modifier(SquareModifier()).background(back, in: Circle()) } else {
             label.frame(maxWidth: sizing == .flexible ? .infinity : nil).padding(.horizontal, size.padding.width).padding(.vertical, size.padding.height).background(back, in: shape.shape(size))
         }

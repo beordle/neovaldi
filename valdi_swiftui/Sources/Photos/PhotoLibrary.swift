@@ -1,4 +1,4 @@
-import Foundation
+@_exported import Foundation
 import HostServices
 
 public enum PHAuthorizationStatus: Int, Sendable { case notDetermined, restricted, denied, authorized, limited }

@@ -1,5 +1,5 @@
 @_exported import CoreAudioTypes
-import Foundation
+@_exported import Foundation
 
 public typealias AVAudioChannelCount = UInt32
 public enum AVAudioCommonFormat: UInt, Sendable { case otherFormat = 0, pcmFormatFloat32, pcmFormatFloat64, pcmFormatInt16, pcmFormatInt32 }

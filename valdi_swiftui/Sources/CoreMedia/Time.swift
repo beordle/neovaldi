@@ -1,4 +1,4 @@
-import Foundation
+@_exported import Foundation
 
 public typealias CMTimeValue = Int64
 public typealias CMTimeScale = Int32

@@ -1,4 +1,4 @@
-import Foundation
+@_exported import Foundation
 
 /// A kind of file or data: what it is called, which other kinds it is one of, and how its files end.
 public struct UTType: Hashable, Sendable {
