@@ -144,8 +144,8 @@ import Testing
                 }
                 if rows.there != newRows.there { Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): the rows \(rows.there) are there, not \(newRows.there)"); return }
                 if !model.path.isEmpty, !rows.there.isEmpty { Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): the rows \(rows.there) are there under a page"); return }
-                // Nothing lies over what it has nothing to say about.
-                if screen.all.contains(where: { $0.attributes["accessibilityCategory"] as? String == "list" && !$0.all.contains { $0.attributes["value"] is String } }) {
+                // Nothing lies over what it has nothing to say about. A table of no rows is empty by right.
+                if !(model.shown == .cover && model.rows.isEmpty), screen.all.contains(where: { $0.attributes["accessibilityCategory"] as? String == "list" && !$0.all.contains { $0.attributes["value"] is String } }) {
                     Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): a list without anything in it")
                     return
                 }
