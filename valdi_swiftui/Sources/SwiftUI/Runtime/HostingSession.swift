@@ -10,21 +10,20 @@ import Foundation
     private let tree = ElementTree()
     private let rootElement: UInt32
     private var size: CGSize
-    private var safeArea = EdgeInsets()
+    private var safeArea: EdgeInsets
     private var displayScale: CGFloat
-    private var colorScheme = ColorScheme.light
+    private var colorScheme: ColorScheme
     private var scenePhase = ScenePhase.active
-    private var preferences = HostPreferences()
+    private var preferences: HostPreferences
     private let openedURLs = OpenedURLs()
     private let undoManager = UndoManager()
     private let makeRoot: () -> any View
 
-    /// `now` counts seconds that only go forward; the views move by it.
-    public init<V: View>(size: CGSize, displayScale: CGFloat = 1, backend: any ElementBackend, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
-                         @ViewBuilder root: @escaping () -> V) {
+    /// `now` counts seconds that only go forward; the views move by it. `root` is first asked for when `UIScreen` knows what is around it.
+    public init<V: View>(size: CGSize, safeArea: EdgeInsets = EdgeInsets(), displayScale: CGFloat = 1, colorScheme: ColorScheme = .light, preferences: HostPreferences = HostPreferences(),
+                         backend: any ElementBackend, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, @ViewBuilder root: @escaping () -> V) {
         self.backend = backend
-        self.size = size
-        self.displayScale = displayScale
+        (self.size, self.safeArea, self.displayScale, self.colorScheme, self.preferences) = (size, safeArea, displayScale, colorScheme, preferences)
         graph = ViewGraph(backend: backend, now: now)
         rootElement = graph.makeElementID()
         makeRoot = { root().modifier(PageScope()) }

@@ -124,8 +124,9 @@ public func swiftuiVideoPicture(_ decoder: Int32, _ picture: UInt32, _ width: In
 
 // What the engine's host calls, all on the one thread that the app has.
 
+/// Everything that is around the app is said here, where it may ask for it while it starts. `preferences` are those of `swiftui_set_preferences`.
 @_expose(wasm, "swiftui_start") @_cdecl("swiftui_start")
-public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ dark: Int32) -> Int32 {
+public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float, _ dark: Int32, _ preferences: UInt32) -> Int32 {
     MainActor.assumeIsolated {
         guard let root = AppRoot.current else { return 0 }
         UIDisplay._request = { Host.backend.requestUpdate() }
@@ -137,12 +138,16 @@ public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ dark
             var text = text
             text.withUTF8 { neovaldi_app_copy($0.baseAddress, Int32($0.count)) }
         }
-        let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), displayScale: CGFloat(scale), backend: Host.backend) { root.view }
-        session.setColorScheme(dark != 0 ? .dark : .light)
+        let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), displayScale: CGFloat(scale),
+                                     colorScheme: dark != 0 ? .dark : .light, preferences: wishes(preferences), backend: Host.backend) { root.view }
         Host.session = session
         session.update()
         return 1
     }
+}
+
+private func insets(_ top: Float, _ right: Float, _ bottom: Float, _ left: Float) -> EdgeInsets {
+    EdgeInsets(top: CGFloat(top), leading: CGFloat(left), bottom: CGFloat(bottom), trailing: CGFloat(right))
 }
 
 @_expose(wasm, "swiftui_update") @_cdecl("swiftui_update")
@@ -166,8 +171,7 @@ public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top
     MainActor.assumeIsolated {
         Host.backend.forgetMeasures()
         UIDisplay._redraw()
-        Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)),
-                             safeArea: EdgeInsets(top: CGFloat(top), leading: CGFloat(left), bottom: CGFloat(bottom), trailing: CGFloat(right)), displayScale: CGFloat(scale))
+        Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), displayScale: CGFloat(scale))
     }
 }
 
@@ -176,11 +180,12 @@ public func swiftuiSetDarkMode(_ dark: Int32) { MainActor.assumeIsolated { Host.
 
 /// What the user asked of the whole system: less motion 1, less transparency 2, more contrast 4, inverted colors 8.
 @_expose(wasm, "swiftui_set_preferences") @_cdecl("swiftui_set_preferences")
-public func swiftuiSetPreferences(_ preferences: UInt32) {
+public func swiftuiSetPreferences(_ preferences: UInt32) { MainActor.assumeIsolated { Host.session?.setPreferences(wishes(preferences)) } }
+private func wishes(_ preferences: UInt32) -> HostPreferences {
     var wishes = HostPreferences()
     (wishes.reducesMotion, wishes.reducesTransparency) = (preferences & 1 != 0, preferences & 2 != 0)
     (wishes.increasesContrast, wishes.invertsColors) = (preferences & 4 != 0, preferences & 8 != 0)
-    MainActor.assumeIsolated { Host.session?.setPreferences(wishes) }
+    return wishes
 }
 
 /// Whether the app is in front of the user.

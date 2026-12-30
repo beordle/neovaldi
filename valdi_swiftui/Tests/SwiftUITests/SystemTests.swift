@@ -20,6 +20,37 @@ import Testing
         #expect(UIScreen.main.traitCollection.userInterfaceIdiom == .pad && window?.frame.width == 1024)
     }
 
+    @MainActor private enum Start {
+        static var seen: [String] = []
+        static func look() {
+            let screen = UIScreen.main, traits = UITraitCollection.current
+            seen.append("\(Int(screen.bounds.width))x\(Int(screen.bounds.height))@\(Int(screen.scale)) \(traits.userInterfaceStyle) \(traits.accessibilityContrast) \(traits.userInterfaceIdiom) \(Int(UIApplication.shared.windows[0].safeAreaInsets.top))")
+        }
+    }
+    final class StartDelegate: NSObject, UIApplicationDelegate {
+        func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { Start.look(); return true }
+    }
+    struct StartedApp: App {
+        @UIApplicationDelegateAdaptor(StartDelegate.self) var delegate
+        let width = UIScreen.main.bounds.width
+        init() { Start.look() }
+        var body: some Scene { WindowGroup { Text(verbatim: "\(Int(width))") } }
+    }
+    @Test func anAppThatStartsKnowsWhatIsAroundIt() {
+        StartedApp.main()
+        #expect(Start.seen.isEmpty)
+        let backend = RecordingBackend(), root = AppRoot.current!
+        let session = HostingSession(size: CGSize(width: 820, height: 1180), safeArea: EdgeInsets(top: 24, leading: 0, bottom: 0, trailing: 0), displayScale: 2, colorScheme: .dark,
+                                     preferences: { var wishes = HostPreferences(); wishes.increasesContrast = true; return wishes }(), backend: backend) { root.view }
+        session.update()
+        #expect(Start.seen == ["820x1180@2 dark high pad 24", "820x1180@2 dark high pad 24"])
+        #expect(backend.root!.all.contains { $0.attributes["value"] as? String == "820" })
+        // It is one app, however often it is shown anew.
+        session.setColorScheme(.light)
+        session.update()
+        #expect(Start.seen.count == 2)
+    }
+
     @Test func aWindowEndsTheTyping() {
         var times = 0
         UIWindow._endEditing = { times += 1 }
@@ -71,6 +102,16 @@ import Testing
         // SwiftUI asks again where the color is shown.
         func paint(_ scheme: ColorScheme) -> String? { Screen { Color(uiColor: made).environment(\.colorScheme, scheme) }.all.compactMap { $0.attributes["background"] as? String }.last }
         #expect(paint(.dark) != nil && paint(.dark) != paint(.light))
+    }
+
+    @Test func aColorIsMadeForTheDeviceThatThereIs() {
+        let screen = Screen { Text(verbatim: "a") }
+        screen.session.resize(CGSize(width: 1024, height: 768), displayScale: 2)
+        final class Seen: @unchecked Sendable { var traits: [UITraitCollection] = [] }
+        let seen = Seen()
+        _ = Color(uiColor: UIColor { seen.traits.append($0); return .red })
+        #expect(!seen.traits.isEmpty && seen.traits.allSatisfy { $0.userInterfaceIdiom == .pad && $0.displayScale == 2 })
+        #expect(Set(seen.traits.map(\.userInterfaceStyle)) == [.light, .dark] && Set(seen.traits.map(\.accessibilityContrast)) == [.normal, .high])
     }
 
     @Test func onlyTheFontsOfTheSystemHaveNames() {

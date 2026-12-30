@@ -363,26 +363,25 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   let shown = '';
   // Pixels to a point.
   let density = 1;
-  function resize(viewport) {
+  /** The window as the app is told of it, or nothing if it is as it was. */
+  function changed(viewport) {
     const safe = viewport.readSafeArea();
     const next = [viewport.w, viewport.h, viewport.dpr, safe.top, safe.right, safe.bottom, safe.left];
-    const key = `${next}`;
-    if (key === shown) return;
-    shown = key;
+    if (`${next}` === shown) return undefined;
+    shown = `${next}`;
     density = viewport.dpr;
-    app.swiftui_resize(...next);
+    return next;
   }
   return {
     start(viewport) {
       if (!mod._neovaldi_init_native(viewport.w, viewport.h, viewport.dpr)) throw new Error('neovaldi_init_native returned 0');
-      app.__main_argc_argv(0, 0);
-      if (!app.swiftui_start(viewport.w, viewport.h, viewport.dpr, dark.matches ? 1 : 0)) throw new Error('The app shows nothing');
-      dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
       // What the user asked the system for, in the order of the bits that the app reads.
       const wishes = ['(prefers-reduced-motion: reduce)', '(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)', '(inverted-colors: inverted)'].map((query) => matchMedia(query));
-      const tellWishes = () => app.swiftui_set_preferences(wishes.reduce((bits, wish, bit) => bits | (wish.matches ? 1 << bit : 0), 0));
-      for (const wish of wishes) wish.addEventListener('change', tellWishes);
-      tellWishes();
+      const wished = () => wishes.reduce((bits, wish, bit) => bits | (wish.matches ? 1 << bit : 0), 0);
+      app.__main_argc_argv(0, 0);
+      if (!app.swiftui_start(...changed(viewport), dark.matches ? 1 : 0, wished())) throw new Error('The app shows nothing');
+      dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
+      for (const wish of wishes) wish.addEventListener('change', () => app.swiftui_set_preferences(wished()));
       // The user may copy something else here, and anywhere else.
       for (const event of ['copy', 'cut']) document.addEventListener(event, () => app.swiftui_clipboard_was_left());
       window.addEventListener('blur', () => app.swiftui_clipboard_was_left());
@@ -393,10 +392,10 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
         event.preventDefault();
         for (const path of await takeIn([...event.dataTransfer.files])) give(path, (at, size) => app.swiftui_open_file(at, size));
       });
-      resize(viewport);
     },
     beforeFrame(viewport) {
-      resize(viewport);
+      const next = changed(viewport);
+      if (next) app.swiftui_resize(...next);
       if (meshes.wasReset()) app.swiftui_renderer_was_reset();
       if (!updateAsked) return;
       updateAsked = false;

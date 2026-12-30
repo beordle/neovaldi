@@ -8,10 +8,10 @@ public struct _ColorShades: Hashable, Sendable {
         (self.light, self.dark, self.contrastedLight, self.contrastedDark) = (light, dark, contrastedLight ?? light, contrastedDark ?? dark)
     }
     public init(_ color: SIMD4<Double>) { self.init(color, color) }
-    /// As it is made for each kind of surroundings.
+    /// As it is made for each kind of surroundings, on the device that this is.
     init(_ make: (UITraitCollection) -> SIMD4<Double>) {
         func shade(_ style: UIUserInterfaceStyle, _ contrast: UIAccessibilityContrast) -> SIMD4<Double> {
-            var traits = _Traits()
+            var traits = UITraitCollection.current.traits
             (traits.style, traits.contrast) = (style, contrast)
             return make(UITraitCollection(traits))
         }
