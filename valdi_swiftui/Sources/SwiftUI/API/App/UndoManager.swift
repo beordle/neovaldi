@@ -44,12 +44,7 @@ open class UndoManager: NSObject {
         }
         post(.NSUndoManagerDidCloseUndoGroup)
     }
-    /// Foundation has only notifications by type on a web page: nobody can hear one by its name there.
-    private func post(_ name: NSNotification.Name) {
-        #if !os(WASI)
-        NotificationCenter.default.post(name: name, object: self)
-        #endif
-    }
+    private func post(_ name: NSNotification.Name) { NotificationCenter.default.post(name: name, object: self) }
     /// The event is over whose changes are one step.
     func endEvent() {
         guard isOpenForEvent else { return }

@@ -12,10 +12,10 @@ let package = Package(
         // Runs Swift's tasks on the page's event loop.
         .target(name: "WebTasks", dependencies: ["CWebSystem"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "Dispatch", dependencies: ["CWebSystem"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        // What Foundation's timers stand on.
+        // What Foundation's timers stand on, queues of operations, and notifications by a name.
         .target(name: "RunLoops", dependencies: ["CWebSystem", "Dispatch"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Swift's own, whose transfers the page does: `PageTransport.swift`. Its README has what differs.
-        .target(name: "FoundationNetworking", dependencies: ["CWebSystem", "Dispatch"], exclude: ["LICENSE.txt", "README.md"],
+        .target(name: "FoundationNetworking", dependencies: ["CWebSystem", "Dispatch", "RunLoops"], exclude: ["LICENSE.txt", "README.md"],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "WebSystemCheck", dependencies: ["Dispatch", "FoundationNetworking", "RunLoops", "WebTasks"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]

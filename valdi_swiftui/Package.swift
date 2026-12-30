@@ -35,7 +35,7 @@ let package = Package(
         // Colors, and pictures: as lists of drawing steps, as files, or as what the host holds.
         .target(name: "CoreGraphics", swiftSettings: [.swiftLanguageMode(.v5)]),
         // Views with recognizers, for what an app shows by `UIViewRepresentable`; and what the host draws meshes with.
-        .target(name: "UIKit", dependencies: ["CoreGraphics"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "UIKit", dependencies: ["CoreGraphics", .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Scenes of nodes in three dimensions.
         .target(name: "SceneKit", dependencies: ["UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Runs in the compiler: `@Entry`, `#Preview` and `@Previewable`.
