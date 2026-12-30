@@ -106,6 +106,8 @@ import Foundation
         let environment = node.environment, piece = piece
         // An empty text is one line high and has no width.
         let text = text.string.isEmpty ? " " : text.string
+        /// Whether it matters here that the engine would cut the text.
+        let cutsItself = environment.minimumScaleFactor < 1 || environment.allowsTightening || environment.truncationMode != .tail
         func attempt(_ scale: CGFloat, tightening: CGFloat = 0) -> (result: Whole, fits: Bool) {
             var font = piece.font
             font.size *= scale
@@ -118,7 +120,10 @@ import Foundation
                 lines = lines > 0 ? min(lines, least) : least
             }
             let shown = lines > 0 ? measure(text, name, width, lines, spacing) : whole
-            return (Whole(text: text, font: name, spacing: spacing, measure: shown, lines: lines), shown.size.height >= whole.size.height - 0.5)
+            var fits = shown.size.height >= whole.size.height - 0.5
+            // A word that is wider than its place has no second line to go to: the engine cuts it.
+            if fits, let width, cutsItself, whole.size.height < measure(text, name, nil, 1, spacing).size.height * 1.5 { fits = measure(text, name, nil, 0, spacing).size.width <= width + 0.5 }
+            return (Whole(text: text, font: name, spacing: spacing, measure: shown, lines: lines), fits)
         }
         var (result, fits) = attempt(1)
         if !fits { (result, fits) = squeezed(result, attempt: attempt) }

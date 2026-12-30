@@ -11,6 +11,11 @@ import Testing
         let font = screen.all.first { $0.name == "label" }!.attributes["font"] as! String
         let size = Double(font.split(separator: " ").last!)!
         #expect(size <= 8 && size > 7.5 && screen.text("aaaaaaaaaa").width <= 40)
+        // One word is made smaller as well, though it takes no second line.
+        let word = Screen { Text(verbatim: "80%").font(small).lineLimit(1).minimumScaleFactor(0.5).frame(width: 12) }
+        let wordFont = word.all.first { $0.name == "label" }!.attributes["font"] as! String, wordSize = Double(wordFont.split(separator: " ").last!)!
+        // Half a point more than its place is not seen.
+        #expect(wordSize < 8.4 && wordSize > 7.5)
         let roomy = Screen { Text(verbatim: "aaaa").font(small).lineLimit(1).minimumScaleFactor(0.5).frame(width: 40) }
         #expect(roomy.all.first { $0.name == "label" }!.attributes["font"] as? String == "system 10.0")
     }

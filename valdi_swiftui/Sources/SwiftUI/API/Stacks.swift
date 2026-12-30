@@ -134,7 +134,8 @@ struct StackArrangement {
         guard priorities.count > 1 else { return priorities.indices.map { (max(0, total), measure($0, max(0, total))) } }
         var lengths = [(offered: CGFloat?, taken: CGFloat)](repeating: (nil, 0), count: priorities.count), left = total
         let least = priorities.indices.map { measure($0, 0) }
-        let flexibility = priorities.indices.map { measure($0, .infinity) - least[$0] }
+        // Rounded, so that the order of those that are as flexible as each other is theirs, and not that of the errors in the last digit.
+        let flexibility = priorities.indices.map { ((measure($0, .infinity) - least[$0]) * 256).rounded() }
         for priority in Set(priorities).sorted(by: >) {
             let group = priorities.indices.filter { priorities[$0] == priority }.sorted { (flexibility[$0], $0) < (flexibility[$1], $1) }
             // Those that come later are sure of the least they can take.

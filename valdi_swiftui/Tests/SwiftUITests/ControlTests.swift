@@ -37,6 +37,7 @@ import Testing
         for (name, icon) in SymbolDrawing.icons { #expect(iconOutlines[icon] != nil, "\(name)") }
         #expect(SymbolDrawing(systemName: "folder.badge.gearshape")?.icon == "folder")
         #expect(SymbolDrawing(systemName: "lock.trianglebadge.exclamationmark.fill")?.icon == "lock")
+        #expect(SymbolDrawing(systemName: "bell.badge.fill").map { $0.icon == "bell" && $0.isFilled } == true)
         #expect(SymbolDrawing(systemName: "nothing.of.the.kind") == nil)
     }
 

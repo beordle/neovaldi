@@ -121,6 +121,11 @@ struct FixedSizeModifier: PrimitiveModifier, Equatable {
         ProposedViewSize(width: modifier.horizontal ? nil : proposal.width, height: modifier.vertical ? nil : proposal.height)
     }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { inner.measure(inside(proposal)) }
+    /// Its content is drawn as large as it turned out to be: a bar beside a text goes as far as the text does.
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        let place = place(frame.size, proposal)
+        inner.render(place.offsetBy(dx: frame.minX, dy: frame.minY), ProposedViewSize(width: modifier.horizontal ? place.width : proposal.width, height: modifier.vertical ? place.height : proposal.height), &pass)
+    }
 }
 
 public enum ContentMode: Hashable, CaseIterable, Sendable { case fit, fill }

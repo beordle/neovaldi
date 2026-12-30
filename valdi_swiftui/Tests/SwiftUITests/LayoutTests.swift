@@ -89,6 +89,9 @@ import Testing
     @Test func textWrapsAndCuts() {
         #expect(Screen(CGSize(width: 50, height: 100)) { Text(verbatim: "aaaaaaaaaaaaaaa").font(small) }.text("aaaaaaaaaaaaaaa").height == 20)
         #expect(Screen(CGSize(width: 50, height: 100)) { Text(verbatim: "aaaaaaaaaaaaaaa").font(small).lineLimit(1) }.text("aaaaaaaaaaaaaaa").height == 10)
+        // A bar beside a text of its ideal height goes as far as the text does.
+        let quote = Screen(CGSize(width: 60, height: 200)) { HStack(spacing: 0) { Color.red.frame(width: 10); Text(verbatim: "aaaaaaaaaaaaaaaaaaaa").font(small) }.fixedSize(horizontal: false, vertical: true) }
+        #expect(quote.boxes(.red).map(\.height) == [quote.text("aaaaaaaaaaaaaaaaaaaa").height] && quote.boxes(.red)[0].height > 10)
         #expect(Screen(CGSize(width: 50, height: 100)) { Text(verbatim: "aaaaaaaaaaaaaaa").font(small).fixedSize() }.text("aaaaaaaaaaaaaaa").width == 75)
     }
 

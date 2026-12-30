@@ -14,7 +14,13 @@ enum SymbolNames {
         "slider.horizontal.3": ("Adjust", "调整"), "house": ("Home", "主页"), "star": ("Favorite", "收藏"), "heart": ("Love", "喜爱"),
         "play": ("Play", "播放"), "pause": ("Pause", "暂停"), "stop": ("Stop", "停止"), "eye": ("Show", "显示"),
         "lock": ("Locked", "已锁定"), "lock.open": ("Unlocked", "已解锁"), "info": ("Info", "信息"), "questionmark": ("Help", "帮助"),
-        "folder": ("Folder", "文件夹"), "printer": ("Print", "打印"), "exclamationmark.triangle": ("Warning", "警告"), "list.bullet": ("List", "列表"),
+        "person": ("Person", "联系人"), "person.2": ("People", "联系人"), "bell": ("Notifications", "通知"), "bookmark": ("Bookmark", "书签"), "calendar": ("Calendar", "日历"),
+        "camera": ("Camera", "相机"), "photo": ("Photo", "照片"), "video": ("Video", "视频"), "link": ("Link", "链接"), "paperclip": ("Attachment", "附件"),
+        "pencil": ("Edit", "编辑"), "square.and.pencil": ("Compose", "撰写"), "gear": ("Settings", "设置"), "gearshape": ("Settings", "设置"), "flag": ("Flag", "旗标"), "tag": ("Tag", "标签"),
+        "phone": ("Call", "电话"), "phone.down": ("Hang Up", "挂断"), "message": ("Message", "信息"), "envelope": ("Mail", "邮件"), "cart": ("Cart", "购物车"), "bag": ("Bag", "购物袋"),
+        "backward": ("Rewind", "倒带"), "forward": ("Fast Forward", "快进"), "backward.end": ("Previous", "上一个"), "forward.end": ("Next", "下一个"), "shuffle": ("Shuffle", "随机播放"), "repeat": ("Repeat", "重复"),
+        "speaker.wave.2": ("Volume", "音量"), "speaker.slash": ("Muted", "静音"), "mic": ("Microphone", "麦克风"), "line.3.horizontal.decrease": ("Filter", "过滤"), "map": ("Map", "地图"), "location": ("Location", "位置"),
+        "power": ("Power", "电源"), "timer": ("Timer", "计时器"), "folder": ("Folder", "文件夹"), "printer": ("Print", "打印"), "exclamationmark.triangle": ("Warning", "警告"), "list.bullet": ("List", "列表"),
     ]
 
     static func name(of symbol: String, in locale: Locale) -> String {
