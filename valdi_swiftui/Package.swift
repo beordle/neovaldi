@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "FoundationAdditions", targets: ["FoundationAdditions"]),
         .library(name: "UniformTypeIdentifiers", targets: ["UniformTypeIdentifiers"]),
         .library(name: "CoreTransferable", targets: ["CoreTransferable"]),
+        .library(name: "Accessibility", targets: ["Accessibility"]),
         .library(name: "Combine", targets: ["Combine"]),
         .library(name: "CoreGraphics", targets: ["CoreGraphics"]),
         .library(name: "UIKit", targets: ["UIKit"]),
@@ -30,6 +31,8 @@ let package = Package(
         .target(name: "FoundationAdditions", dependencies: ["Combine", .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi])), .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)], linkerSettings: [.linkedLibrary("_FoundationICU", .when(platforms: [.linux, .wasi, .android]))]),
         // Kinds of files by their identifiers, for systems that have no such module.
         .target(name: "UniformTypeIdentifiers"),
+        // What is told of a chart to those who do not see it.
+        .target(name: "Accessibility", swiftSettings: [.swiftLanguageMode(.v5)]),
         // What can be given from one place to another, and in which forms.
         .target(name: "CoreTransferable", dependencies: ["Combine", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Colors, and pictures: as lists of drawing steps, as files, or as what the host holds.
@@ -41,7 +44,7 @@ let package = Package(
         // Runs in the compiler: `@Entry`, `#Preview` and `@Previewable`.
         .macro(name: "SwiftUIMacros", swiftSettings: [.swiftLanguageMode(.v5)]),
         // SwiftUI's declarations with a runtime behind them. Knows of the engine only as an `ElementBackend`.
-        .target(name: "SwiftUI", dependencies: ["FoundationAdditions", "Combine", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "SwiftUIMacros",
+        .target(name: "SwiftUI", dependencies: ["Accessibility", "FoundationAdditions", "Combine", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "SwiftUIMacros",
                                                 .product(name: "FoundationNetworking", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Charts of marks with scales, axes and a legend, made of SwiftUI's shapes, texts and layouts.

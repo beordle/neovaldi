@@ -17,6 +17,43 @@ import Testing
         return screen.session.key(name, characters: name.count == 1 ? name : "", modifiers: modifiers, phase: phase)
     }
 
+    // MARK: Charts
+
+    struct Described: AXChartDescriptorRepresentable {
+        var counts: [Double], isMultiple = false
+        final class Asked { var made = 0 }
+        let asked: Asked
+        @Environment(\.colorScheme) var scheme
+        func makeChartDescriptor() -> AXChartDescriptor {
+            asked.made += 1
+            let x = AXCategoricalDataAxisDescriptor(title: "Day", categoryOrder: ["Mon", "Tue"])
+            let y = AXNumericDataAxisDescriptor(title: "Sales", range: 0...10, gridlinePositions: []) { "\(Int($0)) sold" }
+            return AXChartDescriptor(title: "Shop", summary: "good", xAxis: x, yAxis: y, additionalAxes: [], series: [series])
+        }
+        private var series: AXDataSeriesDescriptor {
+            AXDataSeriesDescriptor(name: scheme == .dark ? "night" : "day", isContinuous: false, dataPoints: zip(["Mon", "Tue"], counts).map { AXDataPoint(x: $0, y: $1, label: $1 > 5 ? "many" : nil) })
+        }
+        func updateChartDescriptor(_ descriptor: AXChartDescriptor) { descriptor.series = [series] }
+    }
+    /// What an app tells of its chart is a table that belongs to it, made once and then brought up to date.
+    @Test func aChartIsATableToReadOut() throws {
+        final class Counts: ObservableObject { @Published var all = [3.0, 7] }
+        struct Shown: View { @ObservedObject var counts: Counts; let asked: Described.Asked; var body: some View { Color.red.frame(width: 50, height: 50).accessibilityChartDescriptor(Described(counts: counts.all, asked: asked)) } }
+        let counts = Counts(), asked = Described.Asked(), screen = Screen { Shown(counts: counts, asked: asked) }
+        #expect(screen.all.contains { $0.attributes["accessibilityLabel"] as? String == "Shop" })
+        #expect(details(screen) == [#"{"chart":{"columns":["Day","Sales"],"ranges":[[],["0 sold","10 sold"]],"series":[{"name":"day","rows":[["Mon","3 sold"],["Tue, many","7 sold"]]}],"summary":"good","title":"Shop"}}"#])
+        counts.all = [4]
+        screen.session.update()
+        #expect(details(screen)[0].contains(#""rows":[["Mon","4 sold"]]"#) && asked.made == 1)
+        // The words of the app come before the title.
+        #expect(Screen { Color.red.frame(width: 5, height: 5).accessibilityChartDescriptor(Described(counts: [], asked: asked)).accessibilityLabel("own") }.all.contains { $0.attributes["accessibilityLabel"] as? String == "own" })
+    }
+    @Test func theMainActionHasAName() {
+        let log = Log(), screen = Screen { Text("player").accessibilityAction(.magicTap) { log("plays") } }
+        #expect(details(screen) == [#"{"actions":["主要操作"]}"#])
+        #expect(screen.session.perform(.named, on: element(screen, "player")) && log.lines == ["plays"])
+    }
+
     // MARK: Actions
 
     @Test func actionsAreDoneByName() {

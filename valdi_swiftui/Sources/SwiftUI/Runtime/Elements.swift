@@ -148,7 +148,8 @@ struct Element {
             details.activate = nil
             details.actions.insert((name, activate), at: 0)
         }
-        let isOne = controlCount == 1 ? \Element.controlCount : controlCount == 0 && textCount == 1 ? \Element.textCount : nil
+        // A chart is all that is in it, however little that is.
+        let isOne = details.chart != nil ? nil : controlCount == 1 ? \Element.controlCount : controlCount == 0 && textCount == 1 ? \Element.textCount : nil
         if let isOne, !isControl, !isText, let index = children.firstIndex(where: { $0[keyPath: isOne] == 1 }) {
             details.goInside(children[index])
             children[index].describe(given, removing: removing, details)

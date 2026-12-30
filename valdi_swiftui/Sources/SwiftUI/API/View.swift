@@ -1,3 +1,4 @@
+@_exported import Accessibility
 @_exported import CoreTransferable
 @_exported import Foundation
 @_exported import FoundationAdditions

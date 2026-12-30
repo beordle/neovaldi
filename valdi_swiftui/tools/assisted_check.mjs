@@ -46,6 +46,12 @@ await step('what else is known of it is said', async () => {
   equal(await mail.getAttribute('title'), 'Letter，Message');
   equal(await page.locator(`#${await mail.getAttribute('aria-details')}`).textContent(), 'Size: 2 KB');
 });
+await step('the values of a chart are a table', async () => {
+  const id = await mirror('Walks').getAttribute('aria-details');
+  const table = page.locator(`#${id}`);
+  equal(await table.locator('caption').textContent(), 'Walks: Most on Tuesday');
+  equal((await table.locator('tr').allInnerTexts()).map((row) => row.split(/\s*\t\s*/).join('|')).join(), 'Day|Way (0 km – 10 km),Ann,Mon|3 km,Tue|7 km,Wed|5 km');
+});
 await step('the arrows step a value', async () => {
   await mirror('Rating').focus();
   await sleep(300);

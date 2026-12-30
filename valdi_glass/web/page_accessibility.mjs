@@ -195,8 +195,34 @@ function makeExtras(el, details) {
     note.textContent = details.notes.map(([label, value]) => `${label}: ${value}`).join('，');
     extras.push(note);
   }
-  setAttribute(el, 'aria-details', details.notes ? `${el.id}-notes` : null);
+  if (details.chart) extras.push(makeChartTable(`${el.id}-chart`, details.chart));
+  setAttribute(el, 'aria-details', [details.notes && `${el.id}-notes`, details.chart && `${el.id}-chart`].filter(Boolean).join(' ') || null);
   return extras;
+}
+
+// The values of a chart, which is otherwise a picture: a row for each point, under what its axes are called.
+function makeChartTable(id, { title, summary, columns, ranges, series }) {
+  const table = document.createElement('table');
+  table.id = id;
+  if (title || summary) table.createCaption().textContent = [title, summary].filter(Boolean).join(': ');
+  const add = (row, scope, text) => {
+    const cell = document.createElement(scope ? 'th' : 'td');
+    if (scope) cell.scope = scope;
+    cell.textContent = text;
+    row.append(cell);
+    return cell;
+  };
+  const head = table.createTHead().insertRow();
+  columns.forEach((name, index) => add(head, 'col', ranges[index].length ? `${name} (${ranges[index].join(' – ')})` : name));
+  for (const { name, rows } of series) {
+    const body = table.createTBody();
+    if (name) add(body.insertRow(), 'rowgroup', name).colSpan = Math.max(columns.length, 1);
+    for (const values of rows) {
+      const row = body.insertRow();
+      values.forEach((value, index) => add(row, index === 0 ? 'row' : null, value));
+    }
+  }
+  return table;
 }
 
 export function createAccessibilityMirror({ mod, root, textInput }) {

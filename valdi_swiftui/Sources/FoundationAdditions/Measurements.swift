@@ -95,7 +95,7 @@ extension FormatStyle {
 }
 
 /// Writes numbers with their units by the library for languages that Foundation itself uses.
-private enum MeasurementFormatter {
+enum MeasurementFormatter {
     struct Written {
         let text: String
         /// Where the number stands in it, and how much it is, in the unit that was chosen.
