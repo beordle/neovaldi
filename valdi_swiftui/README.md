@@ -47,10 +47,10 @@ valdi_swiftui/tools/stage_web.sh <输出目录>   # 编 Demo 并放进一份网�
 ### 把一个现有的 App 原样编成网页
 
 ```sh
-SWIFT_WASM_SDK=<swift sdk list 里的名字> valdi_swiftui/tools/run_app.sh <输出目录> <源码文件夹>...
+SWIFT_WASM_SDK=<swift sdk list 里的名字> valdi_swiftui/tools/run_app.sh <输出目录> [<模块名>=]<源码文件夹>...
 ```
 
-给出的文件夹里所有 Swift 文件编成一个模块，和 Xcode 的一个 target 一样；其余文件放进 App 的 bundle。源码不改，只有条件编译里的 `os(iOS)` 当作成立。`EXCLUDE` 跳过一些文件，`PACKAGES` 加上 App 依赖的 Swift 包，写法在脚本开头。
+给出的文件夹里所有 Swift 文件编成一个模块，和 Xcode 的一个 target 一样；其余文件放进 App 的 bundle。源码不改，只有条件编译里的 `os(iOS)` 当作成立。`EXCLUDE` 跳过一些文件，`PACKAGES` 加上 App 依赖的 Swift 包，写法在脚本开头。文件夹前写了模块名的，是 App 自带、自己 `import` 的模块，有自己的 `Bundle.module`。
 
 - 文字表（`.xcstrings`）由 `tools/compile_strings.py` 编成每种语言一份的普通文件，复数和按设备区分的写法都在里面；Xcode 会从它生成的名字也一起生成。
 - 缺的框架（地图、内购这类）编不过，不会悄悄变成空的画面。想先看别的部分时，自己写一个替身包，用 `PACKAGES` 给进去。
