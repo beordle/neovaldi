@@ -138,9 +138,10 @@ import Foundation
 
         changed.sort { ($0.id, $0.name) < ($1.id, $1.name) }
         // Together what moves in the same way: the engine takes one animation at a time.
+        let withPath = Set(changed.lazy.filter { $0.name == "path" }.map(\.id)).union(moves.lazy.filter { $1["path"] != nil }.map(\.key))
         var groups: [(animation: EngineAnimation, changes: [Change])] = []
         for change in changed {
-            guard let form = move(change, environment, at: now, &writer) else { continue }
+            guard let form = move(change, environment, at: now, isWithPath: withPath.contains(change.id), &writer) else { continue }
             if let index = groups.firstIndex(where: { $0.animation == form }) { groups[index].changes.append(change) } else { groups.append((form, [change])) }
         }
         for (animation, changes) in groups {
@@ -182,7 +183,7 @@ import Foundation
     }
 
     /// Starts what a change asks for. Returns the animation that the engine is to run for it, if it is to.
-    private func move(_ change: Change, _ environment: EnvironmentValues, at now: Double, _ writer: inout EditWriter) -> EngineAnimation? {
+    private func move(_ change: Change, _ environment: EnvironmentValues, at now: Double, isWithPath: Bool, _ writer: inout EditWriter) -> EngineAnimation? {
         let (id, name, value) = (change.id, change.name, change.value)
         guard let transaction = change.transaction, let animation = transaction.animation else {
             jump(id, name, to: value, &writer)
@@ -199,8 +200,9 @@ import Foundation
         let there = moves[id]?[name]
         var velocity: Numbers?
         if let track = tracks[id]?.removeValue(forKey: name), now - track.time < 0.1, track.velocity.magnitudeSquared > 1, animation.base is SpringAnimation { velocity = track.velocity }
-        // The engine begins from where a value is, but from rest: what is already moving here goes on here.
-        let isEngines = form != nil && there?.isEngines != false && velocity == nil && AttributeValue.engines.contains(name)
+        // The engine begins from where a value is, but from rest: what is already moving here goes on here, and with a path, which
+        // always moves here, the place that it is drawn in.
+        let isEngines = form != nil && !isWithPath && there?.isEngines != false && velocity == nil && AttributeValue.engines.contains(name)
         var move = there ?? Move(motion: Motion(ends.from), isEngines: true, form: ends.form)
         move.form = ends.form
         move.most = max(move.most, abs(ends.from.values.first ?? 0), abs(ends.to.values.first ?? 0))
@@ -288,6 +290,8 @@ extension AttributeValue {
         switch (old, new) {
         case (.number(let a), .number(let b)): return (Numbers(values: [a]), Numbers(values: [b]), new)
         case (.numbers(let a), .numbers(let b)): return name == "path" && Path.haveSameSteps(a, b) ? (Numbers(values: a), Numbers(values: b), new) : nil
+        case (.outline(let a, let from), .outline(let b, let to)):
+            return Path.haveSameSteps(a, b) ? (Numbers(values: a + [Double(from.lineWidth)]), Numbers(values: b + [Double(to.lineWidth)]), new) : nil
         case (.string(let a), .string(let b)):
             guard let from = color(a), let to = color(b) else { return nil }
             return (Numbers(values: from), Numbers(values: to), new)
@@ -303,6 +307,9 @@ extension AttributeValue {
         switch self {
         case .number: return .number(numbers.values[0])
         case .numbers: return .numbers(numbers.values)
+        case .outline(_, var style):
+            style.lineWidth = max(CGFloat(numbers.values.last!), 0)
+            return .outline(Array(numbers.values.dropLast()), style)
         case .string:
             func byte(_ index: Int) -> Int { Int(min(max(numbers.values[index], 0), 255).rounded()) }
             return .string("rgba(\(byte(0)), \(byte(1)), \(byte(2)), \((min(max(numbers.values[3], 0), 1) * 1000).rounded() / 1000))")

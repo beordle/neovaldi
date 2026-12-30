@@ -32,6 +32,8 @@ public struct TextMeasure: Equatable, Sendable {
 /// The value of an element's attribute.
 public enum AttributeValue: Equatable, Sendable {
     case number(Double), string(String), bool(Bool), numbers([Double])
+    /// The numbers of a path of which the outline of its line is drawn. Its steps stay the same where those of the outline do not.
+    case outline([Double], StrokeStyle)
     /// Numbers one by one, where the engine takes a list and not their bytes.
     case list([Double])
     /// A callback; what it does stands in the element's handlers.
@@ -335,12 +337,16 @@ struct EditWriter {
     }
     mutating func attribute(_ id: UInt32, _ name: String, _ value: AttributeValue?) {
         bytes.append(5); integer(id); string(name)
+        attribute(value: value)
+    }
+    private mutating func attribute(value: AttributeValue?) {
         switch value {
         case nil: bytes.append(0)
         case .bool(let value): bytes.append(value ? 3 : 2)
         case .number(let value): bytes.append(4); double(value)
         case .string(let value): bytes.append(5); string(value)
         case .event: bytes.append(6)
+        case .outline(let path, let style): attribute(value: .numbers(Path(numbers: path).strokedPath(style).numbers(CGSize(width: path[0], height: path[1]))))
         case .numbers(let values):
             bytes.append(9)
             integer(UInt32(values.count * 8))

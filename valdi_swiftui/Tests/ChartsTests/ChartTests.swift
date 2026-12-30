@@ -309,6 +309,42 @@ import Testing
         screen.settle()
         #expect(!before.isEmpty && ids() == before, "The same bar, elsewhere")
     }
+    @Observable final class Curve { var values = [1.0, 1, 1, 1]; var width = 2.0 }
+    /// A line and the area below it, whatever each is painted with and however thick the line is.
+    @Test func aLineAndItsAreaMoveTogether() {
+        let curve = Curve(), screen = shown {
+            Chart(0..<4, id: \.self) {
+                AreaMark(x: .value("x", $0), y: .value("y", curve.values[$0])).foregroundStyle(Gradient(colors: [.blue, .red])).interpolationMethod(.cardinal)
+                LineMark(x: .value("x", $0), y: .value("y", curve.values[$0])).lineStyle(StrokeStyle(lineWidth: curve.width)).foregroundStyle(.green).interpolationMethod(.cardinal)
+            }
+            .chartXAxis(.hidden).chartYAxis(.hidden).chartYScale(domain: 0...100)
+        }
+        /// Where the line and the area begin at the left, down from the top of the chart.
+        func tops() -> (line: CGFloat, area: CGFloat) {
+            func points(_ paint: String) -> [CGPoint] {
+                let node = screen.all.first { $0.name == "shape" && $0.attributes[paint] != nil }!, numbers = node.attributes["path"] as! [Double]
+                var points: [CGPoint] = []
+                Path(numbers: numbers).forEach { switch $0 { case .move(let to), .line(let to), .curve(let to, _, _), .quadCurve(let to, _): points.append(to); case .closeSubpath: break } }
+                return points.map { CGPoint(x: node.place.minX + $0.x * node.place.width / numbers[0], y: node.place.minY + $0.y * node.place.height / numbers[1]) }
+            }
+            let line = points("fillColor").sorted { $0.x < $1.x }.prefix(2)
+            return (line.map(\.y).reduce(0, +) / 2, points("fillGradient")[0].y)
+        }
+        #expect(abs(tops().line - tops().area) < 0.1)
+        screen.clock.isWatched = true
+        // One after the other, each while the last is still on its way, and then all are lifted once more.
+        for index in 0..<4 {
+            withAnimation(.interactiveSpring(response: 0.8, dampingFraction: 0.8)) { curve.values[index] = 80 }
+            for _ in 0..<3 {
+                screen.pass(0.02)
+                // The line begins across its first way, and so a little beside it.
+                #expect(abs(tops().line - tops().area) < 4, "\(tops())")
+            }
+        }
+        #expect(tops().line > 60 && tops().line < 210, "On its way")
+        screen.settle()
+        #expect(abs(tops().line - 44) < 0.5 && abs(tops().area - 44) < 0.5)
+    }
     /// Numbers that look random, and are the same each time.
     private struct Dice: RandomNumberGenerator {
         var state: UInt64

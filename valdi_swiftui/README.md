@@ -81,7 +81,7 @@ UI_TEST_PAGE=http://localhost:8794 swift test --filter MyUITests/testOne   # 一
 - 每次操作前后都等画面停下来：滚动中的列表停下时才报新的位置。
 - 画面只在截图时真画，所以测试不受软件渲染的速度拖累。
 
-App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` 指出清单，App 里从 `Bundle.main` 读；Swift 包的资源是其中的 `<包>_<目标>.bundle` 文件夹。读者的语言在 `UserDefaults` 的 `AppleLanguages` 里。wasm 版的 Foundation 有三处不同：`Bundle.main` 的文字总取英文，要自己选 `.lproj`；列目录时会丢掉 `Localizable.strings` 的最后一个字母，要另放一份 `Localizable.string`；往 `UserDefaults` 里存数组会停下。
+App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` 指出清单，App 里从 `Bundle.main` 读；Swift 包的资源是其中的 `<包>_<目标>.bundle` 文件夹。读者的语言在 `UserDefaults` 的 `AppleLanguages` 里。wasm 版的 Foundation 有四处不同：`Locale.current` 不知道读者的地区，不写 `locale` 的 `value.formatted(…)` 按国际英语写（`Text` 和本库的格式不受影响）；`Bundle.main` 的文字总取英文，要自己选 `.lproj`；列目录时会丢掉 `Localizable.strings` 的最后一个字母，要另放一份 `Localizable.string`；往 `UserDefaults` 里存数组会停下。
 
 ## 约定
 
