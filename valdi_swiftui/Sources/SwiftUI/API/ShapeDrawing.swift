@@ -4,6 +4,16 @@ import UIKit
 /// The pictures that an item shows, each under the name of what it is for.
 @MainActor final class PictureShelf {
     private var shown: [String: UIImageView] = [:]
+    /// Of the paths that are drawn as pixels, which are the same again each time a view is laid out.
+    private var paths: [String: (path: Path, color: Color.RGBA, isEvenOdd: Bool, scale: CGFloat, picture: PathPicture)] = [:]
+    /// A path as a picture, and where that lies. Nil if it is too large for one.
+    func number(_ purpose: String, _ path: Path, _ color: Color.RGBA, isEvenOdd: Bool, scale: CGFloat) -> (number: UInt32, place: CGRect)? {
+        if paths[purpose].map({ $0.color != color || $0.isEvenOdd != isEvenOdd || $0.scale != scale || $0.path != path }) ?? true {
+            paths[purpose] = PathPicture(path, color, isEvenOdd: isEvenOdd, scale: scale).map { (path, color, isEvenOdd, scale, $0) }
+        }
+        guard let picture = paths[purpose]?.picture else { return nil }
+        return (number(purpose, picture.image, shownAs: picture.place.size, .medium), picture.place)
+    }
     /// The number that the engine knows the picture under.
     func number(_ purpose: String, _ picture: CGImage, shownAs size: CGSize, _ smoothing: CGImage._Smoothing) -> UInt32 {
         let view = shown[purpose] ?? UIImageView(image: nil)
@@ -172,6 +182,11 @@ extension LayoutItem {
             attributes["fillColor"] = .string(paint.color.css)
         case .color(let color):
             if let corners { return pass.add(elementID("view" + purpose), "view", frame, corners.attributes.merging(["background": .string(color.css)]) { a, _ in a }) }
+            let boxes = path.boxes(isEvenOdd, mayMeet: color.opacity >= 1)
+            if path.segments.count > (boxes == nil ? PathPicture.edges : PathPicture.boxes), let (number, place) = pictureShelf.number("path" + purpose, path, color, isEvenOdd: isEvenOdd, scale: UIScreen.main.scale) {
+                return pass.add(elementID("pixels" + purpose), "ExternalTextureView", place.offsetBy(dx: frame.minX, dy: frame.minY), ["externalTextureId": .number(Double(number)), "touchEnabled": .bool(false)])
+            }
+            if let boxes { return add(boxes, color, frame, &pass, purpose) }
             if path.segments.count == 1, case .stroked(let line, let style) = path.segments[0], line.isDrawnRound(style) { return stroke(line, style, color, frame, &pass, purpose) }
             attributes["fillColor"] = .string(color.css)
         case .gradient(let gradient):
@@ -188,6 +203,11 @@ extension LayoutItem {
         if isEvenOdd { attributes["fillRule"] = .string("evenodd") }
         if path.isCircularBox { attributes["squircleN"] = .number(2) }
         pass.add(elementID("shape" + purpose), "shape", place.offsetBy(dx: frame.minX, dy: frame.minY), attributes)
+    }
+    private func add(_ boxes: [(rect: CGRect, corners: BoxCorners)], _ color: Color.RGBA, _ frame: CGRect, _ pass: inout RenderPass, _ purpose: String) {
+        for (index, box) in boxes.enumerated() where box.rect.width > 0 && box.rect.height > 0 {
+            pass.add(elementID("box \(index)" + purpose), "view", box.rect.offsetBy(dx: frame.minX, dy: frame.minY), box.corners.attributes.merging(["background": .string(color.css)]) { a, _ in a })
+        }
     }
     private func stroke(_ line: Path, _ style: StrokeStyle, _ color: Color.RGBA, _ frame: CGRect, _ pass: inout RenderPass, _ purpose: String) {
         var attributes: [String: AttributeValue] = [

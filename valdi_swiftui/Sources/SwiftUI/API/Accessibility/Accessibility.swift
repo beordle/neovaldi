@@ -258,7 +258,7 @@ private struct AccessibilityChildrenModifier: PrimitiveModifier {
         let area = CGRect(origin: .zero, size: frame.size), room = ProposedViewSize(frame.size), item = side.item(modifier.children, .center, node)
         pass.add(elementID("view"), "view", frame, modifier.isInstead ? [:] : ["accessibilityNavigation": .string("group")]) { inside in
             inside.add(elementID("seen"), "view", area, ["accessibilityNavigation": .string("ignored")]) { inner.render(area, proposal, &$0) }
-            // The engine would leave out what is transparent.
+            // The engine reads nothing of what is transparent, unless it is told to go on inside.
             inside.add(elementID("read"), "view", area, ["opacity": .number(0), "touchEnabled": .bool(false), "accessibilityNavigation": .string("passthrough")]) { unseen in
                 let size = item.measure(room)
                 item.render(CGRect(x: (area.width - size.width) / 2, y: (area.height - size.height) / 2, width: size.width, height: size.height), room, &unseen)

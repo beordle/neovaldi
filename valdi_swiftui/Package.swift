@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "CoreGraphics", targets: ["CoreGraphics"]),
         .library(name: "UIKit", targets: ["UIKit"]),
         .library(name: "SceneKit", targets: ["SceneKit"]),
+        .library(name: "Charts", targets: ["Charts"]),
         .library(name: "NeoValdiHost", targets: ["NeoValdiHost"]),
         .library(name: "XCUITest", targets: ["XCUITest"]),
     ],
@@ -43,17 +44,20 @@ let package = Package(
         .target(name: "SwiftUI", dependencies: ["FoundationAdditions", "Combine", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "SwiftUIMacros",
                                                 .product(name: "FoundationNetworking", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Charts of marks with scales, axes and a legend, made of SwiftUI's shapes, texts and layouts.
+        .target(name: "Charts", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.
         .target(name: "CNeoValdi"),
         .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi", .product(name: "WebTasks", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Common layouts, drawn by Apple's SwiftUI as well to compare the two (apple_reference/).
-        .target(name: "Specimens", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "Specimens", dependencies: ["SwiftUI", "Charts"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Charts", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // UI tests of an app on its web page, where Apple's XCUITest does not exist. Runs beside the browser, not in it.
         .target(name: "XCUITest", swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "XCUITestTests", dependencies: ["XCUITest"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "ChartsTests", dependencies: ["Charts", "SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

@@ -21,6 +21,18 @@ import Testing
             let around = parent.place, x = parent.isRightToLeft ? around.width - frame.maxX : frame.minX
             return CGRect(x: around.minX + x, y: around.minY + frame.minY, width: frame.width, height: frame.height)
         }
+        /// Whether the engine tells a screen reader of it: not of what is ignored, and not of what is transparent unless its navigation is given.
+        var isRead: Bool {
+            var node = Optional(self)
+            while let one = node {
+                let navigation = one.attributes["accessibilityNavigation"] as? String
+                if navigation == "ignored" || navigation == nil && (one.attributes["opacity"] as? Double).map({ $0 <= 0 }) ?? false { return false }
+                // What is in one that is read as a whole is not read by itself.
+                if one !== self, navigation == "leaf" { return false }
+                node = one.parent
+            }
+            return true
+        }
         var isRightToLeft: Bool { (attributes["direction"] as? String).map { $0 == "rtl" } ?? parent?.isRightToLeft ?? false }
         var all: [Node] { [self] + children.flatMap(\.all) }
     }

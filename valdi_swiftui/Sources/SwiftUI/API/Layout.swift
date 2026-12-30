@@ -111,6 +111,8 @@ public struct LayoutSubview: Equatable, Sendable {
     public func place(at position: CGPoint, anchor: UnitPoint = .topLeading, proposal: ProposedViewSize) {
         MainActor.assumeIsolated { container.place(index, item, position, anchor, proposal) }
     }
+    /// Shows the view nowhere, where the layout has no room for it.
+    package func leaveOut() { MainActor.assumeIsolated { container.leaveOut(index) } }
     public static func == (a: Self, b: Self) -> Bool { a.container === b.container && a.item === b.item && a.index == b.index }
 }
 
@@ -123,6 +125,7 @@ public struct LayoutSubview: Equatable, Sendable {
     private var arrangements: [Request: [Child]] = [:]
     /// Where the layout has put its views so far, while it places them.
     private var placed: [Child?] = []
+    private var leftOut: Set<Int> = []
 
     init(_ graph: ViewGraph, _ read: @escaping () -> (layout: any Layout, items: [LayoutItem], direction: LayoutDirection)) {
         self.read = read
@@ -157,11 +160,12 @@ public struct LayoutSubview: Equatable, Sendable {
         let request = Request(size: size, proposal: proposal)
         if generation == graph.layoutGeneration, let known = arrangements[request] { return known }
         let children = ask { layout, subviews, cache in
-            placed = Array(repeating: nil, count: subviews.count)
+            (placed, leftOut) = (Array(repeating: nil, count: subviews.count), [])
             layout.placeSubviews(CGRect(origin: .zero, size: size), proposal, subviews, erased: &cache)
-            return zip(placed, subviews.items).map { child, item in
+            return zip(placed, subviews.items).enumerated().compactMap { index, child -> Child? in
+                guard !leftOut.contains(index) else { return nil }
                 // One that the layout says nothing of is in the middle.
-                child ?? (item, Self.frame(item, CGPoint(x: size.width / 2, y: size.height / 2), .center, proposal), proposal)
+                return child.0 ?? (child.1, Self.frame(child.1, CGPoint(x: size.width / 2, y: size.height / 2), .center, proposal), proposal)
             }
         }
         arrangements[request] = children
@@ -175,6 +179,7 @@ public struct LayoutSubview: Equatable, Sendable {
         guard placed.indices.contains(index) else { return }
         placed[index] = (item, Self.frame(item, position, anchor, proposal), proposal)
     }
+    func leaveOut(_ index: Int) { leftOut.insert(index) }
     func combinedGuide(_ key: AlignmentKey, _ bounds: CGRect, _ proposal: ProposedViewSize) -> CGFloat? {
         SwiftUI.combinedGuide(key, arrange(bounds.size, proposal)).map { $0 + (key.isHorizontal ? bounds.minX : bounds.minY) }
     }

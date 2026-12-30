@@ -82,7 +82,8 @@ public struct AnyView: View {
 }
 
 public struct Group<Content> {
-    let content: Content
+    package let content: Content
+    package nonisolated init(content: Content) { self.content = content }
 }
 extension Group: View where Content: View {
     nonisolated public init(@ViewBuilder content: () -> Content) { self.content = content() }
@@ -112,11 +113,11 @@ public typealias ContentBuilder = ViewBuilder
 public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
     public var data: Data
     public var content: (Data.Element) -> Content
-    let id: (Data.Element) -> ID
+    package let id: (Data.Element) -> ID
     /// What the user can do with the elements in a list.
     var delete: ((IndexSet) -> Void)?
     var move: ((IndexSet, Int) -> Void)?
-    nonisolated init(data: Data, content: @escaping (Data.Element) -> Content, id: @escaping (Data.Element) -> ID) { (self.data, self.content, self.id) = (data, content, id) }
+    package nonisolated init(data: Data, content: @escaping (Data.Element) -> Content, id: @escaping (Data.Element) -> ID) { (self.data, self.content, self.id) = (data, content, id) }
 }
 extension ForEach: View where Content: View {
     nonisolated public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) {

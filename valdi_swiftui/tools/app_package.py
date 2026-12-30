@@ -123,7 +123,7 @@ for module in modules:
     make(module, modules[module])
 
 dependencies, products = [f".package(path: {json.dumps(str(layer))})"], []
-provided = ["SwiftUI", "NeoValdiHost", "Combine", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "CoreGraphics", "SceneKit"]
+provided = ["SwiftUI", "NeoValdiHost", "Combine", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "CoreGraphics", "SceneKit", "Charts"]
 for wanted in os.environ.get("PACKAGES", "").split():
     place, _, names = wanted.rpartition(":")
     place, _, version = place.partition("@") if "://" in place else (str(Path(place).resolve()), "", "")

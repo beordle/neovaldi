@@ -34,6 +34,11 @@ import Testing
         #expect(said { Text("x").accessibilityHidden(true) } == ["Navigation=ignored"])
         #expect(said { Text("x").accessibilityHidden(true).accessibilityHidden(false) }.isEmpty)
     }
+    /// The views are never seen, and the engine leaves out what is transparent by itself.
+    @Test func whatNobodySeesIsReadAllTheSame() {
+        let screen = Screen { Color.red.accessibilityChildren { Color.blue.accessibilityLabel("child") }; Color.red.accessibilityLabel("gone").opacity(0) }
+        #expect(screen.all.filter(\.isRead).compactMap { $0.attributes["accessibilityLabel"] as? String } == ["child"])
+    }
     @Test func aPictureIsReadAsWhatItsAuthorSays() {
         #expect(said { Color.red.frame(width: 90, height: 40).accessibilityLabel("chart").accessibilityChildren { HStack { ForEach(1..<3) { Rectangle().accessibilityLabel("bar \($0)") } } } }
             == ["Navigation=group Label=chart", "Navigation=ignored", "Navigation=passthrough", "Label=bar 1", "Label=bar 2"])
