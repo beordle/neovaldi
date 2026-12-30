@@ -185,11 +185,11 @@ extension View {
 
     nonisolated public func chartLegend(_ visibility: Visibility) -> some View { chart { $0.legend.visibility = visibility } }
     nonisolated public func chartLegend(position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil) -> some View {
-        chart { $0.legend = .init(visibility: .visible, position: position, alignment: alignment, spacing: spacing) }
+        chart { $0.legend = .init(visibility: $0.legend.visibility, position: position, alignment: alignment, spacing: spacing) }
     }
     nonisolated public func chartLegend<Content: View>(position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) -> some View {
         let view = AnyView(content())
-        return chart { $0.legend = .init(visibility: .visible, position: position, alignment: alignment, spacing: spacing, content: view) }
+        return chart { $0.legend = .init(visibility: $0.legend.visibility, position: position, alignment: alignment, spacing: spacing, content: view) }
     }
     nonisolated public func chartPlotStyle<Content: View>(@ViewBuilder content: @escaping (ChartPlotContent) -> Content) -> some View { chart { $0.plotStyle = { AnyView(content($0)) } } }
 

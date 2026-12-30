@@ -59,6 +59,16 @@ import Testing
         #expect(x.first?.minX == 4 && x.allSatisfy { $0.minY == plot.maxY + 4 } && legend.minY == plot.maxY + 15 + 6 && legend.maxY == 200)
         #expect(legend.height == 11 && screen.text("bb").minX - legend.maxX == 8 + 8 + 5)
     }
+    /// Whatever is said of where it stands.
+    @Test func aLegendStaysHidden() {
+        @MainActor func texts(_ change: @escaping (AnyView) -> some View) -> [String] {
+            shown { change(AnyView(Chart { BarMark(x: .value("x", 1)).foregroundStyle(by: .value("Kind", "own")) }.chartXAxis(.hidden).chartYAxis(.hidden))) }.texts
+        }
+        #expect(texts { $0.chartLegend(position: .bottom, spacing: 8) } == ["own"])
+        #expect(texts { $0.chartLegend(position: .bottom, spacing: 8).chartLegend(.hidden) } == [])
+        #expect(texts { $0.chartLegend(.hidden).chartLegend(position: .top) } == [])
+        #expect(texts { $0.chartLegend(position: .top) { Text(verbatim: "mine") }.chartLegend(.hidden) } == [])
+    }
     @Test func anAxisStaysHidden() {
         func texts(_ change: @escaping (AnyView) -> some View) -> [String] { shown { change(AnyView(Chart { PointMark(x: .value("x", "a"), y: .value("y", 5)) }.chartLegend(.hidden))) }.texts }
         #expect(texts { $0.chartXAxis { AxisMarks { _ in AxisValueLabel("own") } }.chartXAxis(.hidden).chartYAxis(.hidden) } == [])
