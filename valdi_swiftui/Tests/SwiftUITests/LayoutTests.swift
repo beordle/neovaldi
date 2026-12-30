@@ -29,6 +29,18 @@ import Testing
         #expect(full.boxes(.red).map(\.width) == [172])
     }
 
+    @Test func aLeastHeightIsGivenToWhatScrolls() {
+        let screen = Screen { ScrollView { VStack(spacing: 0) {
+            Color.red.frame(minHeight: 180)
+            VStack(spacing: 0) { Color.blue.frame(height: 20); Spacer(minLength: 0); Color.blue.frame(height: 20) }.frame(minHeight: 100)
+            // What needs more has it, and what may not have as much as it likes has the most.
+            Color.green.frame(height: 90).frame(minHeight: 50)
+            ScrollView { Color.yellow.frame(height: 500) }.frame(maxHeight: 60)
+        } } }
+        #expect(screen.boxes(.red).map(\.height) == [180] && screen.boxes(.blue).map(\.minY) == [180, 260])
+        #expect(screen.boxes(.green) == [CGRect(x: 0, y: 280, width: 200, height: 90)] && screen.boxes(.yellow).map(\.minY) == [370])
+    }
+
     @Test func whatFillsItsStackFillsItInOthersToo() {
         // The outer stack asks each how much it would take of an endless height.
         let fill = Color.red.frame(maxWidth: .infinity, maxHeight: .infinity)

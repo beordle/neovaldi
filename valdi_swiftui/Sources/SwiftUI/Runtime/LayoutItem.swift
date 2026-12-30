@@ -69,7 +69,13 @@ import Foundation
     var parts: [LayoutItem] { [] }
     /// The first one that says something counts.
     var presentationTraits: PresentationTraits { parts.reduce(PresentationTraits()) { $0.over($1.presentationTraits) } }
-    var barTraits: BarTraits { BarTraits(of: parts) }
+    var barTraits: BarTraits {
+        var traits = BarTraits(of: parts)
+        if !fillsWithPart { traits.isStack = false }
+        return traits
+    }
+    /// Whether what is in it may be all of a page: a stack of pages is not, that scrolls or stands beside something, and leaves the page its own bar.
+    var fillsWithPart: Bool { true }
     var tabTraits: TabTraits { TabTraits() }
     var isText: Bool { false }
     var rowTraits: RowTraits { RowTraits(of: parts) }

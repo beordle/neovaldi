@@ -153,6 +153,7 @@ struct StackArrangement {
 }
 
 @MainActor final class StackItem: LayoutItem {
+    override var fillsWithPart: Bool { parts.count == 1 }
     private let axis: Axis
     private let read: () -> (items: [LayoutItem], alignment: AlignmentKey, spacing: CGFloat?)
 

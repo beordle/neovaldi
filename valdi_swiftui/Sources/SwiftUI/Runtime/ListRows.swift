@@ -35,10 +35,9 @@ struct SectionStack<Content: View>: ContainerView {
         loose = used
         return sections
     }
-    /// The room above the first section that a large title over it leaves out: a card begins where the title ends, a header does not.
+    /// The room above the first section that a large title over it leaves out: a card begins where the title ends, and a header 8 points below that.
     var roomBelowTitle: CGFloat {
-        guard environment().listLook.hasCards, let first = sections.first, first.read().header.isEmpty else { return 0 }
-        return environment().listLook.gap
+        environment().listLook.hasCards && !sections.isEmpty ? environment().listLook.gap : 0
     }
     /// The room above each section, and below the last.
     private func gaps(_ sections: [SectionItem]) -> [CGFloat] {

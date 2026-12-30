@@ -118,6 +118,7 @@ public struct LayoutSubview: Equatable, Sendable {
 
 /// What a `Layout` lays out, as one item.
 @MainActor final class LayoutContainerItem: LayoutItem {
+    override var fillsWithPart: Bool { parts.count == 1 }
     private let read: () -> (layout: any Layout, items: [LayoutItem], direction: LayoutDirection)
     private typealias Child = (LayoutItem, CGRect, ProposedViewSize)
     private struct Request: Hashable { let size: CGSize; let proposal: ProposedViewSize }

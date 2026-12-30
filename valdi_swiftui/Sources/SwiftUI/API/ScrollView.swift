@@ -29,6 +29,7 @@ private struct Scroller<Content: View>: ContainerView {
 }
 
 @MainActor private final class ScrollItem<Content: View>: LayoutItem, Scrollable {
+    override var fillsWithPart: Bool { false }
     private unowned let node: ContainerNode<Scroller<Content>>
     init(_ node: ContainerNode<Scroller<Content>>) {
         self.node = node

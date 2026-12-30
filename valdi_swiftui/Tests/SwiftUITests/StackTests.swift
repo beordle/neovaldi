@@ -324,4 +324,14 @@ import Testing
         screen.send("onTap", to: "more")
         #expect(screen.texts.contains("extra"))
     }
+    @Test func aStackThatIsAPartOfAPageLeavesItsBar() {
+        func titles(@ViewBuilder _ page: @escaping () -> some View) -> [String] {
+            let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { page().navigationTitle("outer") } }
+            return ["outer", "inner"].filter { screen.texts.contains($0) }
+        }
+        let inner = NavigationStack { Color.red.navigationTitle("inner") }
+        #expect(titles { ScrollView { inner.frame(height: 300) } } == ["outer", "inner"])
+        #expect(titles { VStack { inner; Text(verbatim: "below") } } == ["outer", "inner"])
+        #expect(titles { VStack { inner } } == ["inner"])
+    }
 }

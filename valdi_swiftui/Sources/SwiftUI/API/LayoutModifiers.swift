@@ -36,8 +36,19 @@ struct FrameModifier: PrimitiveModifier, Equatable {
         return min(max(length, least ?? -.infinity), max(most ?? .infinity, least ?? -.infinity))
     }
     override func inside(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        ProposedViewSize(width: Self.offer(proposal.width, modifier.minWidth, modifier.idealWidth, modifier.maxWidth),
-                         height: Self.offer(proposal.height, modifier.minHeight, modifier.idealHeight, modifier.maxHeight))
+        let offered = ProposedViewSize(width: Self.offer(proposal.width, modifier.minWidth, modifier.idealWidth, modifier.maxWidth),
+                                       height: Self.offer(proposal.height, modifier.minHeight, modifier.idealHeight, modifier.maxHeight))
+        let isOpenAcross = offered.width == nil && (modifier.minWidth ?? modifier.maxWidth) != nil, isOpenAlong = offered.height == nil && (modifier.minHeight ?? modifier.maxHeight) != nil
+        guard isOpenAcross || isOpenAlong else { return offered }
+        // Asked for the size that it likes, the content has as much as it takes, within the bounds. Where one of them holds, it has that length:
+        // what takes any height is as high as the least one, and spacers in it share what is left over.
+        let own = inner.measure(offered)
+        func bound(_ length: CGFloat, _ least: CGFloat?, _ most: CGFloat?) -> CGFloat? {
+            let held = Self.length(nil, length, least, nil, most)
+            return held == length || !held.isFinite ? nil : held
+        }
+        return ProposedViewSize(width: isOpenAcross ? bound(own.width, modifier.minWidth, modifier.maxWidth) : offered.width,
+                                height: isOpenAlong ? bound(own.height, modifier.minHeight, modifier.maxHeight) : offered.height)
     }
     private static func length(_ proposed: CGFloat?, _ content: CGFloat, _ least: CGFloat?, _ ideal: CGFloat?, _ most: CGFloat?) -> CGFloat {
         if least == nil, most == nil { return ideal.map { proposed == nil ? $0 : content } ?? content }

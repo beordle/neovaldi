@@ -102,6 +102,7 @@ struct LazySetup {
 /// Lines of views, one after another. Only those in sight are made and measured: the others count with the length that they had
 /// when they were, or with the mean of those that are known.
 @MainActor final class LazyItem: LayoutItem {
+    override var fillsWithPart: Bool { parts.count == 1 }
     private unowned let node: _ViewNode
     private let read: () -> LazySetup
     private var lengths: [ObjectIdentifier: CGFloat] = [:]
