@@ -19,6 +19,8 @@ struct RowEdit {
     }
     var insets = Insets()
     var background: LayoutItem?
+    /// What stands at the end of the row: how many there are, and behind that the arrow of a link.
+    var badge, arrow: LayoutItem?
     /// What a swipe to either side shows behind it.
     var leading, trailing: Actions?
     /// What a tap on the row does, and the value that it stands for in the selection of its list.
@@ -33,10 +35,18 @@ struct RowEdit {
     var indent: CGFloat = 0
 
     struct Insets { var top, leading, bottom, trailing: CGFloat? }
+    /// Those of a row that has several views in it: a link among them is one of the whole row, and so is what stands at its end.
+    init(of parts: [LayoutItem] = []) {
+        for part in parts {
+            let traits = part.rowTraits
+            if traits.isLink, !isLink { (tap, value, isLink, arrow) = (traits.tap, traits.value, true, traits.arrow) }
+            badge = badge ?? traits.badge
+        }
+    }
 }
 struct RowModifier: PrimitiveModifier {
     enum Part {
-        case insets(RowTraits.Insets), background(any View), actions(any View, HorizontalEdge, allowsFullSwipe: Bool), tap((() -> Void)?, value: AnyHashable?), edit(RowEdit), indent(CGFloat)
+        case insets(RowTraits.Insets), background(any View), badge(any View), arrow(any View), actions(any View, HorizontalEdge, allowsFullSwipe: Bool), tap((() -> Void)?, value: AnyHashable?), edit(RowEdit), indent(CGFloat)
         case deleteDisabled(Bool), moveDisabled(Bool), selectionDisabled(Bool)
         case line(Visibility, VerticalEdge.Set, ofSection: Bool), lineTint(Color?, VerticalEdge.Set, ofSection: Bool)
     }
@@ -55,6 +65,8 @@ struct RowModifier: PrimitiveModifier {
         case .insets(let insets):
             traits.insets = .init(top: traits.insets.top ?? insets.top, leading: traits.insets.leading ?? insets.leading, bottom: traits.insets.bottom ?? insets.bottom, trailing: traits.insets.trailing ?? insets.trailing)
         case .background(let view): if traits.background == nil { traits.background = side.item(view, .center, node) }
+        case .badge(let view): traits.badge = traits.badge ?? side.item(view, .center, node)
+        case .arrow(let view): traits.arrow = side.item(view, .center, node)
         case .actions(let view, .leading, let isFull): let own = actions(view, isFull); traits.leading = traits.leading?.and(own) ?? own
         case .actions(let view, .trailing, let isFull): let own = actions(view, isFull); traits.trailing = traits.trailing?.and(own) ?? own
         case .tap(let tap, let value): (traits.tap, traits.value, traits.isLink) = (tap, value, true)

@@ -114,3 +114,14 @@ test('what is in a directory can be taken over by the next page', () => {
   files.write('/tmp/c.txt', new Uint8Array([3]));
   assert.deepEqual(files.list('/home').sort(), ['/home/a.txt', '/home/deep/b.txt']);
 });
+
+test('a provided file is made once, when it is first asked for', () => {
+  const files = new MemoryFiles();
+  let made = 0;
+  files.provide('/usr/a', () => { made += 1; return new Uint8Array([1, 2]); });
+  assert.deepEqual(files.list('/usr'), ['/usr/a']);
+  assert.equal(made, 0);
+  assert.deepEqual([...files.read('/usr/a')], [1, 2]);
+  files.read('/usr/a');
+  assert.equal(made, 1);
+});

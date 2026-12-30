@@ -70,7 +70,7 @@ import Foundation
     var barTraits: BarTraits { BarTraits(of: parts) }
     var tabTraits: TabTraits { TabTraits() }
     var isText: Bool { false }
-    var rowTraits: RowTraits { RowTraits() }
+    var rowTraits: RowTraits { RowTraits(of: parts) }
     /// Whether it is a control out of which a menu has opened: the glass of the one becomes that of the other.
     var isOpenMenu: Bool { false }
 

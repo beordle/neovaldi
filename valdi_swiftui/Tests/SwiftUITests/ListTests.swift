@@ -202,6 +202,18 @@ import Testing
         let screen = Screen { List { Text(verbatim: "a").badge(3); Text(verbatim: "b").badge(0); Text(verbatim: "c").badge("new").badgeProminence(.increased) } }
         #expect(screen.texts == ["a", "3", "b", "c", "new"] && screen.text("3").maxX == 168 && screen.boxes(.red).count == 1)
     }
+    /// The arrow is the row's last, and what else is said of the row does not keep it from being a link.
+    @Test func aBadgeOfALinkStandsBeforeItsArrow() {
+        let screen = Screen { NavigationStack { List { NavigationLink("row") { Text(verbatim: "page") }.badge(3); NavigationLink("plain") { Text(verbatim: "other") }.navigationLinkIndicatorVisibility(.hidden).badge(4) } } }
+        #expect(screen.text("3").maxX < screen.text("4").maxX && screen.text("4").maxX == 168)
+        screen.send("onTap", to: "row")
+        #expect(screen.texts.contains("page"))
+    }
+    @Test func aLinkBesideOtherViewsIsOneOfTheRow() {
+        let screen = Screen { NavigationStack { List { HStack { Text(verbatim: "a"); NavigationLink("b") { Text(verbatim: "page") } } } } }
+        screen.send("onTap", to: "a")
+        #expect(screen.texts.contains("page"))
+    }
     @Test func aLinkInAListIsItsWholeRow() {
         let screen = Screen { NavigationStack { List { NavigationLink("row") { Text(verbatim: "page") } } } }
         let row = screen.text("row")

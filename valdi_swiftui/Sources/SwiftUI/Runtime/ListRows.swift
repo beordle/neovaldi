@@ -69,7 +69,7 @@ struct SectionID: Hashable { let element: UInt32 }
 @MainActor final class SectionItem: LayoutItem {
     private static let inset = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16), noteGap: CGFloat = 7
     /// What stands before and after the rows while they are edited.
-    private static let markRoom: CGFloat = 38, gripRoom: CGFloat = 36
+    private static let markRoom: CGFloat = 38, gripRoom: CGFloat = 36, endGap: CGFloat = 8
     private let environment: () -> EnvironmentValues
     var settings: EnvironmentValues { environment() }
     var read: () -> (header: [LayoutItem], rows: [LayoutItem], footer: [LayoutItem])
@@ -96,6 +96,8 @@ struct SectionID: Hashable { let element: UInt32 }
         var frame: CGRect, place: CGRect
         let offered: ProposedViewSize
         let lead: CGFloat
+        /// From the end inwards.
+        var ends: [(item: LayoutItem, place: CGRect, offered: ProposedViewSize)] = []
         var selects = false, deletes = false, moves = false
     }
     private struct Arrangement {
@@ -128,12 +130,22 @@ struct SectionID: Hashable { let element: UInt32 }
             row.selects = isEditing && selection?.isMultiple == true && !traits.isSelectionDisabled && value(row) != nil
             row.deletes = isEditing && !row.selects && traits.edit?.delete != nil && !traits.isDeleteDisabled
             row.moves = isEditing && traits.edit?.move != nil && !traits.isMoveDisabled
-            let lead = insets.leading + (row.selects || row.deletes ? Self.markRoom : 0), trail = insets.trailing + (row.moves ? Self.gripRoom : 0)
+            let lead = insets.leading + (row.selects || row.deletes ? Self.markRoom : 0)
+            var trail = insets.trailing + (row.moves ? Self.gripRoom : 0), endHeight: CGFloat = 0
+            for end in [traits.arrow, traits.badge] {
+                guard let end else { continue }
+                let offered = ProposedViewSize(width: max(inside - lead - trail, 0), height: nil), size = end.measure(offered)
+                guard size.width > 0 else { continue }
+                row.ends.append((end, CGRect(x: inside - trail - size.width, y: 0, width: size.width, height: size.height), offered))
+                trail += size.width + Self.endGap
+                endHeight = max(endHeight, size.height)
+            }
             let offered = ProposedViewSize(width: max(inside - lead - trail, 0), height: nil), size = item.measure(offered)
-            let height = max(size.height + insets.top + insets.bottom, environment.defaultMinListRowHeight)
+            let height = max(max(size.height, endHeight) + insets.top + insets.bottom, environment.defaultMinListRowHeight)
+            for index in row.ends.indices { row.ends[index].place.origin.y = insets.top + (height - insets.top - insets.bottom - row.ends[index].place.height) / 2 }
             if index > 0 { y += environment.listRowSpacing ?? 0 }
             let place = CGRect(x: lead, y: insets.top + (height - insets.top - insets.bottom - size.height) / 2, width: size.width, height: size.height)
-            result.rows.append(Row(item: item, traits: traits, frame: CGRect(x: 0, y: y - top, width: inside, height: height), place: place, offered: offered, lead: lead, selects: row.selects, deletes: row.deletes, moves: row.moves))
+            result.rows.append(Row(item: item, traits: traits, frame: CGRect(x: 0, y: y - top, width: inside, height: height), place: place, offered: offered, lead: lead, ends: row.ends, selects: row.selects, deletes: row.deletes, moves: row.moves))
             y += height
         }
         result.card = CGRect(x: left, y: top, width: inside, height: y - top)
@@ -316,6 +328,7 @@ struct SectionID: Hashable { let element: UInt32 }
         func content(_ pass: inout RenderPass) {
             if row.selects || row.deletes { mark(row, isChosen, environment, &pass) }
             row.item.render(row.place, row.offered, &pass)
+            for end in row.ends.reversed() { end.item.render(end.place, end.offered, &pass) }
         }
         guard lead + trail > 0 else { return content(&pass) }
         // A row that scrolls sideways within the list: the engine tells the two directions apart.

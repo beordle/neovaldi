@@ -210,6 +210,7 @@ export class Session {
       deviceScaleFactor: viewport.scale ?? 1,
       hasTouch: viewport.touch,
       locale: viewport.locale,
+      timezoneId: viewport.timeZone,
     });
     // The engine itself, for the steps that put a touch in from inside the page (touchesInPage).
     await context.addInitScript(([launch, drawsOnlyWhenAsked]) => {

@@ -45,6 +45,8 @@ import Testing
     func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure {
         measures += 1
         let size = CGFloat(Double(font.split(separator: " ").last!)!)
+        // A word that is not parted has one line, as wide as its place at the most.
+        if text.contains("%"), let maxWidth { return TextMeasure(size: CGSize(width: min(CGFloat(text.count) * size / 2, maxWidth), height: size), baseline: size * 0.8) }
         let perLine = max(1, Int((maxWidth ?? 1e9) / (size / 2)))
         var lines = max(1, (text.count + perLine - 1) / perLine)
         if maxLines > 0 { lines = min(lines, maxLines) }

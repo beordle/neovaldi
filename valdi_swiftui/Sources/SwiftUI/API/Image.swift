@@ -9,44 +9,6 @@ struct SymbolDrawing: Hashable {
     /// The shape around the icon: `.circle` of `plus.circle`.
     var plate: Plate?
     var isSlashed = false
-
-    /// The names of SF Symbols, whose drawings Apple allows on its systems only, and the engine's icon that means the same.
-    static let icons: [String: String] = [
-        "plus": "plus", "minus": "minus", "xmark": "close", "checkmark": "check", "chevron.down": "chevronDown", "chevron.up": "chevronUp",
-        "chevron.left": "chevronLeft", "chevron.right": "chevronRight", "chevron.backward": "chevronLeft", "chevron.forward": "chevronRight",
-        "chevron.up.chevron.down": "chevronUpDown", "arrow.down": "arrowDown", "arrow.up": "arrowUp", "arrow.left": "arrowLeft",
-        "arrow.left.arrow.right": "swap", "magnifyingglass": "search", "star": "star", "heart": "heart", "bolt": "bolt", "sparkles": "sparkle",
-        "sun.max": "sun", "moon": "moon", "music.note": "music", "play": "play", "pause": "pause", "wifi": "wifi", "scope": "target",
-        "square.stack.3d.up": "layers", "square.3.layers.3d": "layers", "arrow.clockwise": "refresh", "envelope": "mail", "shield": "shield",
-        "circle.lefthalf.filled": "contrast", "face.smiling": "smile", "hand.thumbsup": "thumbsUp", "flame": "flame", "record.circle": "record",
-        "square.grid.2x2": "grid", "bubble.left": "chat", "checklist": "checklist", "mic": "mic", "waveform": "waveform", "list.bullet": "list",
-        "trash": "trash", "exclamationmark.triangle": "warning", "info": "info", "questionmark": "question", "exclamationmark": "exclamation",
-        "ellipsis": "ellipsis", "paintpalette": "palette", "cube": "cube", "cube.transparent": "cubeOpen", "shippingbox": "cube", "folder": "folder",
-        "square.and.arrow.up": "share", "square.and.arrow.down": "download", "arrow.uturn.backward": "undo", "arrow.uturn.forward": "redo",
-        "slider.horizontal.3": "sliders", "printer": "printer", "terminal": "terminal", "lock": "lock", "house": "house", "eye": "eye",
-        "fanblades": "fan", "doc": "document", "paperplane": "send", "cpu": "chip", "memorychip": "chip", "lock.shield": "shield", "bolt.shield": "shield", "globe": "globe",
-        "arrow.right": "arrowRight", "arrow.up.arrow.down": "arrowsVertical", "arrow.down.to.line": "arrowToLine",
-        "arrow.down.and.line.horizontal.and.arrow.up": "compress", "rectangle.compress.vertical": "compress",
-        "arrow.up.and.line.horizontal.and.arrow.down": "spread", "arrow.up.left.and.arrow.down.right": "expand", "arrow.counterclockwise": "rewind",
-        "clock.arrow.circlepath": "history", "clock": "clock", "archivebox": "archive", "banknote": "money", "book": "book", "building.2": "building",
-        "cart": "cart", "chart.bar.doc.horizontal": "report", "doc.text": "text", "doc.plaintext": "page", "text.alignleft": "textLines", "doc.on.doc": "copy",
-        "plus.square.on.square": "duplicate", "circle": "circle", "circle.dotted": "circleDotted", "circle.dotted.circle": "circleDotted", "oval": "oval",
-        "circle.hexagongrid": "honeycomb", "dial.low": "dial", "dot.radiowaves.left.and.right": "antenna", "drop": "drop", "eraser": "eraser",
-        "exclamationmark.octagon": "octagon", "xmark.octagon": "octagonClose", "externaldrive": "drive", "externaldrive.connected.to.line.below": "drive",
-        "eyedropper": "eyedropper", "film": "film", "folder.badge.plus": "folderPlus", "humidity": "humidity", "icloud.and.arrow.down": "cloudDownload",
-        "iphone": "phone", "iphone.gen3": "phone", "key": "key", "key.radiowaves.forward": "key", "lightbulb": "bulb", "light.spectrum.horizontal": "spectrum",
-        "lock.open": "lockOpen", "nosign": "forbidden", "paintbrush": "brush", "paintbrush.pointed": "brush", "play.rectangle": "videoFrame",
-        "point.topleft.down.to.point.bottomright.curvepath": "path", "ruler": "ruler", "safari": "compass", "scalemass": "scale", "sidebar.trailing": "sidebar",
-        "snowflake": "snowflake", "square.grid.3x3": "gridSmall", "stop": "stop", "thermometer.medium": "thermometer", "tree": "tree", "viewfinder": "viewfinder",
-        "wind": "wind", "wrench.and.screwdriver": "tools", "checkmark.seal": "seal", "checkmark.shield": "shieldCheck", "printer.filled.and.paper": "printer",
-        "printer.dotmatrix.filled.and.paper": "printer", "square.2.layers.3d.top.filled": "layersTwo", "square.2.layers.3d": "layersTwo",
-        "square.stack.3d.down.right": "layers", "square.and.arrow.up.on.square": "share", "square.and.arrow.down.on.square": "downloadStack",
-        "exclamationmark.bubble": "chat", "arrow.up.doc": "document", "doc.zipper": "archive",
-        "cursorarrow": "cursor", "cursorarrow.and.square.on.square.dashed": "selection", "scissors": "scissors", "rotate.3d": "orbit",
-        "exclamationmark.shield": "shieldAlert", "gauge.with.dots.needle.50percent": "gauge", "hare": "hare", "tortoise": "tortoise",
-        "thermometer.sun": "thermometer", "arrow.down.to.line.compact": "arrowToLine", "square.on.square.intersection.dashed": "duplicate",
-    ]
-
 }
 extension SymbolDrawing {
     init?(systemName name: String) {
@@ -61,6 +23,7 @@ extension SymbolDrawing {
             case "slash" where !slashed: slashed = true
             case "circle" where plate == nil: plate = .circle
             case "square" where plate == nil: plate = .square
+            case _ where last.hasSuffix("badge"): break
             default:
                 // A badge is too small to be drawn here: `folder.badge.gearshape` is a folder.
                 guard let badge = parts.firstIndex(where: { $0.hasSuffix("badge") }) else { return nil }
@@ -75,16 +38,9 @@ extension SymbolDrawing {
     /// What a filled symbol is made of: closed parts are filled, what lies inside of one is left out of it, and the rest are lines.
     /// `cut` is what is left out as a whole, `onTop` along its lines, whose width is that of the symbol's or `share` of it.
     struct Parts: Equatable { var filled = "", lines = "", onTop = "", cut = "", share: CGFloat = 1 }
-    /// Those whose lines do not tell what is to be filled.
-    private static let filledIcons = [
-        "printer": Parts(filled: "R 6.5 3 11 0.8 0.3 M5 6.4 L19 6.4 Q 21 6.4 21 8.4 L21 15.2 Q 21 17.2 19.5 17.2 L19.5 12 Q 19.5 10.4 17.9 10.4 L6.1 10.4 Q 4.5 10.4 4.5 12 L4.5 17.2 Q 3 17.2 3 15.2 L3 8.4 Q 3 6.4 5 6.4 Z R 7 12.8 10 7.7 1", onTop: "M9.6 15 L14.4 15 M9.6 18.1 L14.4 18.1", cut: "O 17.2 8.4 1", share: 0.65),
-        "compass": Parts(filled: "O 12 12 8.5", cut: "M16.5 7.5 L13.9 13.8 L7.5 16.5 L10.1 10.2 Z O 12 12 1.1"),
-        "cubeOpen": Parts(filled: "M13.20 9.95 L13.20 3.67 L18.78 6.81 Z M14.45 12.00 L20.00 8.88 L20.00 15.12 Z M13.20 14.05 L18.78 17.19 L13.20 20.32 Z M10.80 14.05 L10.80 20.33 L5.22 17.19 Z M9.55 12.00 L4.00 15.12 L4.00 8.88 Z M10.80 9.95 L5.22 6.81 L10.80 3.68 Z", lines: "M11 5.1 L13 5.1 M11 8.4 L13 8.4 M5.9 14.3 L6.9 16 M8.8 12.65 L9.8 14.35 M18.1 14.3 L17.1 16 M15.2 12.65 L14.2 14.35"),
-        "folder": Parts(filled: iconOutlines["folder"]!, onTop: "M5 9.9 L19 9.9"),
-        "building": Parts(filled: "R 3.8 2.3 10 19.4 1.6 R 13.8 8.2 6.4 13.5 1.6", onTop: "M7.2 6.6 L7.3 6.6 M10.3 6.6 L10.4 6.6 M7.2 10.6 L7.3 10.6 M10.3 10.6 L10.4 10.6 M7.2 14.6 L7.3 14.6 M10.3 14.6 L10.4 14.6 M17.4 12.4 L17.5 12.4 M17.4 16.6 L17.5 16.6"),
-    ]
     /// Whether there is a filled one of an icon, which `symbolVariant(.fill)` has to know: a cross stays a cross.
     var hasFill: Bool {
+        if let parts = Self.filledIcons[icon] { return !parts.filled.isEmpty }
         guard let outline = iconOutlines[icon], !["search", "sliders", "scissors", "checklist", "wifi", "antenna", "swap", "orbit"].contains(icon) else { return false }
         return icon == "house" || outline.contains { "ORZ".contains($0) }
     }
@@ -277,7 +233,8 @@ public struct Image: View, Equatable {
         return symbol
     }
     /// Signs, whose lines are as thick as those of the letters beside them. Those of a picture are finer.
-    private static let signs: Set = ["plus", "minus", "close", "check", "search", "chevronDown", "chevronUp", "chevronLeft", "chevronRight", "chevronUpDown", "arrowDown", "arrowUp", "arrowLeft", "arrowRight", "swap"]
+    private static let signs: Set = ["plus", "minus", "close", "check", "search", "chevronDown", "chevronUp", "chevronLeft", "chevronRight", "chevronUpDown", "arrowDown", "arrowUp", "arrowLeft", "arrowRight", "swap",
+                                    "arrowDownRight", "arrowUpRight", "arrowDownLeft", "arrowUpLeft", "filter", "menu", "equal", "divide", "percent", "number", "at", "bold", "italic", "underline", "strikethrough", "yen", "dollar", "euro", "parking"]
     /// The width of the lines, of an em.
     private var line: CGFloat {
         let width: CGFloat = switch (node.environment.fontWeight ?? node.environment.font?.weight ?? .regular).rawValue {

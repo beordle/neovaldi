@@ -3,6 +3,7 @@
 //
 //   const files = new MemoryFiles();
 //   files.write('/tmp/a.txt', bytes); files.read('/tmp/a.txt')
+//   files.provide('/usr/a', () => bytes)   a file whose content is made when it is first asked for
 //   files.wasi(() => memory)   the functions of wasi_snapshot_preview1 that have to do with files
 
 const Errno = { ok: 0, badDescriptor: 8, exists: 20, invalid: 28, isDirectory: 31, noEntry: 44, notDirectory: 54, notEmpty: 55 };
@@ -28,6 +29,8 @@ class File {
   modified = Date.now();
   #room = new Uint8Array(0);
   size = 0;
+  /** Gives the content of a file that has none yet. */
+  make;
   get content() { return this.#room.subarray(0, this.size); }
   resize(size) {
     if (size > this.#room.length) {
@@ -66,6 +69,11 @@ export class MemoryFiles {
       const parent = trail[trail.length - 1];
       if (!(parent instanceof Directory)) throw new Failure(Errno.notDirectory, path);
       last = { parent, name, node: parent.entries.get(name) };
+      const make = last.node?.make;
+      if (make) {
+        last.node.make = undefined;
+        last.node.write(make(), 0);
+      }
       if (index === names.length - 1) return;
       if (!last.node) throw new Failure(Errno.noEntry, path);
       trail.push(last.node);
@@ -92,6 +100,10 @@ export class MemoryFiles {
     const file = new File();
     file.write(bytes, 0);
     parent.entries.set(name, file);
+  }
+  provide(path, make) {
+    this.write(path, new Uint8Array(0));
+    this.#find(path).make = make;
   }
   read(path) {
     const node = this.#find(path);
