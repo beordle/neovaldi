@@ -28,6 +28,37 @@ import Testing
         phone.send("onTap", to: "go")
         #expect(phone.texts.contains("page 5"))
     }
+    /// Beside its column a page takes the place of the one before at once: they are never seen through each other.
+    @Test func aPageBesideItsColumnIsReplacedAtOnce() {
+        struct Page: View {
+            @State private var model = Model(1)
+            let links: Bool
+            var body: some View {
+                NavigationSplitView {
+                    if links { List { NavigationLink("one") { Text(verbatim: "page 1") }; NavigationLink("two") { Text(verbatim: "page 2") } } }
+                    else { List(selection: $model.id) { Text(verbatim: "one").tag(1); Text(verbatim: "two").tag(2) } }
+                } detail: { Detail(model: model) }
+            }
+        }
+        /// As an app has it that makes its pages from a list of them.
+        struct Detail: View {
+            let model: Model
+            var body: some View {
+                NavigationStack { page.navigationTitle("Title") }
+            }
+            private var page: AnyView { model.id == 2 ? AnyView(ScrollView { Text(verbatim: "page 2") }) : AnyView(Text(verbatim: "page 1")) }
+        }
+        for links in [false, true] {
+            let screen = Screen(Self.wide) { Page(links: links) }
+            for (link, page) in [("two", "page 2"), ("one", "page 1"), ("two", "page 2")] {
+                screen.send("onTap", to: link)
+                screen.clock.isWatched = true
+                defer { screen.clock.isWatched = false }
+                let seen = screen.all.compactMap { $0.attributes["value"] as? String }.filter { $0.hasPrefix("page") }
+                #expect(seen == [page], "links: \(links)")
+            }
+        }
+    }
     @Test func theLinkThatIsOpenBesideItsPageLooksChosen() {
         struct Page: View {
             var body: some View { NavigationSplitView { List { NavigationLink("value", value: 5); NavigationLink("page") { Text(verbatim: "here") } } } detail: { Text(verbatim: "root") } }

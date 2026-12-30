@@ -87,7 +87,8 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
     private func link(_ order: Int, _ column: Binding<NavigationSplitViewColumn>) -> ColumnLink {
         let next = order == 0 && hasContent ? NavigationSplitViewColumn.content : .detail
         let open = { (page: Shown?) in
-            withAnimation(.push) { shown[next.order] = page; column.wrappedValue = next }
+            // On a phone the page comes from the side. Beside the column it takes the place of the one before at once.
+            withAnimation(width == .compact ? .push : nil) { shown[next.order] = page; column.wrappedValue = next }
             if width == .compact { left.insert(order) }
         }
         let go = { open(nil) }, show = { (view: AnyView) in open(Shown(view: view)) }

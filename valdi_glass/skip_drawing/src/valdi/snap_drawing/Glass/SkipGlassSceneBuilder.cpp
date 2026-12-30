@@ -588,9 +588,19 @@ uint64_t hashVectorPath(const SkPath& path, float strokeW, bool isStroke, int px
             mix(static_cast<uint64_t>(static_cast<int32_t>(std::round(pts[i].fX * 8.0f))));
             mix(static_cast<uint64_t>(static_cast<int32_t>(std::round(pts[i].fY * 8.0f))));
         }
+        if (v == SkPath::kConic_Verb) mix(static_cast<uint64_t>(static_cast<int64_t>(std::round(it.conicWeight() * 1024.0f))));
     }
     return valdi_glass::TextAtlas::hashed_key(h);
 }
+
+// Into how many straight parts a curve has to be cut to stay within a tenth of a pixel of itself. `bend` is the greatest
+// second difference of its points, in pixels, and `factor` is n(n-1)/8 for a curve of degree n (Wang's formula).
+int partsOfCurve(float bend, float factor) {
+    constexpr float kTolerance = 0.1f;
+    return std::clamp(static_cast<int>(std::ceil(std::sqrt(factor * bend / kTolerance))), 1, 256);
+}
+
+float secondDifference(SkPoint a, SkPoint b, SkPoint c) { return std::hypot(a.fX - 2 * b.fX + c.fX, a.fY - 2 * b.fY + c.fY); }
 
 // The longest side, in pixels, a vector path is rasterised at.
 constexpr float kMaxPathMaskSide = 512.0f;
@@ -605,8 +615,7 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
     float halfStroke = isStroke ? std::max(0.5f, paint.getStrokeWidth() * 0.5f) : 0.0f;
     b.outset(halfStroke + 1.0f, halfStroke + 1.0f);
     if (b.isEmpty()) return nullptr;
-    // The rasteriser below visits every segment for every pixel, so what it draws is bounded: a
-    // larger path is drawn at a lower resolution and scaled up as a sprite.
+    // The room in the atlas is bounded: a larger path is drawn at a lower resolution and scaled up as a sprite.
     scaleFactor = std::min(scaleFactor, kMaxPathMaskSide / std::max(b.width(), b.height()));
     // Its pixels are those of its layer, wherever the path begins: between them, every edge would be drawn twice as soft.
     b.fLeft = std::floor(b.fLeft * scaleFactor) / scaleFactor;
@@ -639,17 +648,33 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
             segs.push_back({a.fX, a.fY, c.fX, c.fY});
         } else if (v == SkPath::kQuad_Verb) {
             SkPoint prev = toPx(pts[0]);
-            for (int k = 1; k <= 8; ++k) {
-                float t = k / 8.0f, mt = 1.0f - t;
+            const int parts = partsOfCurve(secondDifference(pts[0], pts[1], pts[2]) * scaleFactor, 0.25f);
+            for (int k = 1; k <= parts; ++k) {
+                float t = static_cast<float>(k) / static_cast<float>(parts), mt = 1.0f - t;
                 SkPoint cur = toPx({mt * mt * pts[0].fX + 2 * mt * t * pts[1].fX + t * t * pts[2].fX,
                                     mt * mt * pts[0].fY + 2 * mt * t * pts[1].fY + t * t * pts[2].fY});
                 segs.push_back({prev.fX, prev.fY, cur.fX, cur.fY});
                 prev = cur;
             }
+        } else if (v == SkPath::kConic_Verb) {
+            // Part of a circle or an ellipse: a quadratic whose middle point has a weight.
+            SkPoint prev = toPx(pts[0]);
+            const float w = it.conicWeight();
+            const int parts = partsOfCurve(secondDifference(pts[0], pts[1], pts[2]) * scaleFactor * std::max(1.0f, w), 0.25f);
+            for (int k = 1; k <= parts; ++k) {
+                float t = static_cast<float>(k) / static_cast<float>(parts), mt = 1.0f - t;
+                const float a = mt * mt, m = 2 * mt * t * w, c = t * t, sum = a + m + c;
+                SkPoint cur = toPx({(a * pts[0].fX + m * pts[1].fX + c * pts[2].fX) / sum,
+                                    (a * pts[0].fY + m * pts[1].fY + c * pts[2].fY) / sum});
+                segs.push_back({prev.fX, prev.fY, cur.fX, cur.fY});
+                prev = cur;
+            }
         } else if (v == SkPath::kCubic_Verb) {
             SkPoint prev = toPx(pts[0]);
-            for (int k = 1; k <= 10; ++k) {
-                float t = k / 10.0f, mt = 1.0f - t;
+            const float bend = std::max(secondDifference(pts[0], pts[1], pts[2]), secondDifference(pts[1], pts[2], pts[3]));
+            const int parts = partsOfCurve(bend * scaleFactor, 0.75f);
+            for (int k = 1; k <= parts; ++k) {
+                float t = static_cast<float>(k) / static_cast<float>(parts), mt = 1.0f - t;
                 SkPoint cur = toPx({mt * mt * mt * pts[0].fX + 3 * mt * mt * t * pts[1].fX +
                                         3 * mt * t * t * pts[2].fX + t * t * t * pts[3].fX,
                                     mt * mt * mt * pts[0].fY + 3 * mt * mt * t * pts[1].fY +
@@ -663,13 +688,21 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
     std::vector<uint8_t> buf(static_cast<size_t>(pxW * pxH), 0);
     float strokeRadiusPx = halfStroke * scaleFactor;
     const bool evenOdd = isEvenOdd(path);
+    // A pixel is changed by the segments this near to it, and what is filled also by those that its row crosses.
+    const float reach = isStroke ? strokeRadiusPx + 0.5f : 0.5f;
+    std::vector<Seg> row;
     for (int y = 0; y < pxH; ++y) {
         float py = y + 0.5f;
+        row.clear();
+        for (const auto& s : segs) {
+            if (std::min(s.y0, s.y1) <= py + reach && std::max(s.y0, s.y1) >= py - reach) row.push_back(s);
+        }
+        if (row.empty()) continue;
         for (int x = 0; x < pxW; ++x) {
             float px = x + 0.5f;
             float minDist2 = 1e18f;
             int winding = 0;
-            for (const auto& s : segs) {
+            for (const auto& s : row) {
                 float vx = s.x1 - s.x0, vy = s.y1 - s.y0;
                 float len2 = vx * vx + vy * vy;
                 float t = (len2 > 1e-6f) ? std::clamp(((px - s.x0) * vx + (py - s.y0) * vy) / len2, 0.0f, 1.0f) : 0.0f;

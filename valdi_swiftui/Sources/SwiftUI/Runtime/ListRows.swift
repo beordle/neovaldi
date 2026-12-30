@@ -255,7 +255,8 @@ struct SectionID: Hashable { let element: UInt32 }
         let value = value(row), isChosen = isChosen(row, environment)
         // A tap opens a link, or else chooses the row; of several rows only while the list is edited.
         var tap = isEditing && selection?.isMultiple == true ? nil : traits.tap
-        if tap == nil, let value, let choose = selection?.choose, !traits.isSelectionDisabled, selection?.isMultiple != true || isEditing { tap = { withAnimation(.easeOut(duration: 0.2)) { choose(value) } } }
+        // The row fades to its new look as the finger leaves. How the rest of the app follows is for the app to say.
+        if tap == nil, let value, let choose = selection?.choose, !traits.isSelectionDisabled, selection?.isMultiple != true || isEditing { tap = { choose(value) } }
         if isEditing, traits.isLink, selection == nil { tap = nil }
         // A menu around the list is for all that is chosen, if the row is.
         let menu = environment.selectionMenu, meant = value.map { isChosen ? selection?.all() ?? [$0] : [$0] }

@@ -6,6 +6,19 @@ import Testing
 @MainActor struct ListTests {
     private func rows(_ screen: Screen) -> [String] { screen.texts.filter { $0.hasPrefix("row ") } }
 
+    /// The title stands where the others do until the icon would come too near; then it gives way.
+    @Test func aWideIconLiesOverItsRoom() {
+        func row(_ width: CGFloat) -> (icon: CGRect, title: CGRect) {
+            let screen = Screen(CGSize(width: 400, height: 200)) { List { Label { Text("title") } icon: { Color.red.frame(width: width, height: 10) } } }
+            return (screen.boxes(.red)[0], screen.text("title"))
+        }
+        let usual = row(20)
+        for width in stride(from: CGFloat(4), through: 40, by: 4) {
+            let wide = row(width)
+            #expect(abs(wide.title.minX - usual.title.minX) < 0.01 && abs(wide.icon.midX - usual.icon.midX) < 0.01, "\(width)")
+        }
+        for width in [CGFloat(44), 60, 100] { let wide = row(width); #expect(abs(wide.title.minX - wide.icon.maxX - 8) < 0.01 && wide.title.minX > usual.title.minX, "\(width)") }
+    }
     @Test func aRowThatIsTappedIsChosen() {
         struct Rows: View {
             @State var chosen: String?

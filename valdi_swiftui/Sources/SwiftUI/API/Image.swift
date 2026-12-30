@@ -146,7 +146,7 @@ extension SymbolDrawing {
     /// Signs, whose lines are as thick as those of the letters beside them. Those of a picture are finer.
     private static let signs: Set = ["plus", "minus", "close", "check", "search", "chevronDown", "chevronUp", "chevronLeft", "chevronRight", "chevronUpDown", "arrowDown", "arrowUp", "arrowLeft", "arrowRight", "swap",
                                     "arrowDownRight", "arrowUpRight", "arrowDownLeft", "arrowUpLeft", "filter", "menu", "equal", "divide", "percent", "number", "at", "bold", "italic", "underline", "strikethrough", "yen", "dollar", "euro", "parking",
-                                    "arrowBranch", "arrowMerge", "arrowLeftRight", "arrowUpDown", "arrowsMove", "turnDownLeft", "turnDownRight", "turnUpLeft", "turnUpRight", "arrowUpToLine", "arrowRightToLine", "arrowLeftToLine", "chevronDownWide", "chevronUpWide", "code", "chevronsUp", "chevronsDown", "chevronsLeft", "chevronsRight", "braces", "function", "sum", "squareRoot", "plusSlashMinus", "plusMinus", "paragraph", "infinity", "bitcoin", "pound", "digits", "letters", "optionKey", "line", "kph", "sos"]
+                                    "arrowBranch", "arrowMerge", "arrowLeftRight", "arrowUpDown", "arrowsMove", "turnDownLeft", "turnDownRight", "turnUpLeft", "turnUpRight", "arrowUpToLine", "arrowRightToLine", "arrowLeftToLine", "chevronDownWide", "chevronUpWide", "code", "chevronsUp", "chevronsDown", "chevronsLeft", "chevronsRight", "braces", "function", "sum", "squareRoot", "plusSlashMinus", "plusMinus", "paragraph", "infinity", "bitcoin", "pound", "digits", "optionKey", "line", "kph", "sos"]
     /// The width of the lines, of an em.
     func line(_ weight: Font.Weight) -> CGFloat {
         let width: CGFloat = switch weight.rawValue {

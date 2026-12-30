@@ -1238,6 +1238,36 @@ TEST_F(SkipGlassSceneBuilderTests, AnEllipseIsNoBoxWithRoundCorners) {
     EXPECT_EQ(0, covered(8, 6, 80, 40, 20));
 }
 
+// A curve is cut into as many straight parts as its size needs: with a fixed number, a large one has visible corners.
+TEST_F(SkipGlassSceneBuilderTests, ACurveIsRoundInEverySize) {
+    auto shape = makeLayer<ShapeLayer>(_resources);
+    shape->setFillColor(Color::red());
+    _content->addChild(shape);
+    for (const float height : {12.0f, 60.0f, 240.0f, 480.0f}) {
+        const float width = height * 0.75f;
+        shape->setFrame(Rect::makeXYWH(4, 4, width, height));
+        Path path;
+        path.addRoundRect(Rect::makeXYWH(0, 0, width, height), width / 2, height / 2, true);
+        shape->setPath(std::move(path));
+        const auto scene = build();
+        ASSERT_EQ(1u, scene.mono_sprites.size());
+        const auto& sprite = scene.mono_sprites[0];
+        const auto size = valdi_glass::TextAtlas::kAtlasSize;
+        const auto left = static_cast<size_t>(std::lround(sprite.u0 * size)), right = static_cast<size_t>(std::lround(sprite.u1 * size));
+        const auto top = static_cast<size_t>(std::lround(sprite.v0 * size)), bottom = static_cast<size_t>(std::lround(sprite.v1 * size));
+        const float scale = static_cast<float>(bottom - top) / sprite.h;
+        // How much of each row is covered is as long as the ellipse is there. Its ends are nearly flat, and left out.
+        for (auto row = top; row < bottom; row++) {
+            const float y = (static_cast<float>(row - top) + 0.5f) / scale + sprite.y - 4;
+            const float away = 2 * y / height - 1;
+            if (std::fabs(away) > 0.8f) continue;
+            float covered = 0;
+            for (auto x = left; x < right; x++) covered += static_cast<float>(_atlas.pixels()[row * size + x]) / 255.0f;
+            EXPECT_NEAR(width * std::sqrt(1 - away * away) * scale, covered, 0.5f) << height << " at " << y;
+        }
+    }
+}
+
 // The spring of a blur swings past its end; the frame must not pay for a deeper capture then.
 TEST_F(SkipGlassSceneBuilderTests, AGlassIsBlurredNoFurtherThanItWasAskedToBe) {
     auto glass = makeLayer<LiquidGlassLayer>(_resources);
