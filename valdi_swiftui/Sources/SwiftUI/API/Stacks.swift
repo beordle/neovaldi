@@ -90,6 +90,7 @@ public struct ZStack<Content: View>: ContainerView {
         overlap.alignment = read().1
         return overlap
     }
+    override func computeSpacing() -> ViewSpacing { current.spacing }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { current.measure(proposal) }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { current.guide(key, dimensions) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { current.render(frame, proposal, &pass) }
@@ -178,6 +179,7 @@ struct StackArrangement {
         return result
     }
 
+    override func computeSpacing() -> ViewSpacing { ViewSpacing(of: read().items.map(\.spacing), along: axis) }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { arrange(proposal).size }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { combinedGuide(key, arrange(dimensions.proposal).children) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
@@ -205,7 +207,7 @@ public struct Spacer: View {
     override var spacer: SpacerItem? { self }
     /// The others are asked first, for all that is left beside the least a spacer needs.
     override var priority: Double { -.infinity }
-    override var spacing: ViewSpacing { .none }
+    override func computeSpacing() -> ViewSpacing { .none }
     override func join(stackAlong axis: Axis?) { self.axis = axis }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let least = node.view.minLength ?? 8

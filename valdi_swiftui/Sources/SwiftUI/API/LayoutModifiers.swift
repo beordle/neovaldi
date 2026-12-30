@@ -57,7 +57,7 @@ struct PaddingModifier: PrimitiveModifier, Equatable {
 }
 @MainActor private final class PaddingItem: ModifierItem<PaddingModifier> {
     private var insets: EdgeInsets { modifier.insets }
-    override var spacing: ViewSpacing { inner.spacing.away(from: (insets.top == 0 ? Edge.Set() : .top).union(insets.bottom == 0 ? Edge.Set() : .bottom)) }
+    override func computeSpacing() -> ViewSpacing { inner.spacing.away(from: (insets.top == 0 ? Edge.Set() : .top).union(insets.bottom == 0 ? Edge.Set() : .bottom)) }
     private func inside(_ proposal: ProposedViewSize) -> ProposedViewSize {
         ProposedViewSize(width: proposal.width.map { max(0, $0 - insets.leading - insets.trailing) },
                          height: proposal.height.map { max(0, $0 - insets.top - insets.bottom) })

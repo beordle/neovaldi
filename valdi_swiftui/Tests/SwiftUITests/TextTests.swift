@@ -24,6 +24,10 @@ import Testing
         #expect(say(3905, .short) == "1 hr, 5 min, 5 sec" && say(3905, .full, "zh_Hans_CN") == "1小时5分钟5秒钟")
         #expect(say(65, .positional) { $0.allowedUnits = [.hour, .minute, .second]; $0.zeroFormattingBehavior = .pad } == "00:01:05")
         #expect(say(90_061, .full) { $0.maximumUnitCount = 2 } == "1 day, 1 hour" && say(63, .abbreviated) { $0.collapsesLargestUnit = true } == "63s")
+        // The sign is there also where the first unit is none, and only where something is left of what is negative.
+        let padded: (DateComponentsFormatter) -> Void = { $0.allowedUnits = [.hour, .minute, .second]; $0.zeroFormattingBehavior = .pad }
+        #expect(say(-5, .positional, "en_US", padded) == "-00:00:05" && say(-65, .positional, "en_US", padded) == "-00:01:05" && say(-3605, .positional, "en_US", padded) == "-01:00:05")
+        #expect(say(-5, .abbreviated, "en_US", padded) == "-0h 0m 5s" && say(-5, .positional) { $0.allowedUnits = [.hour, .minute]; $0.zeroFormattingBehavior = .pad } == "00:00")
         #expect(say(129_600, .full) { $0.allowedUnits = .hour } == "36 hours")
     }
     @Test func colorsHaveNames() {
@@ -38,10 +42,32 @@ import Testing
             return (screen.boxes(.red).first ?? screen.text("below")).minY - screen.text("above").maxY
         }
         let text = Text(verbatim: "below").font(Self.ten)
-        #expect([gap(text), gap(text.frame(width: 90).foregroundStyle(.red)), gap(VStack { text; text }.fixedSize())] == [0, 0, 8])
+        #expect([gap(text), gap(text.frame(width: 90).foregroundStyle(.red))] == [0, 0])
+        #expect([gap(VStack { text; text }.fixedSize()), gap(HStack { text; Spacer() }), gap(Color.red.frame(height: 9))] == [0, 0, 8])
         #expect([gap(Color.red.frame(height: 9)), gap(text.padding(.top, 3))] == [8, 11])
         let row = Screen { HStack { Text(verbatim: "a").font(Self.ten); Text(verbatim: "b").font(Self.ten) } }
         #expect(row.text("b").minX - row.text("a").maxX == 8)
+    }
+
+    /// A container keeps the distance that those in it want that stand at its edges, whichever way it is written.
+    @Test func containersPassOnHowFarTheirViewsWantToBe() {
+        func gap<V: View>(_ below: V) -> CGFloat {
+            let screen = Screen { VStack { Text(verbatim: "above").font(Self.ten); below.background(Color.green) } }
+            return screen.boxes(.green)[0].minY - screen.text("above").maxY
+        }
+        let text = Text(verbatim: "b").font(Self.ten), box = Color.red.frame(width: 9, height: 9)
+        func gaps<V: View>(_ content: V) -> [[CGFloat]] {
+            [[gap(VStack { content }), gap(VStackLayout() { content })], [gap(HStack { content }), gap(HStackLayout() { content }), gap(AnyLayout(HStackLayout()) { content })], [gap(ZStack { content }), gap(ZStackLayout() { content })]]
+        }
+        #expect(gaps(text) == [[0, 0], [0, 0, 0], [0, 0]])
+        #expect(gaps(box) == [[8, 8], [8, 8, 8], [8, 8]])
+        // Of a column only the first is at its top; in a row and in a pile all are.
+        #expect(gaps(Group { text; box }) == [[0, 0], [8, 8, 8], [8, 8]])
+        #expect(gaps(Group { box; text }) == [[8, 8], [8, 8, 8], [8, 8]])
+        #expect(gap(VStack { HStack { VStack { text; box }; text }; box }) == 0)
+        // And from below.
+        let turned = Screen { VStack { VStack { box; text }.background(Color.green); Text(verbatim: "last").font(Self.ten) } }
+        #expect(turned.text("last").minY == turned.boxes(.green)[0].maxY)
     }
 
     @Test func oneKindOfTextStaysOneLabel() {

@@ -17,9 +17,7 @@ extension Layout {
     public static var layoutProperties: LayoutProperties { LayoutProperties() }
     public func updateCache(_ cache: inout Self.Cache, subviews: Self.Subviews) { cache = makeCache(subviews: subviews) }
     public func spacing(subviews: Self.Subviews, cache: inout Self.Cache) -> ViewSpacing {
-        guard var spacing = subviews.first?.spacing else { return ViewSpacing() }
-        for subview in subviews.dropFirst() { spacing.formUnion(subview.spacing) }
-        return spacing
+        ViewSpacing(of: subviews.map(\.spacing), along: nil)
     }
     public func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Self.Subviews, cache: inout Self.Cache) -> CGFloat? {
         subviews.combinedGuide(guide.key, in: bounds, proposal)
@@ -60,6 +58,15 @@ public struct ViewSpacing: Sendable {
         return spacing
     }
     public init() { self.init(all: 8) }
+    /// What a container wants that holds views with these wishes: on each side what those want that stand there. In a stack that is the first and the last of them.
+    init(of all: [ViewSpacing], along axis: Axis?) {
+        guard let first = all.first, let last = all.last else { self.init(); return }
+        self = .none
+        let (start, end): (Edge.Set, Edge.Set) = switch axis { case .horizontal: (.leading, .trailing); case .vertical: (.top, .bottom); case nil: ([], []) }
+        formUnion(first, edges: start)
+        formUnion(last, edges: end)
+        for spacing in all { formUnion(spacing, edges: .all.subtracting(start.union(end))) }
+    }
     public static let zero = ViewSpacing(all: 0)
     static let none = ViewSpacing(all: nil)
 
@@ -162,7 +169,7 @@ public struct LayoutSubview: Equatable, Sendable {
         defer { self.cache = cache }
         return question(layout, subviews, &cache)
     }
-    override var spacing: ViewSpacing { ask { $0.spacing(subviews: $1, erased: &$2) } }
+    override func computeSpacing() -> ViewSpacing { ask { $0.spacing(subviews: $1, erased: &$2) } }
     override var parts: [LayoutItem] { read().items }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { ask { $0.sizeThatFits(proposal, $1, erased: &$2) } }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
