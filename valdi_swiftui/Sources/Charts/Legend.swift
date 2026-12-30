@@ -32,7 +32,7 @@ struct Legend: View {
                 ForEach(groups, id: \.id) { group in ForEach(group.entries) { entry in view(entry) } }
                 if let colors = model.colors, colors.isContinuous { bar(colors) }
             }
-            .font(.caption)
+            .font(.caption2)
             .foregroundStyle(.secondary)
             .besidePlot()
             .accessibilityElement(children: .contain)
@@ -68,7 +68,7 @@ struct Legend: View {
 /// One after another, in as many lines as it takes and as there is room for: what does not fit is left out.
 private struct Flow: Layout {
     let isUpright: Bool
-    var spacing = CGSize(width: 12, height: 4)
+    var spacing = CGSize(width: 8, height: 4)
     private func lines(_ width: CGFloat, _ height: CGFloat, _ subviews: Subviews) -> (places: [CGPoint], size: CGSize) {
         var places: [CGPoint] = [], at = CGPoint.zero, high: CGFloat = 0, wide: CGFloat = 0
         for subview in subviews {

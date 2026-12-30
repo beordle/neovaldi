@@ -105,9 +105,9 @@ struct ChartsGallery: View {
             .chartScrollPosition(x: $start)
             .chartScrollTargetBehavior(.valueAligned(matching: DateComponents(hour: 0)))
     }
-    private static let points: [CGPoint] = (0..<10_000).map { index in
+    private static let points: [(x: Double, y: Double)] = (0..<10_000).map { index in
         let turn = Double(index), radius = Double(index % 977)
-        return CGPoint(x: sin(turn * 1.7) * radius, y: cos(turn * 2.3) * radius)
+        return (x: sin(turn * 1.7) * radius, y: cos(turn * 2.3) * radius)
     }
     private var many: some View {
         Chart { PointPlot(Self.points, x: .value("x", \.x), y: .value("y", \.y)).symbolSize(4).opacity(0.5) }

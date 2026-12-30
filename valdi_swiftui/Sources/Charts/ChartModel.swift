@@ -13,7 +13,7 @@ struct Dimension {
     var isUpwards: Bool
     /// The least distance of two values where bars stand, so that they get as much room.
     var gap: Double?
-    /// How far marks reach beyond the first and the last value, as a share of the gap or in points.
+    /// How far marks reach beyond the first and the last value where the plot scrolls, and would cut them: as a share of the gap or in points.
     var reach: (share: CGFloat, points: CGFloat) = (0, 0)
     var ends: (lower: Double, upper: Double)?
 
@@ -43,6 +43,12 @@ struct Dimension {
         guard let gap, let ends, let a = scale.position(ends.lower), let b = scale.position(ends.upper), ends.upper > ends.lower else { return nil }
         return abs(b - a) * CGFloat(gap / (ends.upper - ends.lower))
     }
+    /// What each bar of values without a unit has of the length, if all of them had to share it: the first and the last stand at its ends.
+    func bandLength(_ scale: PositionScale) -> CGFloat? {
+        guard let gap = gapLength(scale), scale.length != 0 else { return nil }
+        let length = abs(scale.length)
+        return gap * length / (length + gap)
+    }
 }
 
 /// A chart as its content and what is around it say: which marks there are, and what their values become. Knows no size.
@@ -59,13 +65,15 @@ final class ChartModel {
     private(set) var valueAxes: [Axis?] = []
     /// Where a mark stands beside others: the how manieth of how many.
     private(set) var dodged: [(index: Int, count: Int)?] = []
+    /// Whether a bar is round at the smaller and at the larger of its values: where a stack ends, but not where it stands on zero.
+    private(set) var rounds: [(low: Bool, high: Bool)] = []
     /// The part of the circle of each sector, from 0 to 1.
     private(set) var turns: [(Double, Double)?] = []
     private(set) var angleTotal = 0.0
 
     static let palette: [Color] = [.blue, .green, .orange, .purple, .red, .cyan, .yellow]
     static let paletteBoxes = palette.map(StyleBox.init)
-    static let symbolShapes: [any ChartSymbolShape] = [.circle, .square, .triangle, .diamond, .pentagon, .plus, .cross, .asterisk].map { (shape: BasicChartSymbolShape) in shape }
+    static let symbolShapes: [any ChartSymbolShape] = [.circle, .cross, .triangle, .square, .diamond, .pentagon, .plus, .asterisk].map { (shape: BasicChartSymbolShape) in shape }
     static let lineStyles = [[], [6, 4], [2, 3], [8, 3, 2, 3], [10, 5], [4, 2, 1, 2]].map { StrokeStyle(lineWidth: 2, lineJoin: .round, dash: $0) }
     static let heat = [Color.blue.opacity(0.15), .blue].map(StyleBox.init)
     /// The area of a point that has no other.
@@ -145,13 +153,17 @@ final class ChartModel {
     private struct Pile: Hashable { var base: _Datum?, dodge: _Datum?, isArea: Bool, layers: [Int], method: MarkStackingMethod, axis: Axis }
     private func stack() {
         stacked = Array(repeating: nil, count: marks.count)
+        rounds = Array(repeating: (true, true), count: marks.count)
         var ends: [Pile: (Double, Double)] = [:], piles: [Pile?] = Array(repeating: nil, count: marks.count)
         for (index, mark) in marks.enumerated() {
             guard let axis = valueAxes[index], let value = (axis == .horizontal ? mark.x : mark.y).first, case .number(let number) = value.datum, number.isFinite else {
                 // A bar of dates reaches from the start of the scale, as there is no zero.
                 continue
             }
-            guard mark.stacking != .unstacked else { stacked[index] = (0, number); continue }
+            guard mark.stacking != .unstacked else {
+                (stacked[index], rounds[index]) = ((0, number), (number < 0, number > 0))
+                continue
+            }
             let pile = Pile(base: (axis == .horizontal ? mark.y : mark.x).first?.datum, dodge: mark.dodge?.value.datum, isArea: mark.kind == .area, layers: mark.layers, method: mark.stacking, axis: axis)
             piles[index] = pile
             var (below, above) = ends[pile] ?? (0, 0)
@@ -159,8 +171,11 @@ final class ChartModel {
             ends[pile] = (below, above)
         }
         for (index, pile) in piles.enumerated() {
-            guard let pile, let (low, high) = stacked[index], let (below, above) = ends[pile], pile.method != .standard else { continue }
-            if pile.method == .center {
+            guard let pile, let (low, high) = stacked[index], let (below, above) = ends[pile] else { continue }
+            let isCentered = pile.method == .center
+            rounds[index] = (min(low, high) == below && (isCentered || below < 0), max(low, high) == above && (isCentered || above > 0))
+            guard pile.method != .standard else { continue }
+            if isCentered {
                 let middle = (below + above) / 2
                 stacked[index] = (low - middle, high - middle)
             } else {
@@ -305,6 +320,7 @@ final class ChartModel {
             let size = axis == .horizontal ? mark.width : mark.height
             if value.interval == nil {
                 if let base = number(value.datum) { bases.append(base) }
+                guard self.settings.scrollAxes.contains(axis == .horizontal ? .horizontal : .vertical) else { continue }
                 switch size.size {
                 case .fixed(let points): dimension.reach.points = max(dimension.reach.points, points / 2)
                 case .automatic, .inset: dimension.reach.share = max(dimension.reach.share, 0.4)

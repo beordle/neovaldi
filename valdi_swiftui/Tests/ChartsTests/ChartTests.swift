@@ -37,8 +37,10 @@ import Testing
     @Test func labelsStandAtTheirValues() {
         let screen = shown { [sales] in Chart(sales, id: \.day) { BarMark(x: .value("Day", $0.day), y: .value("Sales", $0.count)) } }
         for (day, bar) in zip(["Mon", "Tue", "Wed"], read(screen)) { #expect(abs(screen.text(day).midX - bar.place.midX) < 0.01 && screen.text(day).minY > bar.place.maxY) }
-        // Beside the plot, at the end of a line of text, and none outside of the chart.
-        #expect(screen.text("0").minX > read(screen)[2].place.maxX && screen.text("0").maxX <= 340 && screen.text("8").minY >= 0)
+        // Beside the plot, at the end of a line of text.
+        #expect(screen.text("0").minX > read(screen)[2].place.maxX && screen.text("0").maxX <= 340)
+        // The topmost stands in the middle of its line, which is at the edge of the chart.
+        #expect(abs(screen.text("8").midY) < 0.01)
         #expect(abs(screen.text("0").midY - read(screen)[0].place.maxY) < 0.6)
         let mirrored = shown { [sales] in Chart(sales, id: \.day) { BarMark(x: .value("Day", $0.day), y: .value("Sales", $0.count)) }.environment(\.layoutDirection, .rightToLeft) }
         #expect(mirrored.text("Mon").minX > mirrored.text("Wed").maxX && mirrored.text("0").maxX < mirrored.text("Wed").minX)
@@ -70,13 +72,13 @@ import Testing
         let labels = screen.all.filter { ($0.attributes["value"] as? String)?.hasPrefix("label") == true }.map(\.place).sorted { $0.minX < $1.minX }
         #expect(labels.count > 1 && labels.count < 10 && zip(labels, labels.dropFirst()).allSatisfy { $0.maxX < $1.minX } && labels.allSatisfy { $0.minX >= 0 && $0.maxX <= 200 })
     }
-    /// Every label is within the chart, and the marks keep some room, however large the text and however long the names are.
+    /// Every label is within the chart, but for half of one at the side, and the marks keep some room, however large the text and however long the names are.
     @Test func thePlotKeepsItsRoom() {
         let names = ["Beijing Chaoyang", "Shanghai", "Guangzhou Tianhe", "Shenzhen", "Chengdu", "Hangzhou"]
         func check(_ size: DynamicTypeSize, _ what: String, _ least: CGFloat, @ViewBuilder _ chart: @escaping () -> some View) {
             let screen = shown(CGSize(width: 361, height: 200)) { chart().dynamicTypeSize(size) }
             let texts = screen.all.filter { $0.name == "label" }.map(\.place), bars = read(screen).map(\.place)
-            #expect(texts.allSatisfy { $0.minX > -0.5 && $0.maxX < 361.5 && $0.minY > -0.5 && $0.maxY < 200.5 }, "\(what) \(size): \(texts)")
+            #expect(texts.allSatisfy { $0.minX > -0.5 && $0.maxX < 361.5 && $0.minY > -0.5 - ($0.minX > 300 ? $0.height / 2 : 0) && $0.maxY < 200.5 }, "\(what) \(size): \(texts)")
             for (index, text) in texts.enumerated() { #expect(!texts.dropFirst(index + 1).contains { $0.insetBy(dx: 0.5, dy: 0.5).intersects(text.insetBy(dx: 0.5, dy: 0.5)) }, "\(what) \(size)") }
             let plot = bars.reduce(CGRect.null) { $0.union($1) }
             #expect(min(plot.width, plot.height) > least, "\(what) \(size): \(plot)")
@@ -95,6 +97,22 @@ import Testing
             let screen = shown { Chart(0..<10_000, id: \.self) { if isBar { BarMark(x: .value("x", $0), y: .value("y", $0 % 97)) } else { PointMark(x: .value("x", $0), y: .value("y", $0 % 97)) } } }
             #expect(screen.all.count < 500 && screen.all.filter { $0.name == "ExternalTextureView" }.count == 1, "\(screen.all.count)")
         }
+    }
+    /// What is written at the marks that others are cut to cuts them as well.
+    @Test func aMaskHasItsNotes() {
+        let screen = shown {
+            Chart {
+                RectangleMark().foregroundStyle(.red).mask { PointMark(x: .value("x", 5), y: .value("y", 5)).symbolSize(20).annotation(spacing: 0) { Text(verbatim: "note") } }
+            }
+            .chartXScale(domain: 0...10).chartYScale(domain: 0...10).chartXAxis(.hidden).chartYAxis(.hidden)
+        }
+        let note = screen.text("note")
+        #expect(abs(note.midX - 170) < 0.6 && abs(note.maxY - 110) < 0.6, "\(note)")
+    }
+    /// Without a size to go by it is as wide as it is high.
+    @Test func aChartHasASize() {
+        let screen = shown { Chart { PointMark(x: .value("x", 5), y: .value("y", 5)) }.aspectRatio(contentMode: .fit).background(.red) }
+        #expect(screen.boxes(.red).map(\.size) == [CGSize(width: 220, height: 220)])
     }
     @Test func aLegendAndNone() {
         func texts(_ change: @escaping (AnyView) -> some View) -> [String] {

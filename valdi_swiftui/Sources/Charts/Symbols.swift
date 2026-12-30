@@ -55,9 +55,14 @@ public struct BasicChartSymbolShape: ChartSymbolShape {
     /// Only its outline, within it.
     public func strokeBorder(lineWidth: CGFloat = 1) -> some ChartSymbolShape { OutlinedSymbol(symbol: self, style: StrokeStyle(lineWidth: lineWidth)) }
 }
-struct OutlinedSymbol<Symbol: ChartSymbolShape>: ChartSymbolShape {
+/// The same as `.circle`, as a shape that views have too.
+extension Circle: ChartSymbolShape { public var perceptualUnitRect: CGRect { BasicChartSymbolShape.circle.perceptualUnitRect } }
+/// A symbol of which not all is filled: a line does not go on within it.
+protocol HollowSymbol: ChartSymbolShape { var whole: any ChartSymbolShape { get } }
+struct OutlinedSymbol<Symbol: ChartSymbolShape>: HollowSymbol {
     let symbol: Symbol
     let style: StrokeStyle
+    var whole: any ChartSymbolShape { symbol }
     var perceptualUnitRect: CGRect { symbol.perceptualUnitRect }
     func path(in rect: CGRect) -> Path { symbol.path(in: rect.insetBy(dx: min(style.lineWidth, rect.width) / 2, dy: min(style.lineWidth, rect.height) / 2)).strokedPath(style) }
 }

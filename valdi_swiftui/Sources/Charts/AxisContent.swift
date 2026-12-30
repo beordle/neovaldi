@@ -162,7 +162,12 @@ public struct AxisValue: Sendable {
     let datum: _Datum
     public let index: Int
     public let count: Int
-    public func `as`<P: Plottable>(_ type: P.Type) -> P? { P(datum) }
+    /// Of a number a type without fractions gets the whole part.
+    public func `as`<P: Plottable>(_ type: P.Type) -> P? {
+        if let value = P(datum) { return value }
+        if case .number(let number) = datum { return P(.number(number.rounded(.towardZero))) }
+        return nil
+    }
 }
 /// Which values an axis marks.
 public struct AxisMarkValues: Sendable, CustomStringConvertible {

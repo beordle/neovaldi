@@ -21,11 +21,12 @@ struct ChartFrame: View {
     let model: ChartModel
     /// The plot as it became, for annotations that ask how large their mark is.
     @State private var seen: CGSize?
+    @Environment(\.displayScale) private var displayScale
     private var isMeasuring: Bool { model.marks.contains { $0.notes.contains(where: \.isMeasuring) } }
 
     var body: some View {
         GeometryReader { space in content(space.size) }
-            .frame(idealWidth: 300, idealHeight: 200)
+            .frame(idealWidth: 200, idealHeight: 200)
             .accessibilityElement(children: .contain)
     }
 
@@ -41,7 +42,7 @@ struct ChartFrame: View {
         let settings = model.settings, plot = estimate(size)
         let times = CGSize(width: settings.scrollAxes.contains(.horizontal) ? Scrolling.times(model.x, settings.xAxis, plot.width) : 1, height: settings.scrollAxes.contains(.vertical) ? Scrolling.times(model.y, settings.yAxis, plot.height) : 1)
         let x = model.plan(.horizontal, length: plot.width, share: 1 / times.width), y = model.plan(.vertical, length: plot.height, share: 1 / times.height)
-        let scrolls = (times.width > 1 ? Axis.Set.horizontal : []).union(times.height > 1 ? .vertical : []), room = ChartRoom()
+        let scrolls = (times.width > 1 ? Axis.Set.horizontal : []).union(times.height > 1 ? .vertical : []), room = ChartRoom(pixel: 1 / max(displayScale, 1))
         return ChartLayout(model: model, x: x, y: y, room: room, times: times) {
             if scrolls.isEmpty {
                 plotView(x, y, room, scrolls)
@@ -92,7 +93,6 @@ struct ChartFrame: View {
                 .layoutValue(key: Role.self, value: .title(position, alignment, title.spacing))
         }
     }
-    private struct NoteID: Hashable { var mark: Int, note: Int }
     @ViewBuilder private func notes(_ x: PlannedAxis?, _ y: PlannedAxis?, _ plot: CGSize, _ times: CGSize) -> some View {
         let all = model.marks.indices.flatMap { mark in model.marks[mark].notes.indices.map { NoteID(mark: mark, note: $0) } }
         if !all.isEmpty {
@@ -120,7 +120,7 @@ struct PlotView: View {
                 group.values.flatMap { value in
                     value.parts.enumerated().compactMap { place, part -> Line? in
                         guard case .grid(let isCentered, let stroke) = part.kind else { return nil }
-                        return Line(id: "\(axis) \(number) \(value.value.datum) \(place)", line: .init(axis: axis, value: value, isCentered: isCentered, offset: part.offset), stroke: stroke, style: part.style)
+                        return Line(id: "\(axis) \(number) \(value.value.datum)\(value.isEnd ? " end" : "") \(place)", line: .init(axis: axis, value: value, isCentered: isCentered, offset: part.offset), stroke: stroke, style: part.style)
                     }
                 }
             }
@@ -168,6 +168,13 @@ private struct Pieces: View {
     }
     @ViewBuilder private func view(_ piece: PlotGeometry.Piece) -> some View {
         switch piece.content {
+        case .path(let path, let style, let line) where !piece.gap.isEmpty:
+            ZStack(alignment: .topLeading) {
+                PathView(path: path, style: style, line: line, isLong: false, area: piece.alignsWithPlot ? geometry.plot : nil)
+                piece.gap.fill(Color.black).blendMode(.destinationOut)
+            }
+            .compositingGroup()
+            .opacity(piece.opacity)
         case .path(let path, let style, let line): PathView(path: path, style: style, line: line, isLong: max(geometry.size.width, geometry.size.height) > 4000, area: piece.alignsWithPlot ? geometry.plot : nil).opacity(piece.opacity)
         case .view(let view, let point): view.fixedSize().position(point).opacity(piece.opacity)
         case .layer(let number, let inner):
@@ -175,7 +182,34 @@ private struct Pieces: View {
             case .around(let effect): effect(AnyView(Pieces(pieces: inner, geometry: geometry)))
             case .mask:
                 let shown = Pieces(pieces: inner, geometry: geometry)
-                if let model = geometry.model.maskModel(number) { shown.mask { Pieces(pieces: geometry.with(model).pieces(), geometry: geometry.with(model)) } } else { shown }
+                if let model = geometry.model.maskModel(number) { shown.mask { MaskMarks(geometry: geometry.with(model)) } } else { shown }
+            }
+        }
+    }
+}
+/// Something written at a mark.
+private struct NoteID: Hashable { var mark: Int, note: Int }
+/// What others are cut to: marks, and what is written at them.
+private struct MaskMarks: View {
+    let geometry: PlotGeometry
+    private struct Notes: Layout {
+        nonisolated(unsafe) let geometry: PlotGeometry
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize { geometry.size }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+            for subview in subviews {
+                guard case .note(let index, let number) = subview[Role.self], let box = geometry.form(index)?.box else { subview.leaveOut(); continue }
+                let mark = geometry.model.marks[index], place = ChartLayout.place(subview.sizeThatFits(.unspecified), mark.notes[number], box, isSector: mark.kind == .sector)
+                subview.place(at: CGPoint(x: bounds.minX + place.minX, y: bounds.minY + place.minY), proposal: .unspecified)
+            }
+        }
+    }
+    var body: some View {
+        let marks = geometry.model.marks, all = marks.indices.flatMap { mark in marks[mark].notes.indices.map { NoteID(mark: mark, note: $0) } }
+        Pieces(pieces: geometry.pieces(), geometry: geometry).overlay(alignment: .topLeading) {
+            Notes(geometry: geometry) {
+                ForEach(all, id: \.self) { id in
+                    marks[id.mark].notes[id.note].content(AnnotationContext(targetSize: geometry.form(id.mark)?.box.size ?? .zero)).layoutValue(key: Role.self, value: .note(id.mark, id.note))
+                }
             }
         }
     }

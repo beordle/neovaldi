@@ -181,10 +181,13 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
         func lit(_ value: Double) -> Double { _DisplayP3.encoded(_DisplayP3.light(value) * gain) }
         return with(self) { color, _ in RGBA(red: lit(color.red), green: lit(color.green), blue: lit(color.blue), opacity: color.opacity) }
     }
-    /// The color, a little lighter at the top.
-    nonisolated public var gradient: AnyGradient { AnyGradient(Gradient(colors: [lighter, self])) }
+    /// The color, a little lighter at the top; from two thirds of the way on it is as it was.
+    nonisolated public var gradient: AnyGradient { AnyGradient(Gradient(stops: [.init(color: lighter, location: 0), .init(color: self, location: 2.0 / 3)])) }
     nonisolated var lighter: Color {
-        with(self) { color, _ in color.mixed(with: RGBA(red: 1, green: 1, blue: 1, opacity: color.opacity), by: 0.22) }
+        with(self) { color, _ in
+            let shown = _DisplayP3.fromSRGB(SIMD3(color.red, color.green, color.blue)) + 0.12, lit = _DisplayP3.toSRGB(SIMD3(min(shown.x, 1), min(shown.y, 1), min(shown.z, 1)))
+            return RGBA(red: lit.x, green: lit.y, blue: lit.z, opacity: color.opacity)
+        }
     }
 
     public static let clear = Color(white: 0, opacity: 0), black = Color(white: 0), white = Color(white: 1)

@@ -8,29 +8,30 @@ struct AxisLine: View {
     /// Goes on where the line of the plot ends, and not from there.
     var isTick = false
     let style: StyleBox?
+    @Environment(\.displayScale) private var displayScale
     /// It takes no more room than its thickness across.
     var body: some View {
-        LineShape(isUpright: axis == .horizontal, stroke: stroke, isTick: isTick).fill(style?.shown ?? AnyShapeStyle(Color.gridLine))
+        LineShape(isUpright: axis == .horizontal, width: width, stroke: stroke, isTick: isTick).fill(style?.shown ?? AnyShapeStyle(Color.gridLine))
             .frame(width: axis == .horizontal ? width : nil, height: axis == .horizontal ? nil : width)
             .accessibilityHidden(true)
     }
-    private var width: CGFloat { max((stroke ?? .gridLine).lineWidth, 0.1) }
+    /// Half a point is rounded up to whole pixels.
+    private var width: CGFloat { stroke.map { max($0.lineWidth, 0.1) } ?? (0.5 * max(displayScale, 1)).rounded(.up) / max(displayScale, 1) }
 }
 private struct LineShape: Shape {
-    let isUpright: Bool, stroke: StrokeStyle?, isTick: Bool
+    let isUpright: Bool, width: CGFloat, stroke: StrokeStyle?, isTick: Bool
     func path(in rect: CGRect) -> Path {
         guard let stroke else {
             // A short one would be no more than a dot. The dashes are counted from where the plot ends, on both sides of it.
-            guard isUpright, rect.height > 8 else { return LineShape(isUpright: isUpright, stroke: .gridLine, isTick: isTick).path(in: rect) }
-            return Path { $0.move(to: CGPoint(x: rect.midX, y: isTick ? rect.minY : rect.maxY)); $0.addLine(to: CGPoint(x: rect.midX, y: isTick ? rect.maxY : rect.minY)) }
-                .strokedPath(StrokeStyle(lineWidth: StrokeStyle.gridLine.lineWidth, dash: [2, 2], dashPhase: isTick ? 2 : 0))
+            guard isUpright, rect.height > 8 else { return Path(rect) }
+            let ends = [rect.minY, rect.maxY].map { CGPoint(x: rect.midX, y: $0) }
+            return Path { $0.move(to: ends[isTick ? 0 : 1]); $0.addLine(to: ends[isTick ? 1 : 0]) }.strokedPath(StrokeStyle(lineWidth: width, dash: [2, 2], dashPhase: isTick ? 2 : 0))
         }
         let (from, to) = isUpright ? (CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.midX, y: rect.maxY)) : (CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY))
         return stroke.boxes(from: from, to: to) ?? Path { $0.move(to: from); $0.addLine(to: to) }.strokedPath(stroke)
     }
 }
-extension Color { static let gridLine = Color.gray.opacity(0.3) }
-extension StrokeStyle { static let gridLine = StrokeStyle(lineWidth: 0.5) }
+extension Color { static let gridLine = Color.secondary.opacity(0.42) }
 
 /// Turns what is in it by a quarter, and takes as much room as it then needs.
 struct Turned<Content: View>: View {
@@ -63,7 +64,7 @@ struct AxisView: View {
     private struct Item: Identifiable { var id: String; var value: Int; var part: _AxisPart }
     var body: some View {
         let items = group.values.enumerated().flatMap { index, value in
-            value.parts.enumerated().compactMap { place, part -> Item? in if case .grid = part.kind { nil } else { Item(id: "\(value.value.datum) \(place)", value: index, part: part) } }
+            value.parts.enumerated().compactMap { place, part -> Item? in if case .grid = part.kind { nil } else { Item(id: "\(value.value.datum)\(value.isEnd ? " end" : "") \(place)", value: index, part: part) } }
         }
         let axis = Axis.of(group.edge)
         let content = AxisLayout(edge: group.edge, preset: group.preset, values: group.values, dimension: dimension, room: room, offsets: items.map(\.part.offset)) {
@@ -149,11 +150,11 @@ struct AxisLayout: Layout {
             case .grid: break
             }
         }
-        // Dates stand beside their ticks, which go on to the end of the label: a day begins at its line.
-        let isBeside = !isUp && !isInset && (preset == .extended || preset == .automatic && scale.isDate) && !scale.isCategory
+        // Numbers and dates stand beside their ticks, which go on to the end of the label: a day begins at its line. So do those between names.
+        let isBeside = !isUp && !isInset && (preset == .extended || preset == .automatic)
         func tickLength(_ length: AxisTick.Length) -> CGFloat? {
             switch length.kind {
-            case .automatic: isBeside && labels.contains { !$0.isCentered && $0.label.anchor == nil } ? nil : 4
+            case .automatic: isBeside && labels.contains { $0.label.anchor == nil } ? nil : 4
             case .fixed(let points): points
             case .label, .longestLabel: nil
             }
@@ -181,7 +182,7 @@ struct AxisLayout: Layout {
             var keepsToBand = false
             if isUp {
                 let around = item.isCentered && band > 0 ? band : abs(step)
-                limit(width: max(room.most.width - (label.horizontalSpacing ?? shortTicks + 5), 0), lines: around >= size.height * 2 ? 2 : 1)
+                limit(width: max(room.most.width - (label.horizontalSpacing ?? shortTicks + 4), 0), lines: around >= size.height * 2 ? 2 : 1)
             } else {
                 switch label.collision.way {
                 // Names stand below their bars as long as there is room for more than a letter or two.
@@ -198,13 +199,14 @@ struct AxisLayout: Layout {
             let anchor = label.anchor ?? (isUp ? UnitPoint(x: 0, y: isInset ? 1 : 0.5) : UnitPoint(x: isBeside && !item.isCentered ? 0 : 0.5, y: 0))
             let gap: CGFloat = isUp ? 0 : isBeside && !item.isCentered && label.anchor == nil ? 4 : 0
             var along = isUp ? point - anchor.y * size.height + (label.verticalSpacing ?? 0) : point - anchor.x * size.width + (label.horizontalSpacing ?? gap)
-            var away = isUp ? label.horizontalSpacing ?? (shortTicks > 0 ? shortTicks + 3 : 5) : label.verticalSpacing ?? (gap > 0 ? 3 : shortTicks > 0 ? shortTicks + 2 : 4)
+            var away = isUp ? label.horizontalSpacing ?? (shortTicks > 0 ? shortTicks + 3 : 4) : label.verticalSpacing ?? (shortTicks > 0 ? shortTicks + 2 : 4)
             if isInset {
                 if isUp, label.verticalSpacing == nil { along -= 1 }
                 away = -away - (isUp ? size.width : size.height)
             }
             // Not beyond the chart, and not beyond the plot where it is to be aligned with it.
-            let (low, high) = preset == .aligned ? (0, 0) : isUp ? (room.gutters.top, room.gutters.bottom) : (room.gutters.leading, room.gutters.trailing)
+            // At the side they stand in the middle of their lines, also those that reach over the top.
+            let (low, high) = preset == .aligned ? (0, 0) : isUp ? (.infinity, .infinity) : (room.gutters.leading, room.gutters.trailing)
             let extent = isUp ? size.height : size.width
             if extent < length + low + high { along = min(max(along, -low), length + high - extent) }
             shown.append((Place(index: item.index, along: along, away: away, size: size, proposal: proposal, keepsToBand: keepsToBand), label, item.isCentered, item.value))
@@ -241,12 +243,12 @@ struct AxisLayout: Layout {
             switch tick.length.kind {
             case .label(let more): extent = max((reach[tick.value] ?? 0) + more, 0)
             case .longestLabel(let more): extent = max(longest + more, 0)
-            case .automatic where tickLength(tick.length) == nil: extent = reach[tick.value] == nil ? 0 : longest
+            case .automatic where tickLength(tick.length) == nil: extent = longest
             default: break
             }
             let width = subviews[tick.index].sizeThatFits(.unspecified)
             let size = isUp ? CGSize(width: extent, height: width.height) : CGSize(width: width.width, height: extent)
-            let thick = isUp ? size.height : size.width, middle = isUp ? room.kept(point, thick, length, .top, .bottom) : room.kept(point, thick, length, .leading, .trailing)
+            let thick = isUp ? size.height : size.width, middle = room.sharp(point, thick)
             places[tick.index] = Place(index: tick.index, along: middle - thick / 2, away: 0, size: size, proposal: ProposedViewSize(size))
             if !isInset { thickness = max(thickness, extent) }
         }

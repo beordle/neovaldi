@@ -14,11 +14,11 @@ final class ChartRoom: @unchecked Sendable {
     /// The part of the chart that what stands at one side of the plot may take, as long as it can do with less.
     static let share: CGFloat = 0.4
 
-    /// Where the middle of a line goes so that all of it is within the chart, also at the end of a plot that has nothing beside it.
-    func kept(_ at: CGFloat, _ thickness: CGFloat, _ length: CGFloat, _ first: Edge, _ last: Edge) -> CGFloat {
-        let half = thickness / 2
-        return length > thickness ? min(max(at, half - gutters[first]), length + gutters[last] - half) : at
-    }
+    /// How large a pixel is: lines begin at one, or they would be blurred.
+    let pixel: CGFloat
+    init(pixel: CGFloat = 1) { self.pixel = pixel }
+    /// Where the middle of a line goes, half of which lies outside of the plot at its ends.
+    func sharp(_ at: CGFloat, _ thickness: CGFloat) -> CGFloat { ((at - thickness / 2) / pixel).rounded() * pixel + thickness / 2 }
 }
 struct Role: LayoutValueKey {
     enum Part {
@@ -70,7 +70,7 @@ struct ChartLayout: Layout {
     /// Of the chart that this one scrolls in, whose axes stand beside it.
     var around: ChartRoom?
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize { proposal.replacingUnspecifiedDimensions(by: CGSize(width: 300, height: 200)) }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize { proposal.replacingUnspecifiedDimensions(by: CGSize(width: 200, height: 200)) }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
         var free = bounds
@@ -91,7 +91,7 @@ struct ChartLayout: Layout {
             for subview in subviews {
                 let position: AnnotationPosition, alignment: Alignment?, spacing: CGFloat, usual: Edge, along: CGFloat
                 switch subview[Role.self] {
-                case .legend(let place, let own, let space) where isLegend: (position, alignment, spacing, usual, along) = (place, own, space ?? 10, .bottom, 0)
+                case .legend(let place, let own, let space) where isLegend: (position, alignment, spacing, usual, along) = (place, own, space ?? 6, .bottom, 0)
                 case .title(let place, let own, let space) where !isLegend: (position, alignment, spacing, usual, along) = (place, own, space ?? 4, .bottom, place.place == .top ? 1 : 0)
                 default: continue
                 }
@@ -111,7 +111,7 @@ struct ChartLayout: Layout {
         axes.sort { $0.1.isVertical && !$1.1.isVertical }
         func thickness(_ axis: LayoutSubview, _ edge: Edge) -> CGFloat {
             let size = axis.sizeThatFits(edge.isVertical ? ProposedViewSize(width: nil, height: max(free.height * times.height, 0)) : ProposedViewSize(width: max(free.width * times.width, 0), height: nil))
-            return edge.isVertical ? size.width : size.height
+            return (edge.isVertical ? size.width : size.height).rounded(.up)
         }
         var thick = EdgeInsets()
         for edge in [Edge.leading, .trailing] { thick[edge] = axes.filter { $0.1 == edge }.map { thickness($0.0, edge) }.max() ?? 0 }
@@ -119,8 +119,8 @@ struct ChartLayout: Layout {
         for edge in [Edge.top, .bottom] {
             if let around { thick[edge] = around.thick[edge]; continue }
             thick[edge] = axes.filter { $0.1 == edge }.map { thickness($0.0, edge) }.max() ?? 0
-            // The outermost labels of the axis at the side reach beyond the plot by half their height.
-            if thick.leading + thick.trailing > 0, thick[edge] < 6 { thick[edge] = 6 }
+            // The outermost labels at the side reach beyond the plot by half their height, and not over what the axes are called.
+            if thick.leading + thick.trailing > 0, beside.contains(where: { $0.edge == edge }) { thick[edge] = max(thick[edge], 6) }
         }
         for edge in [Edge.top, .bottom] where thick[edge] > 0 { _ = take(edge, thick[edge]) }
 
@@ -247,7 +247,7 @@ struct PlotLayout: Layout {
             guard let line = subview[Key.self] else { subview.place(at: region.origin, proposal: ProposedViewSize(region.size)); continue }
             guard let scale = line.axis == .horizontal ? across : up, var at = scale.place(line.value, isCentered: line.isCentered) else { subview.leaveOut(); continue }
             let size = subview.sizeThatFits(.unspecified)
-            at = line.axis == .horizontal ? room.kept(at + inside.leading, size.width, bounds.width, .leading, .trailing) - inside.leading : room.kept(at + inside.top, size.height, bounds.height, .top, .bottom) - inside.top
+            at = line.axis == .horizontal ? room.sharp(at + inside.leading, size.width) - inside.leading : room.sharp(at + inside.top, size.height) - inside.top
             if line.axis == .horizontal {
                 subview.place(at: CGPoint(x: region.minX + at + line.offset.width, y: bounds.minY + line.offset.height), anchor: .top, proposal: ProposedViewSize(width: nil, height: bounds.height))
             } else {
@@ -259,7 +259,7 @@ struct PlotLayout: Layout {
 extension PositionScale {
     /// Where the line at a value of an axis goes; or the middle between it and the next. Names are parted where one ends and another begins.
     func place(_ value: PlannedValue, isCentered: Bool) -> CGFloat? {
-        if self.isCategory { return band(value.value.datum).map { isCentered ? ($0.0 + $0.1) / 2 : $0.0 } }
+        if self.isCategory { return band(value.value.datum).map { value.isEnd ? $0.1 : isCentered ? ($0.0 + $0.1) / 2 : $0.0 } }
         guard let at = center(value.value.datum) else { return nil }
         return isCentered ? value.next.flatMap(center).map { (at + $0) / 2 } ?? at : at
     }

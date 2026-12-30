@@ -28,11 +28,14 @@ struct PlotGeometry {
     init(_ model: ChartModel, _ size: CGSize, x: Dimension?, y: Dimension?, plot: CGRect? = nil) {
         (self.model, self.size, self.plot) = (model, size, plot ?? CGRect(origin: .zero, size: size))
         (self.x, self.y) = (x?.fitted(size.width), y?.fitted(size.height))
-        (xGap, yGap) = (self.x.flatMap { x?.gapLength($0) }, self.y.flatMap { y?.gapLength($0) })
+        (xGap, yGap) = (self.x.flatMap { x?.bandLength($0) }, self.y.flatMap { y?.bandLength($0) })
     }
 
     /// Other marks on the same scales.
     init(_ model: ChartModel, _ other: PlotGeometry) { (self.model, size, plot, x, y, xGap, yGap, pixel) = (model, other.size, other.plot, other.x, other.y, other.xGap, other.yGap, other.pixel) }
+
+    /// The part of its step that a bar takes which says nothing of its width, and how round it is.
+    static let barShare: CGFloat = 0.7, barCorner: CGFloat = 2
 
     // MARK: Along one dimension
 
@@ -55,19 +58,14 @@ struct PlotGeometry {
             let gap = axis == .horizontal ? xGap : yGap
             var (low, high) = second.map { (min(first, $0), max(first, $0)) } ?? (first - (gap ?? 0) / 2, first + (gap ?? 0) / 2)
             let isPart = model.dodgesAlong(index, axis), dodge = model.dodged[index]
-            let isBand = scale.isCategory, isBox = mark.kind == .rectangle
-            /// What bars take of their step.
-            func usual(_ step: CGFloat) -> CGFloat {
-                guard step > 0 else { return 20 }
-                if isBox { return step * 0.7 }
-                return second != nil && !isBand ? step - 2 * min(max(step * 0.1, step > 2 ? 0.5 : 0), 6) : step * 0.6
-            }
+            /// What a bar takes of its step, and what all that stand beside each other take of theirs.
+            func usual(_ step: CGFloat) -> CGFloat { step > 0 ? step * Self.barShare : 20 }
             if isPart, let dodge {
-                let span = mark.dodge!.span.length(of: high - low, automatic: high > low ? isBand ? (high - low) * 0.8 : usual(high - low) : 20), middle = (low + high) / 2
+                let span = mark.dodge!.span.length(of: high - low, automatic: usual(high - low)), middle = (low + high) / 2
                 let part = span / CGFloat(dodge.count)
                 low = middle - span / 2 + CGFloat(dodge.index) * part
                 high = low + part
-                let length = dimension.length(of: part, automatic: isBox ? part : part * 0.9)
+                let length = dimension.length(of: part, automatic: mark.kind == .rectangle ? part : usual(part))
                 return ((low + high - length) / 2, (low + high + length) / 2)
             }
             let length = dimension.length(of: high - low, automatic: usual(high - low)), middle = (low + high) / 2
@@ -83,7 +81,7 @@ struct PlotGeometry {
         case .value(let value):
             guard let scale else { return nil }
             guard model.dodgesAlong(index, axis), let dodge = model.dodged[index], let (low, high) = scale.extent(value), let high else { return scale.center(value) }
-            let span = mark.dodge!.span.length(of: high - low, automatic: (high - low) * 0.8)
+            let span = mark.dodge!.span.length(of: high - low, automatic: (high - low) * Self.barShare)
             return (low + high) / 2 + span * ((CGFloat(dodge.index) + 0.5) / CGFloat(dodge.count) - 0.5)
         }
     }
@@ -202,6 +200,8 @@ struct PlotGeometry {
         var content: Content
         var opacity = 1.0
         var alignsWithPlot = false
+        /// Where a line does not show: within its symbols.
+        var gap = Path()
     }
     struct PieceID: Hashable { var kind: String; var look: AnyHashable?; var number: Int; var layer: Int? = nil }
     /// What tells one line or area from another.
@@ -247,6 +247,7 @@ struct PlotGeometry {
             keys[index] = key
         }
         let isDense = marks.count > 400
+        var crowd = Crowd()
         /// How far one path may go and still be drawn sharp.
         let far: CGFloat = 160
         for (index, mark) in marks.enumerated() {
@@ -257,6 +258,15 @@ struct PlotGeometry {
                 let forms = all.map { form($0) }, method = mark.interpolation ?? .linear, isUpright = mark.kind == .line && goesDown(all), stroke = mark.kind == .line ? line(mark) : nil
                 // Parts that meet are not seen where the line ends round and nothing shines through it.
                 let isParted = stroke.map { $0.dash.isEmpty && $0.lineCap == .round && $0.lineJoin == .round } ?? false && mark.clip == nil && style(mark).isOpaque
+                // Nor does a line show within its symbols where these do not cover it.
+                var gap = Path()
+                if mark.kind == .line {
+                    for (place, form) in zip(all, forms) {
+                        guard let form, case .line(let point) = form, case .shape(let shape)? = symbol(marks[place]) else { continue }
+                        let hollow = shape as? any HollowSymbol
+                        if hollow != nil || !style(marks[place]).isOpaque || marks[place].opacity < 1 { gap.addPath(symbolPath(marks[place], hollow?.whole ?? shape, around: point)) }
+                    }
+                }
                 // Where a value is missing there is a gap.
                 for run in forms.split(whereSeparator: { $0 == nil }) {
                     if mark.kind == .line {
@@ -274,7 +284,7 @@ struct PlotGeometry {
                 }
                 if let clip = mark.clip, !path.boundingRect.isNull { path = clip.path(in: path.boundingRect).intersection(path) }
                 for (number, path) in (isParted ? parts : [path]).enumerated() where !path.isEmpty {
-                    drawn.append((Piece(id: PieceID(kind: mark.kind == .line ? "line" : "area", look: AnyHashable(key), number: number), content: .path(path, style(mark), stroke), opacity: mark.opacity, alignsWithPlot: mark.alignsWithPlot ?? false), mark.zIndex ?? 0, mark.layers))
+                    drawn.append((Piece(id: PieceID(kind: mark.kind == .line ? "line" : "area", look: AnyHashable(key), number: number), content: .path(path, style(mark), stroke), opacity: mark.opacity, alignsWithPlot: mark.alignsWithPlot ?? false, gap: gap), mark.zIndex ?? 0, mark.layers))
                 }
                 // The symbols of a line lie on it.
                 for (place, form) in zip(all, forms) { if let form, case .line(let point) = form { draw(symbolOf: marks[place], at: point) } }
@@ -290,7 +300,7 @@ struct PlotGeometry {
                     if mark.kind == .rectangle || (isStacked && model.valueAxes[index] == .horizontal) { atPixels(&rect.origin.x, &rect.size.width) }
                     if mark.kind == .rectangle || (isStacked && model.valueAxes[index] == .vertical) { atPixels(&rect.origin.y, &rect.size.height) }
                 }
-                draw(mark.kind == .bar ? "bar" : "box", box(rect, mark), mark)
+                draw(mark.kind == .bar ? "bar" : "box", box(rect, index), mark)
             case .rule:
                 guard case .rule(let a, let b)? = form(index) else { continue }
                 if let boxes = line(mark).boxes(from: a, to: b) { draw("rule", boxes, mark) } else { draw("rule", Path { $0.move(to: a); $0.addLine(to: b) }, mark, line: line(mark)) }
@@ -310,7 +320,11 @@ struct PlotGeometry {
             case .shape(let shape)?:
                 // Circles and squares are drawn sharp however many there are in one path; of others one path has only those that are close, unless they are so many that they are drawn as one picture.
                 let isBox = (shape as? BasicChartSymbolShape).map { $0.figure == .circle || $0.figure == .square } ?? false
-                draw("symbol", symbolPath(mark, shape, around: point), mark, joins: isDense || isBox && (mark.kind == .line || mark.opacity >= 1), cell: isBox || isDense && max(size.width, size.height) < 1400 ? [] : [Int((point.x / far).rounded(.down)), Int((point.y / far).rounded(.down))])
+                let path = symbolPath(mark, shape, around: point), isClear = mark.opacity < 1 || !style(mark).isOpaque
+                var cell = isBox || isDense && max(size.width, size.height) < 1400 ? [] : [Int((point.x / far).rounded(.down)), Int((point.y / far).rounded(.down))]
+                // Of many that shine through each other one path has only those that do not touch: where two lie on each other it is darker.
+                if isDense, isClear { cell.append(crowd.depth(of: path.boundingRect)) }
+                draw("symbol", path, mark, joins: isDense || isBox && !isClear, cell: cell)
             case .view(let view)?: drawn.append((Piece(id: PieceID(kind: "view", number: number("view")), content: .view(view, point), opacity: mark.opacity), mark.zIndex ?? 0, mark.layers))
             case nil: break
             }
@@ -323,10 +337,24 @@ struct PlotGeometry {
         // The dates or the names are what goes on.
         switch (x.datum, y.datum) { case (.number, .date), (.number, .category): return true; default: return false }
     }
-    private func box(_ rect: CGRect, _ mark: Mark) -> Path {
+    private func box(_ rect: CGRect, _ index: Int) -> Path {
+        let mark = model.marks[index]
         if let clip = mark.clip { return clip.path(in: rect) }
-        guard let (radius, style) = mark.corner, radius > 0 else { return Path(rect) }
+        guard let (radius, style) = mark.corner else { return mark.kind == .bar ? bar(rect, index) : Path(rect) }
+        guard radius > 0 else { return Path(rect) }
         return Path(roundedRect: rect, cornerRadius: min(radius, rect.width / 2, rect.height / 2), style: style)
+    }
+    /// Round at its ends, but not where it stands on zero or on another.
+    private func bar(_ rect: CGRect, _ index: Int) -> Path {
+        let radius = min(Self.barCorner, rect.width / 2, rect.height / 2), rounds = model.rounds[index], axis = model.valueAxes[index]
+        let isTurned = (axis == .horizontal ? x : y).map { scale in scale.position(scale.lower).flatMap { low in scale.position(scale.upper).map { ($0 < low) == (scale.lower < scale.upper) } } ?? false } ?? false
+        // How many pixels there are for it: one that is as thin as a line has no corners.
+        guard rounds.low || rounds.high, radius > (pixel ?? 1) / 2 else { return Path(rect) }
+        let (first, last) = isTurned ? (rounds.high, rounds.low) : (rounds.low, rounds.high)
+        func corner(_ isRound: Bool) -> CGFloat { isRound ? radius : 0 }
+        return Path(roundedRect: rect, cornerRadii: axis == .horizontal
+            ? RectangleCornerRadii(topLeading: corner(first), bottomLeading: corner(first), bottomTrailing: corner(last), topTrailing: corner(last))
+            : RectangleCornerRadii(topLeading: corner(first), bottomLeading: corner(last), bottomTrailing: corner(last), topTrailing: corner(first)))
     }
     /// Puts pieces that lie in one layer into one, from the outermost layer inwards.
     private func nested(_ pieces: ArraySlice<(Piece, [Int])>, _ depth: Int) -> [Piece] {
@@ -342,5 +370,21 @@ struct PlotGeometry {
         }
         for (layer, place) in places { result[place].content = .layer(layer, nested(inside[layer]![...], depth + 1)) }
         return result
+    }
+}
+/// Boxes in layers, none of which touches another in its own.
+private struct Crowd {
+    private var layers: [[SIMD2<Int>: [CGRect]]] = []
+    private static let side: CGFloat = 40
+    /// Puts one into the first layer where nothing is in its way.
+    mutating func depth(of box: CGRect) -> Int {
+        func cell(_ x: CGFloat, _ y: CGFloat) -> SIMD2<Int> { SIMD2(Int((x / Self.side).rounded(.down)), Int((y / Self.side).rounded(.down))) }
+        guard !box.isNull, box.minX.isFinite, box.minY.isFinite, box.maxX.isFinite, box.maxY.isFinite else { return 0 }
+        let first = cell(box.minX, box.minY), last = cell(box.maxX, box.maxY)
+        let cells = (first.x...last.x).flatMap { x in (first.y...last.y).map { SIMD2(x, $0) } }
+        let depth = layers.firstIndex { layer in !cells.contains { layer[$0]?.contains { $0.intersects(box) } ?? false } } ?? layers.count
+        if depth == layers.count { layers.append([:]) }
+        for cell in cells { layers[depth][cell, default: []].append(box) }
+        return depth
     }
 }
