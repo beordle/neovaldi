@@ -8,6 +8,8 @@ import Foundation
     var environment: EnvironmentValues
     /// Whether the view stands beside those of its parent, as a background does.
     var isApart = false
+    /// How deep the parent counts as, if not as deep as it is.
+    var depth: Int?
 
     func child(of node: _ViewNode, _ environment: EnvironmentValues? = nil) -> _NodeContext {
         _NodeContext(graph: graph, parent: node, environment: environment ?? node.environment)
@@ -46,7 +48,7 @@ import Foundation
     init(_ context: _NodeContext) {
         graph = context.graph
         parent = context.parent
-        depth = (context.parent?.depth ?? 0) + 1
+        depth = (context.depth ?? context.parent?.depth ?? 0) + 1
         isApart = context.isApart
         environment = context.environment
         order = graph.nextOrder()

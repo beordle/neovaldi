@@ -152,4 +152,63 @@ import Testing
             }
         }
     }
+
+    // MARK: Columns
+
+    @Observable final class Columns {
+        var visibility = NavigationSplitViewVisibility.automatic; var compact = NavigationSplitViewColumn.sidebar; var hasInspector = false; var hasToggle = true
+        var chosen: Int? = 1; var width: CGFloat = 260; var isLarge = false; var tools = 1; var isTinted = false; var size = CGSize(width: 1376, height: 1032)
+    }
+    struct Split: View {
+        @Bindable var model: Columns
+        var body: some View {
+            NavigationSplitView(columnVisibility: $model.visibility, preferredCompactColumn: $model.compact) {
+                List { Section("side") { ForEach(0..<3) { Label("\($0)", systemImage: "star") } } }.navigationTitle("side")
+                    .navigationSplitViewColumnWidth(model.width).toolbar(removing: model.hasToggle ? nil : .sidebarToggle)
+            } content: {
+                List(selection: $model.chosen) { Section("rows") { ForEach(0..<4) { Text(verbatim: "row \($0)").tag($0) } } }.navigationTitle("rows")
+                    .toolbar { ToolbarItem(placement: .primaryAction) { Button("new", systemImage: "plus") {} } }
+            } detail: {
+                ScrollView { Text(verbatim: "page \(model.chosen ?? -1)") }.navigationTitle("page").toolbarTitleDisplayMode(model.isLarge ? .large : .inline)
+                    .toolbar { ForEach(0..<model.tools, id: \.self) { index in ToolbarItem(placement: .primaryAction) { Button("tool \(index)", systemImage: "star") {} } } }
+                    .inspector(isPresented: $model.hasInspector) { Form { Text(verbatim: "about") }.navigationTitle("about").inspectorColumnWidth(300).toolbar { Button("close", systemImage: "xmark") {} } }
+                    .tint(model.isTinted ? .red : nil)
+            }
+        }
+    }
+    /// The window of a tablet, turned, halved and made large again, is what it would be had it been opened so.
+    @Test(arguments: RebuildTests.seeds) func columnsAreWhatANewWindowHas(_ seed: UInt64) {
+        var random = SplitMix(state: seed)
+        let model = Columns(), edges = EdgeInsets(top: 32, leading: 0, bottom: 20, trailing: 0)
+        func change() {
+            switch Int.random(in: 0..<11, using: &random) {
+            case 0, 1: model.visibility = [.automatic, .all, .doubleColumn, .detailOnly].randomElement(using: &random)!
+            case 2: model.compact = [.sidebar, .content, .detail].randomElement(using: &random)!
+            case 3: model.hasInspector.toggle()
+            case 4: model.hasToggle.toggle()
+            case 5: model.chosen = [nil, 0, 1, 2].randomElement(using: &random)!
+            case 6: model.width = [220, 260, 320].randomElement(using: &random)!
+            case 7: model.isLarge.toggle()
+            case 8: model.tools = Int.random(in: 0..<4, using: &random)
+            case 9: model.isTinted.toggle()
+            default: model.size = [CGSize(width: 1376, height: 1032), CGSize(width: 1032, height: 1376), CGSize(width: 688, height: 1032), CGSize(width: 440, height: 1032)].randomElement(using: &random)!
+            }
+        }
+        let screen = Screen(model.size, safeArea: edges) { Split(model: model) }
+        for step in 1...25 {
+            for _ in 0..<Int.random(in: 1...3, using: &random) { if Bool.random(using: &random) { withAnimation { change() } } else { change() } }
+            screen.session.resize(model.size, safeArea: edges)
+            screen.session.update()
+            screen.clock.isWatched = true
+            if step < 25, Bool.random(using: &random) { screen.pass(Double.random(in: 0...0.4, using: &random)); continue }
+            screen.clock.isWatched = false
+            screen.settle()
+            let there = RebuildTests.describe(screen.backend.root!), new = RebuildTests.describe(Screen(model.size, safeArea: edges) { Split(model: model) }.backend.root!)
+            if there != new {
+                let at = zip(there, new).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? min(there.count, new.count)
+                Issue.record("seed \(seed), \(model.size), step \(step), \(model.visibility.columns) \(model.compact.order) inspector \(model.hasInspector) toggle \(model.hasToggle) large \(model.isLarge): line \(at)\n  has \(at < there.count ? there[at] : "nothing")\n  not \(at < new.count ? new[at] : "nothing")")
+                return
+            }
+        }
+    }
 }

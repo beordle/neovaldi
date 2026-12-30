@@ -136,4 +136,19 @@ import Testing
         let nested = Screen(Self.level) { Color.red.sheet(isPresented: .constant(true)) { Color.green.sheet(isPresented: .constant(true)) { Color.blue } } }
         #expect(nested.boxes(.blue)[0].width == nested.boxes(.green)[0].width && nested.boxes(.blue)[0].width < 800)
     }
+    /// What a page keeps is kept when the window is turned, or made as narrow as a phone and wide again.
+    @Test func aPageKeepsItsStateInEveryWidth() {
+        struct Counter: View { let name: String; @State private var count = 0; var body: some View { Button("\(name) \(count)") { count += 1 } } }
+        struct Page: View {
+            @State private var column = NavigationSplitViewColumn.detail
+            var body: some View { NavigationSplitView(preferredCompactColumn: $column) { Text(verbatim: "side") } detail: { Counter(name: "page") } }
+        }
+        let screen = Screen(Self.level, safeArea: Self.edges) { Page() }
+        screen.send("onTap", to: "page 0")
+        #expect(screen.texts.contains("page 1"))
+        for size in [Self.upright, CGSize(width: 440, height: 1032), Self.level] {
+            screen.session.resize(size, safeArea: Self.edges); screen.session.update(); screen.settle()
+            #expect(screen.texts.contains("page 1"), "\(size) \(screen.texts)")
+        }
+    }
 }

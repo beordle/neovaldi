@@ -27,7 +27,7 @@ import Foundation
         graph = ViewGraph(backend: backend, now: now)
         rootElement = graph.makeElementID()
         makeRoot = { root().modifier(PageScope()) }
-        (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
+        (shownSizeClass, shownVerticalClass, wasTall) = (sizeClass, verticalSizeClass, isTall)
         tellScreen()
         UIApplication.shared._open = { [weak backend] in backend?.openURL($0) }
         self.root = makeNode(makeRoot(), _NodeContext(graph: graph, parent: nil, environment: environment))
@@ -40,7 +40,7 @@ import Foundation
         self.size = size
         self.safeArea = safeArea
         tellScreen(scale: displayScale)
-        if sizeClass != shownSizeClass || verticalSizeClass != shownVerticalClass || displayScale != self.displayScale {
+        if sizeClass != shownSizeClass || verticalSizeClass != shownVerticalClass || isTall != wasTall || displayScale != self.displayScale {
             self.displayScale = displayScale
             updateEnvironment()
         }
@@ -79,7 +79,8 @@ import Foundation
     private var sizeClass: UserInterfaceSizeClass { size.width < 600 || size.height < 414 ? .compact : .regular }
     /// So is the height of a phone that lies on its side.
     private var verticalSizeClass: UserInterfaceSizeClass { size.height < 480 ? .compact : .regular }
-    private var shownSizeClass = UserInterfaceSizeClass.compact, shownVerticalClass = UserInterfaceSizeClass.compact
+    private var isTall: Bool { size.height > size.width }
+    private var shownSizeClass = UserInterfaceSizeClass.compact, shownVerticalClass = UserInterfaceSizeClass.compact, wasTall = false
     /// The scheme that the app wants to be shown in, whatever the device is set to. It is of the whole window, also of what stands around the
     /// view that asks for it.
     private var preferredScheme: ColorScheme?
@@ -92,7 +93,7 @@ import Foundation
         environment.scenePhase = scenePhase
         environment.horizontalSizeClass = sizeClass
         environment.isWindowNarrow = sizeClass == .compact
-        environment.isWindowTall = size.height > size.width
+        environment.isWindowTall = isTall
         environment.verticalSizeClass = verticalSizeClass
         environment.layoutDirection = Locale.Language(identifier: environment.locale.identifier).characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
         environment.displayScale = displayScale
@@ -121,7 +122,7 @@ import Foundation
         (settings.reducesMotion, settings.reducesTransparency, settings.darkensColors) = (preferences.reducesMotion, preferences.reducesTransparency, preferences.increasesContrast)
         (settings.invertsColors, settings.lacksColors, settings.isReadAloud) = (preferences.invertsColors, preferences.lacksColors, preferences.isAssisted)
         UIAccessibility._settings = settings
-        (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
+        (shownSizeClass, shownVerticalClass, wasTall) = (sizeClass, verticalSizeClass, isTall)
         isEnvironmentOld = true
         graph.invalidateLayout()
         backend.requestUpdate()
