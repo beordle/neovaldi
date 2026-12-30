@@ -211,7 +211,7 @@ import Testing
     @Test func aLargeTitleScrollsUnderTheBarAndComesBackInIt() {
         let screen = Screen(Self.phone) { NavigationStack { ScrollView { Color.red.frame(height: 2000) }.navigationTitle("Title").navigationSubtitle("below") } }
         let scroll = screen.all.first { $0.name == "scroll" }!
-        #expect(scroll.place.minY == 0 && screen.boxes(.red)[0].minY == 126)
+        #expect(scroll.place.minY == 0 && screen.boxes(.red)[0].minY == 134)
         #expect(screen.text("Title").height == 34 && screen.texts.filter { $0 == "Title" }.count == 1)
         screen.session.event(element: scroll.id, name: "onScroll", arguments: #"[{"x":0,"y":200}]"#)
         screen.session.update()

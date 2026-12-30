@@ -219,8 +219,11 @@ struct SectionID: Hashable { let element: UInt32 }
             if look.hasCards {
                 box = ["background": .string(Color.card.resolved(in: environment).css), "borderRadius": .number(Double(min(look.corner, places.rows[0].frame.height / 2 + (places.rows.count > 1 && !areApart ? look.corner : 0)))), "slowClipping": .bool(true)]
             }
-            pass.add(elementID("card"), "view", places.card.offsetBy(dx: frame.minX, dy: frame.minY), areApart ? [:] : box) { card in
-                for (index, row) in places.rows.enumerated() where moved?.row != row.item.elementID("row") { place(row, index, places.rows, environment, areApart ? box : nil, &card) }
+            // What an app puts behind a row stands in place of the card there, so that nothing at all lets the page show through.
+            var whole = areApart ? [:] : box, own = areApart ? box : nil
+            if !areApart, places.rows.contains(where: { $0.traits.background != nil }), let ground = whole.removeValue(forKey: "background") { own = ["background": ground] }
+            pass.add(elementID("card"), "view", places.card.offsetBy(dx: frame.minX, dy: frame.minY), whole) { card in
+                for (index, row) in places.rows.enumerated() where moved?.row != row.item.elementID("row") { place(row, index, places.rows, environment, own, &card) }
                 // Above the others, while it is moved.
                 if let index = places.rows.firstIndex(where: { $0.item.elementID("row") == moved?.row }) { place(places.rows[index], index, places.rows, environment, box, &card) }
                 if !areApart { drawLines(places, environment, &card) }
@@ -262,6 +265,7 @@ struct SectionID: Hashable { let element: UInt32 }
         let menu = environment.selectionMenu, meant = value.map { isChosen ? selection?.all() ?? [$0] : [$0] }
         if !isEditing, let act = menu?.act, let meant { tap = { act(meant) } }
         var place = row.frame, attributes: [String: AttributeValue] = box ?? [:], handlers: [String: Element.Handler] = [:]
+        if traits.background != nil { attributes["background"] = nil }
         if let moved {
             if moved.row == id {
                 attributes["translationY"] = .number(Double(moved.by))

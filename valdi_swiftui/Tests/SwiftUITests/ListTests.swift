@@ -242,10 +242,22 @@ import Testing
         let plain = top(nil), headed = top("head")
         #expect(plain == 106 && headed > plain + 20)
     }
+    /// What is said under a large title comes right after it, and the room to the page after both.
+    @Test func aSubtitleBelongsToTheLargeTitle() {
+        let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { List { Section { Text(verbatim: "a") } }.navigationTitle("page").navigationSubtitle("under it") } }
+        let title = screen.boxes(.card)[0].minY - 8 - 20
+        #expect(screen.text("under it").minY == title && screen.all.contains { $0.attributes["value"] as? String == "page" && $0.place.maxY == title })
+    }
     @Test func rowsHaveInsetsAndGrounds() {
         let screen = Screen { List { Text(verbatim: "a").listRowInsets(.leading, 40).listRowBackground(Color.red); Text(verbatim: "b") } }
         #expect(screen.text("a").minX == 56 && screen.text("b").minX == 36 && screen.boxes(.red)[0].size == CGSize(width: 168, height: 52))
         #expect(Screen { List { Text(verbatim: "a") }.scrollContentBackground(.hidden) }.boxes(.groupedBackground).isEmpty)
+    }
+    /// What an app puts behind a row stands in place of the card, and leaves that of the others.
+    @Test(arguments: [0, 8] as [CGFloat]) func theGroundOfARowReplacesItsCard(_ spacing: CGFloat) {
+        let screen = Screen { List { Text(verbatim: "a"); Text(verbatim: "b").listRowBackground(Color.clear); Text(verbatim: "c") }.listRowSpacing(spacing) }
+        let cards = screen.boxes(.card)
+        #expect(cards.count == 2 && cards[0].contains(screen.text("a")) && cards[1].contains(screen.text("c")) && !cards.contains { $0.intersects(screen.text("b")) })
     }
     @Test func badgesStandAtTheEndOfARow() {
         let screen = Screen { List { Text(verbatim: "a").badge(3); Text(verbatim: "b").badge(0); Text(verbatim: "c").badge("new").badgeProminence(.increased) } }

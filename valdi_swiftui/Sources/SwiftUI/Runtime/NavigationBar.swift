@@ -175,7 +175,10 @@ import Foundation
     private var isOnlySearch: Bool { traits.search.map { $0.isSearching && !$0.keepsBar } == true && (searchPlace == .drawer || searchPlace == .fixedDrawer) }
     private var searchHeight: CGFloat { searchPlace == .drawer || searchPlace == .fixedDrawer ? traits.search!.height : 0 }
     /// The room of a large title, with the line below it.
-    private var largeHeight: CGFloat { !isLarge || isOnlySearch ? 0 : 52 + (traits.subtitle == nil && entries(.largeSubtitle).isEmpty ? 0 : 20) }
+    private var largeHeight: CGFloat { !isLarge || isOnlySearch ? 0 : titleEnd + (hasLargeSubtitle ? 20 : 0) + Self.belowTitle }
+    private var hasLargeSubtitle: Bool { traits.subtitle != nil || !entries(.largeSubtitle).isEmpty }
+    /// Where the large title ends, below the bar. What is said under it comes right after it, and the room to the page after both.
+    private var titleEnd: CGFloat { hasLargeSubtitle ? 52 : 44 }
     /// What scrolls away with the page: the large title, and a search field that does not stay.
     private var titleHeight: CGFloat { largeHeight + (searchPlace == .drawer && !isOnlySearch ? searchHeight : 0) }
     /// How much of the page's height its bar takes.
@@ -382,18 +385,18 @@ import Foundation
         let margin = titleMargin(frame.width), room = max(frame.width - 2 * margin, 0), offered = ProposedViewSize(width: room, height: nil), own = entries(.largeTitle).flatMap(\.parts)
         for item in own {
             let size = item.measure(offered)
-            item.render(CGRect(x: frame.minX + margin, y: frame.minY + 52 - Self.belowTitle - size.height, width: size.width, height: size.height), offered, &pass)
+            item.render(CGRect(x: frame.minX + margin, y: frame.minY + titleEnd - size.height, width: size.width, height: size.height), offered, &pass)
         }
         if own.isEmpty, let title {
             let size = measure(title, .largeTitle.bold())
-            label("large title", title, .largeTitle.bold(), .primary, CGRect(x: frame.minX + margin, y: frame.minY + 52 - Self.belowTitle - size.height, width: min(size.width, room), height: size.height), [:], &pass)
+            label("large title", title, .largeTitle.bold(), .primary, CGRect(x: frame.minX + margin, y: frame.minY + titleEnd - size.height, width: min(size.width, room), height: size.height), [:], &pass)
         }
         if let item = entries(.largeSubtitle).flatMap(\.parts).first {
             let size = item.measure(offered)
-            item.render(CGRect(x: frame.minX + margin, y: frame.minY + 47, width: size.width, height: size.height), offered, &pass)
+            item.render(CGRect(x: frame.minX + margin, y: frame.minY + titleEnd, width: size.width, height: size.height), offered, &pass)
         } else if let subtitle = traits.subtitle {
             let size = measure(subtitle, .subheadline)
-            label("large subtitle", subtitle, .subheadline, .secondary, CGRect(x: frame.minX + margin, y: frame.minY + 47, width: min(size.width, room), height: size.height), [:], &pass)
+            label("large subtitle", subtitle, .subheadline, .secondary, CGRect(x: frame.minX + margin, y: frame.minY + titleEnd, width: min(size.width, room), height: size.height), [:], &pass)
         }
     }
 }

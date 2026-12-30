@@ -7,7 +7,8 @@ struct MenuLooks: View {
     var body: some View {
         NavigationStack(path: .constant([1])) {
             Color.white.navigationDestination(for: Int.self) { _ in
-                List { Section("近期") { Text("笔记") } }
+                // No card lies where the shadow is measured.
+                List { Section("近期") { Text("笔记").listRowBackground(Color.clear) } }
                     .navigationTitle("Notebook 全部").navigationSubtitle("12 本")
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {

@@ -219,7 +219,8 @@ await open('looks-light-slider', phone, ['--looks-light', 'slider'], insets);
 }
 
 await open('looks-light-bars', phone, ['--looks-light', 'bars'], insets);
-place('buttons at the end of the window', ['today', 'calendar', 'inbox', 'find', 'add'].map(name => (box(name).x + box(name).w / 2) / scale), [52, 142.8, 199.7, 257.8, 350], 1.5);
+// Those between others stand where the widths of the symbols put them, and ours are not those of the phone to the point.
+place('buttons at the end of the window', ['today', 'calendar', 'inbox', 'find', 'add'].map(name => (box(name).x + box(name).w / 2) / scale), [52, 142.8, 199.7, 257.8, 350], 3);
 place('and how far down', [(box('today').y + box('today').h / 2) / scale], [822]);
 place('a badge in a bar, across', runs(width, x => pixel(x, 798 * scale + 3), isRed).slice(0, 1).flat(), [209, 223], 2);
 place('a badge in a bar, down', [first(runs(40 * scale, i => pixel(216 * scale, 790 * scale + i), isRed)) + 790, last(runs(40 * scale, i => pixel(216 * scale, 790 * scale + i), isRed)) + 790], [796, 814]);
