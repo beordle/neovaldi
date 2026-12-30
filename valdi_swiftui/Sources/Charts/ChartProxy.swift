@@ -32,7 +32,7 @@ public struct ChartProxy {
     }
     private func range(_ scale: PositionScale?, _ datum: _Datum, _ origin: CGFloat) -> ClosedRange<CGFloat>? {
         guard let scale else { return nil }
-        if case .category(let name) = datum { return scale.band(name).map { min($0.0, $0.1) + origin...max($0.0, $0.1) + origin } }
+        if scale.isCategory { return scale.band(datum).map { min($0.0, $0.1) + origin...max($0.0, $0.1) + origin } }
         return scale.center(datum).map { $0 + origin...$0 + origin }
     }
     public func positionRange<P: Plottable>(forX value: P) -> ClosedRange<CGFloat>? { contents.flatMap { range($0.geometry.x, value.datum, $0.origin.x) } }

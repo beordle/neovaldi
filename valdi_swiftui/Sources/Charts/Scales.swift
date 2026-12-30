@@ -5,8 +5,8 @@ struct PositionScale {
     var kind: ScaleType.Kind
     /// Of numbers and dates, in seconds. `lower` is where the scale starts, also if it is the larger one.
     var lower = 0.0, upper = 1.0
-    var categories: [String] = [] { didSet { index = Dictionary(categories.enumerated().map { ($1, $0) }) { first, _ in first } } }
-    private(set) var index: [String: Int] = [:]
+    var categories: [_Datum] = [] { didSet { index = Dictionary(categories.enumerated().map { ($1, $0) }) { first, _ in first } } }
+    private(set) var index: [_Datum: Int] = [:]
     /// Where it starts and ends in the plot. Upwards, the start is the larger one.
     var start: CGFloat = 0, end: CGFloat = 0
     /// Nothing lies between two neighbors.
@@ -20,6 +20,8 @@ struct PositionScale {
     init(_ kind: ScaleType.Kind) { self.kind = kind }
     var isCategory: Bool { kind == .category }
     var isDate: Bool { kind == .date }
+    /// Its steps are of very different sizes.
+    var isLogarithmic: Bool { switch kind { case .log, .symmetricLog: true; default: false } }
     var length: CGFloat { end - start }
 
     func position(_ value: Double) -> CGFloat? {
@@ -28,23 +30,24 @@ struct PositionScale {
         guard low.isFinite, high.isFinite, value.isFinite else { return nil }
         // All in the middle, where there is but one value.
         let part = high == low ? 0.5 : (value - low) / (high - low), place = start + CGFloat(part) * length
-        return place.isFinite && abs(place) < 1e7 ? place : nil
+        return place.isFinite && abs(place) < 1e8 ? place : nil
     }
     /// The width of what one category has.
     var step1: CGFloat { categories.isEmpty ? 0 : length / CGFloat(categories.count) }
-    func band(_ category: String) -> (CGFloat, CGFloat)? { index[category].map { (start + CGFloat($0) * step1, start + CGFloat($0 + 1) * step1) } }
+    func band(_ category: _Datum) -> (CGFloat, CGFloat)? { index[category].map { (start + CGFloat($0) * step1, start + CGFloat($0 + 1) * step1) } }
 
     /// Where a value lies: the middle of a category.
     func center(_ datum: _Datum) -> CGFloat? {
-        switch datum {
+        if isCategory { return band(datum).map { ($0.0 + $0.1) / 2 } }
+        return switch datum {
         case .number(let value): isDate ? nil : position(value)
         case .date(let time): isDate ? position(time) : nil
-        case .category(let name): band(name).map { ($0.0 + $0.1) / 2 }
+        case .category: nil
         }
     }
     /// From where to where a value reaches; nil in the second place for one that is a point.
     func extent(_ value: Encoded) -> (CGFloat, CGFloat?)? {
-        if case .category(let name) = value.datum { return band(name).map { ($0.0, $0.1) } }
+        if isCategory { return band(value.datum).map { ($0.0, $0.1) } }
         guard let first = center(value.datum) else { return nil }
         guard let interval = value.interval else { return (first, nil) }
         return center(interval.end).map { (first, $0) }
@@ -57,12 +60,12 @@ struct PositionScale {
         let part = Double((place - start) / length)
         if isCategory {
             let at = (part * Double(categories.count)).rounded(.down)
-            return at >= 0 && at < Double(categories.count) ? .category(categories[Int(at)]) : nil
+            return at >= 0 && at < Double(categories.count) ? categories[Int(at)] : nil
         }
         let (low, high) = (kind.warp(lower), kind.warp(upper)), value = kind.unwarp(low + part * (high - low))
         return value.isFinite ? isDate ? .date(value) : .number(value) : nil
     }
-    var domain: [_Datum] { isCategory ? categories.map { .category($0) } : isDate ? [.date(lower), .date(upper)] : [.number(lower), .number(upper)] }
+    var domain: [_Datum] { isCategory ? categories : isDate ? [.date(lower), .date(upper)] : [.number(lower), .number(upper)] }
     /// Whether it lies between the ends.
     func contains(_ value: Double) -> Bool { value >= min(lower, upper) - abs(upper - lower) * 1e-6 && value <= max(lower, upper) + abs(upper - lower) * 1e-6 }
 }

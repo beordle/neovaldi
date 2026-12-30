@@ -1,13 +1,16 @@
 import SwiftUI
 
 /// How a line goes from one point to the next.
-public struct InterpolationMethod: Hashable, Sendable {
+public struct InterpolationMethod: Hashable, Sendable, CustomStringConvertible {
     enum Method: Hashable, Sendable { case linear, monotone, cardinal(CGFloat), catmullRom(CGFloat), stepStart, stepCenter, stepEnd }
     let method: Method
+    public var description: String { "\(method)" }
     public static var linear: InterpolationMethod { Self(method: .linear) }
     public static var monotone: InterpolationMethod { Self(method: .monotone) }
+    /// A value holds from its point to the next.
     public static var stepStart: InterpolationMethod { Self(method: .stepStart) }
     public static var stepCenter: InterpolationMethod { Self(method: .stepCenter) }
+    /// A value holds from the point before up to its own.
     public static var stepEnd: InterpolationMethod { Self(method: .stepEnd) }
     public static var cardinal: InterpolationMethod { cardinal(tension: 0) }
     /// From 0 to 1, where the points are joined by straight lines.
@@ -37,7 +40,7 @@ struct Curve {
         case .linear: steps = points.dropFirst().map { .line($0) }
         case .stepStart, .stepCenter, .stepEnd:
             for (a, b) in zip(points, points.dropFirst()) {
-                let part: CGFloat = method.method == .stepStart ? 0 : method.method == .stepEnd ? 1 : 0.5
+                let part: CGFloat = method.method == .stepStart ? 1 : method.method == .stepEnd ? 0 : 0.5
                 if isUpright {
                     let middle = a.y + (b.y - a.y) * part
                     steps += [.line(CGPoint(x: a.x, y: middle)), .line(CGPoint(x: b.x, y: middle)), .line(b)]

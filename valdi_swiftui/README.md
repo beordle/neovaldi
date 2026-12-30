@@ -31,7 +31,7 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
 - **`Sources/CoreTransferable`**：`Transferable`、各种表示和 `NSItemProvider`，分享和拖放共用。
 - **`Sources/CoreGraphics`**、**`Sources/UIKit`**：SwiftUI 的 App 直接用到的那部分：颜色、画图（记成步骤，由页面画出来）、图片文件（PNG、JPEG、GIF 的第一帧、WebP、SVG；显示时由页面解码，按看到的大小（算上 `scaleEffect` 这类放大）缩小，不占原图那么多内存）、资源目录（`Assets.swift`）、`UIView`、屏幕和窗口、触感、剪贴板、点按和拖动手势。`UIViewRepresentable` 把它们放进 SwiftUI。剪贴板读不到别的 App 复制的东西：网页只许在用户粘贴时看。
 - **`Sources/SceneKit`**：三维场景：节点、几何体、材质（含着色器片段）、灯、点选、动画、手指转动镜头。它只算出「画哪些网格、用什么参数」，交给 `UIKit/MeshRenderer.swift` 的 `_MeshRenderer`；网页上由 `valdi_glass/web/page_mesh_renderer.mjs` 用 WebGPU 画成一张图，引擎把这张图放在视图的位置。浏览器没有 WebGPU 时三维部分和图片不画。`Image(decorative:scale:)` 走同一条路：换一张图只换纹理，不重新布局，所以可以放实时画面。
-- **`Sources/Charts`**：图表，按 Apple 文档里 Swift Charts 的声明：各种标记、比例尺、坐标轴、图例、注释、选中、滚动，和一次给出整批数据的写法。只用 SwiftUI 的图形、文字和布局做成；外观相同的标记合成一条路径，所以上万个点也画得动。朗读和自动化测试能找到每个标记（「星期，周一」「销量，12」）。没有 `Chart3D`。
+- **`Sources/Charts`**：图表，按 Apple 文档里 Swift Charts 的声明：各种标记、比例尺、坐标轴、图例、注释、选中、滚动，和一次给出整批数据的写法。只用 SwiftUI 的图形、文字和布局做成；外观相同的标记合成一条路径，成千上万个时画成一张图，所以上万个点也画得动。朗读和自动化测试能找到每个标记（「星期，周一」「销量，12」）。没有 `Chart3D`。
 - **视频**：`UIKit/Video.swift` 的 `_VideoDecoder`，网页上由 `valdi_glass/web/page_video.mjs` 用浏览器的解码器做。解出来的画面留在页面，App 里只有它的编号（`_HeldPicture`），没人用了就还回去。
 - **`Sources/NeoValdiHost`**、**`Sources/CNeoValdi`**：和引擎之间的 C 接口。网页上由 `valdi_glass/web/page_native_app.mjs` 接起来。
 - **`web_system`**：Swift 在网页的 wasm 里缺的系统部分，单独一个包，只在为网页编译时用。`WebTasks` 让 Swift 的任务在网页的事件循环里轮流跑（网页只有一个线程，不许等待）；`Dispatch` 是同一条线程上的 `DispatchQueue`、定时器等，等不到结果的等待会带着说明停下；`RunLoops` 补上 Foundation 的 `Timer` 底下缺的几个函数和 `RunLoop.main`，`Timer` 本身是苹果开源的原版（`Timer.publish` 在 `Sources/Combine/RunLoop+Scheduler.swift`）；`FoundationNetworking` 是苹果开源的原版，传输由浏览器的 `fetch` 和 `WebSocket` 来做。检查：`tools/check_web_system.sh`。

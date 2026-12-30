@@ -39,12 +39,13 @@ struct PlotGeometry {
     /// From where to where something reaches that takes room there: a bar across its axis, a rectangle.
     private func across(_ index: Int, _ axis: Axis) -> (CGFloat, CGFloat)? {
         let mark = model.marks[index], place = axis == .horizontal ? mark.x : mark.y, scale = axis == .horizontal ? x : y
+        // Points are counted from the edge of the plot, which lies before the scales where annotations need room.
         let dimension = axis == .horizontal ? mark.width : mark.height, whole = axis == .horizontal ? (plot.minX, plot.maxX) : (plot.minY, plot.maxY)
         switch place {
         case .fixed(let middle):
-            let length = dimension.length(of: whole.1 - whole.0, automatic: 10), middle = middle ?? (whole.0 + whole.1) / 2
+            let length = dimension.length(of: whole.1 - whole.0, automatic: 10), middle = middle.map { $0 + whole.0 } ?? (whole.0 + whole.1) / 2
             return (middle - length / 2, middle + length / 2)
-        case .fixedSpan(let start, let end): return (start ?? whole.0, end ?? whole.1)
+        case .fixedSpan(let start, let end): return (start.map { $0 + whole.0 } ?? whole.0, end.map { $0 + whole.0 } ?? whole.1)
         case .span(let start, let end):
             guard let scale, let a = scale.extent(start), let b = scale.extent(end) else { return nil }
             let all = [a.0, a.1 ?? a.0, b.0, b.1 ?? b.0]
@@ -307,9 +308,9 @@ struct PlotGeometry {
         func draw(symbolOf mark: Mark, at point: CGPoint) {
             switch symbol(mark) ?? (mark.kind == .point ? .shape(BasicChartSymbolShape.circle) : nil) {
             case .shape(let shape)?:
-                // Circles and squares are drawn sharp however many there are in one path; of others one path has only those that are close.
+                // Circles and squares are drawn sharp however many there are in one path; of others one path has only those that are close, unless they are so many that they are drawn as one picture.
                 let isBox = (shape as? BasicChartSymbolShape).map { $0.figure == .circle || $0.figure == .square } ?? false
-                draw("symbol", symbolPath(mark, shape, around: point), mark, joins: isDense || isBox && (mark.kind == .line || mark.opacity >= 1), cell: isBox ? [] : [Int((point.x / far).rounded(.down)), Int((point.y / far).rounded(.down))])
+                draw("symbol", symbolPath(mark, shape, around: point), mark, joins: isDense || isBox && (mark.kind == .line || mark.opacity >= 1), cell: isBox || isDense && max(size.width, size.height) < 1400 ? [] : [Int((point.x / far).rounded(.down)), Int((point.y / far).rounded(.down))])
             case .view(let view)?: drawn.append((Piece(id: PieceID(kind: "view", number: number("view")), content: .view(view, point), opacity: mark.opacity), mark.zIndex ?? 0, mark.layers))
             case nil: break
             }

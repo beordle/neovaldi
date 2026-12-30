@@ -6,11 +6,23 @@ struct Scrolling<Content: View>: View {
     let axes: Axis.Set, times: CGSize
     let x: PlannedAxis?, y: PlannedAxis?
     let room: ChartRoom
-    @ViewBuilder let content: (ChartRoom) -> Content
+    /// Of the axes it is given what is near to what is seen.
+    @ViewBuilder let content: (ChartRoom, PlannedAxis?, PlannedAxis?) -> Content
     @State private var position: ScrollPosition?
+    /// How many lengths of what is seen it was scrolled on, in whole ones.
+    @State private var pages: Pages?
+    private struct Pages: Equatable {
+        var x: Int, y: Int
+        init(_ offset: CGPoint, _ seen: CGSize) {
+            func page(_ offset: CGFloat, _ length: CGFloat) -> Int { length > 0 && offset.isFinite ? Int((min(max(offset, 0), Scrolling<EmptyView>.longest) / max(length, 1)).rounded(.down)) : 0 }
+            (x, y) = (page(offset.x, seen.width), page(offset.y, seen.height))
+        }
+        /// One more before and after, so that what comes into sight is there.
+        static func around(_ page: Int, _ length: CGFloat) -> ClosedRange<CGFloat> { CGFloat(page - 1) * length...CGFloat(page + 2) * length }
+    }
     /// The last values that were told or heard.
     @State private var known = Known()
-    private final class Known { var x: _Datum?, y: _Datum?, start: ScrollPosition?, proxy = ChartProxy(nil) }
+    private final class Known { var x: _Datum?, y: _Datum?, first: CGPoint?, proxy = ChartProxy(nil) }
 
     var body: some View {
         GeometryReader(waitsForLayout: true) { space in
@@ -20,10 +32,13 @@ struct Scrolling<Content: View>: View {
             let whole = CGSize(width: seen.width * times.width, height: seen.height * times.height)
             let geometry = PlotGeometry(model, whole, x: x?.dimension, y: y?.dimension), inner = ChartRoom()
             // Only where it begins: from then on what changes the position is told to it.
-            let start = known.start ?? ScrollPosition(x: Self.place(settings.xAxis.position?.value ?? settings.xAxis.initial, geometry.x) ?? 0, y: Self.place(settings.yAxis.position?.value ?? settings.yAxis.initial, geometry.y) ?? 0)
-            let _ = known.start = start
+            let first = known.first ?? CGPoint(x: Self.place(settings.xAxis.position?.value ?? settings.xAxis.initial, geometry.x, x?.dimension) ?? 0, y: Self.place(settings.yAxis.position?.value ?? settings.yAxis.initial, geometry.y, y?.dimension) ?? 0)
+            let _ = known.first = first
+            let start = ScrollPosition(x: first.x, y: first.y), pages = pages ?? Pages(first, seen)
             ScrollView(axes, showsIndicators: false) {
-                ChartLayout(model: model, x: x, y: y, room: inner, around: room) { content(inner) }
+                ChartLayout(model: model, x: x, y: y, room: inner, around: room) {
+                    content(inner, axes.contains(.horizontal) ? x?.seen(Pages.around(pages.x, seen.width), whole.width) : x, axes.contains(.vertical) ? y?.seen(Pages.around(pages.y, seen.height), whole.height) : y)
+                }
                     .frame(width: whole.width + space.size.width - seen.width, height: whole.height + space.size.height - seen.height)
             }
             .scrollPosition(Binding { position ?? start } set: { position = $0 })
@@ -32,8 +47,9 @@ struct Scrolling<Content: View>: View {
                 if axes.contains(.horizontal), let position = settings.xAxis.position, let value = Self.value(offset.x, geometry.x) { known.x = position.set(value) }
                 if axes.contains(.vertical), let position = settings.yAxis.position, let value = Self.value(offset.y, geometry.y) { known.y = position.set(value) }
             }
-            .onChange(of: settings.xAxis.position?.value) { go(to: $1, geometry.x, &known.x) { position = ScrollPosition(x: $0) } }
-            .onChange(of: settings.yAxis.position?.value) { go(to: $1, geometry.y, &known.y) { position = ScrollPosition(y: $0) } }
+            .onScrollGeometryChange(for: Pages.self) { Pages($0.contentOffset, seen) } action: { self.pages = $1 }
+            .onChange(of: settings.xAxis.position?.value) { go(to: $1, geometry.x, x?.dimension, &known.x) { position = ScrollPosition(x: $0) } }
+            .onChange(of: settings.yAxis.position?.value) { go(to: $1, geometry.y, y?.dimension, &known.y) { position = ScrollPosition(y: $0) } }
             .overlayPreferenceValue(ProxyKey.self) { proxy in
                 let _ = known.proxy = proxy ?? ChartProxy(nil)
                 EmptyView()
@@ -46,21 +62,26 @@ struct Scrolling<Content: View>: View {
         }
     }
     /// Where the app wants it, unless that is where the user has brought it.
-    private func go(to value: _Datum?, _ scale: PositionScale?, _ known: inout _Datum?, _ go: (CGFloat) -> Void) {
-        guard let value, let scale, let place = Self.place(value, scale) else { return }
-        if let last = known, let there = Self.place(last, scale), abs(there - place) < 1 { return }
+    private func go(to value: _Datum?, _ scale: PositionScale?, _ dimension: Dimension?, _ known: inout _Datum?, _ go: (CGFloat) -> Void) {
+        guard let value, let scale, let place = Self.place(value, scale, dimension) else { return }
+        if let last = known, let there = Self.place(last, scale, dimension), abs(there - place) < 1 { return }
         known = value
         go(place)
     }
     /// How far to scroll so that a value is the first that is seen.
-    static func place(_ value: _Datum?, _ scale: PositionScale?) -> CGFloat? {
+    static func place(_ value: _Datum?, _ scale: PositionScale?, _ dimension: Dimension?) -> CGFloat? {
         guard let value, let scale else { return nil }
-        if case .category(let name) = value { return scale.band(name)?.0 }
-        return scale.center(value)
+        if scale.isCategory { return scale.band(value)?.0 }
+        guard let place = scale.center(value) else { return nil }
+        // The first of all bars begins before its value, and it is seen whole.
+        if let dimension, let ends = dimension.ends, let first = [ends.lower, ends.upper].compactMap(scale.position).min(), abs(place - first) < 0.5 { return max(place - dimension.reach(in: scale), 0) }
+        return place
     }
     static func value(_ offset: CGFloat, _ scale: PositionScale?) -> _Datum? { scale?.datum(at: max(offset, 0) + 0.01) }
 }
 extension Scrolling where Content == EmptyView {
+    /// There is an end to what can be drawn: further away the engine knows a place only to a point.
+    static var longest: CGFloat { 1e7 }
     /// How many times longer than what is seen all of it is.
     static func times(_ dimension: Dimension?, _ settings: ChartSettings.AxisSettings, _ length: CGFloat) -> CGFloat {
         guard let dimension else { return 1 }
@@ -68,8 +89,7 @@ extension Scrolling where Content == EmptyView {
         // Names get as much room as they need to be read, if nobody says how many are to be seen.
         guard let seen = settings.visibleLength, seen > 0 else { return scale.isCategory ? max(CGFloat(all) * 44 / length, 1) : 1 }
         let times = all / seen
-        // There is an end to what can be drawn.
-        return times.isFinite ? CGFloat(min(max(times, 1), 1000)) : 1
+        return times.isFinite ? min(max(CGFloat(times), 1), max(longest / max(length, 1), 1)) : 1
     }
 }
 

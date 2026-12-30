@@ -34,6 +34,7 @@ struct Legend: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            .besidePlot()
             .accessibilityElement(children: .contain)
         }
     }
@@ -64,23 +65,28 @@ struct Legend: View {
         }
     }
 }
-/// One after another, in as many lines as it takes.
+/// One after another, in as many lines as it takes and as there is room for: what does not fit is left out.
 private struct Flow: Layout {
     let isUpright: Bool
     var spacing = CGSize(width: 12, height: 4)
-    private func lines(_ width: CGFloat, _ subviews: Subviews) -> (places: [CGPoint], size: CGSize) {
+    private func lines(_ width: CGFloat, _ height: CGFloat, _ subviews: Subviews) -> (places: [CGPoint], size: CGSize) {
         var places: [CGPoint] = [], at = CGPoint.zero, high: CGFloat = 0, wide: CGFloat = 0
         for subview in subviews {
             let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
             if at.x > 0, isUpright || at.x + size.width > width + 0.01 { (at, high) = (CGPoint(x: 0, y: at.y + high + spacing.height), 0) }
+            if at.y > 0, at.y + size.height > height + 0.01 { return (places, CGSize(width: wide, height: at.y - spacing.height)) }
             places.append(at)
             (wide, high) = (max(wide, at.x + size.width), max(high, size.height))
             at.x += size.width + spacing.width
         }
         return (places, CGSize(width: wide, height: at.y + high))
     }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize { lines(proposal.width ?? .infinity, subviews).size }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize { lines(proposal.width ?? .infinity, proposal.height ?? .infinity, subviews).size }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
-        for (subview, place) in zip(subviews, lines(bounds.width, subviews).places) { subview.place(at: CGPoint(x: bounds.minX + place.x, y: bounds.minY + place.y), proposal: ProposedViewSize(width: bounds.width, height: nil)) }
+        let places = lines(bounds.width, bounds.height, subviews).places
+        for (index, subview) in subviews.enumerated() {
+            guard index < places.count else { subview.leaveOut(); continue }
+            subview.place(at: CGPoint(x: bounds.minX + places[index].x, y: bounds.minY + places[index].y), proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
     }
 }

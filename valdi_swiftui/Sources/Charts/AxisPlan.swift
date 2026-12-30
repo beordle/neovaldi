@@ -3,9 +3,17 @@ import SwiftUI
 /// One value of an axis with what stands at it.
 struct PlannedValue {
     var value: AxisValue
-    var parts: [_AxisPart]
+    /// Asked for only where the value is seen: a long chart that scrolls has many more.
+    private let made: Made
+    var parts: [_AxisPart] { made.parts }
     /// The next value, or the end of the scale: what lies between is where something centered goes.
     var next: _Datum?
+    private final class Made {
+        let make: () -> [_AxisPart]
+        lazy var parts = make()
+        init(_ make: @escaping () -> [_AxisPart]) { self.make = make }
+    }
+    init(value: AxisValue, next: _Datum?, parts: @escaping () -> [_AxisPart]) { (self.value, self.next, made) = (value, next, Made(parts)) }
 }
 struct PlannedGroup {
     var edge: Edge
@@ -18,6 +26,22 @@ struct PlannedGroup {
 struct PlannedAxis {
     var dimension: Dimension
     var groups: [PlannedGroup] = []
+    /// So many values an axis shows all the time, seen or not.
+    private static let few = 200
+
+    /// What lies at some place of an axis so long, where there is more than a few.
+    func seen(_ place: ClosedRange<CGFloat>?, _ length: CGFloat) -> PlannedAxis {
+        guard let place, groups.contains(where: { $0.values.count > Self.few }) else { return self }
+        let scale = dimension.fitted(length)
+        return with { values in values.filter { scale.place($0, isCentered: false).map(place.contains) ?? false } }
+    }
+    /// Some of all values, to find out how much room they need.
+    var sample: PlannedAxis { with { values in stride(from: 0, to: values.count, by: values.count / Self.few + 1).map { values[$0] } } }
+    private func with(_ values: ([PlannedValue]) -> [PlannedValue]) -> PlannedAxis {
+        var axis = self
+        for index in groups.indices where groups[index].values.count > Self.few { axis.groups[index].values = values(groups[index].values) }
+        return axis
+    }
 }
 
 extension ChartModel {
@@ -34,6 +58,10 @@ extension ChartModel {
         let scale = dimension.scale, isAutomatic = dimension.isAutomatic
         let (low, high) = (min(scale.lower, scale.upper), max(scale.lower, scale.upper))
         var all: [[_Datum]] = [], ends = (low, high)
+        if scale.isCategory, scale.unit == nil {
+            let dates = scale.categories.compactMap { if case .date(let time) = $0 { time } else { nil } }
+            if !dates.isEmpty { dimension.scale.unit = Self.unit(of: dates, scale.calendar) }
+        }
         for group in groups {
             guard !scale.isCategory else {
                 if case .values(let values) = group.values.kind { all.append(values.filter { scale.center($0) != nil }) } else {
@@ -63,10 +91,10 @@ extension ChartModel {
             PlannedGroup(edge: edge(group.position, axis, dimension.scale), preset: group.preset, values: planned(group, values, axis, dimension.scale), format: group.format, effects: group.effects)
         } : [])
     }
-    private func every(_ names: [String], _ values: AxisMarkValues) -> [_Datum] {
+    private func every(_ names: [_Datum], _ values: AxisMarkValues) -> [_Datum] {
         var step = 1
         if case .automatic(_, let count?) = values.kind, count > 0, names.count > count { step = (names.count + count - 1) / count }
-        return stride(from: 0, to: names.count, by: step).map { .category(names[$0]) }
+        return stride(from: 0, to: names.count, by: step).map { names[$0] }
     }
     private func edge(_ position: AxisMarkPosition, _ axis: Axis, _ scale: PositionScale) -> Edge {
         switch position.place {
@@ -79,15 +107,18 @@ extension ChartModel {
         }
     }
     private func values(_ wanted: AxisMarkValues, _ scale: inout PositionScale, _ low: Double, _ high: Double, _ room: Int, _ share: Double, _ roundLower: Bool, _ roundUpper: Bool) -> [Double] {
-        let span = (high - low) * share, calendar = scale.calendar
+        let span = (high - low) * share, calendar = scale.calendar, most = Int(min(Double(Ticks.most) / share, Double(Ticks.mostOfAll)))
+        /// Of more than an axis can show it has every so manieth.
+        func every(_ count: Double) -> Double { max(((high - low) / count / Double(most) * 1.01).rounded(.up), 1) }
         /// Of what is seen at once there are as many; in all there are more.
         func numbers(_ step: Double) -> [Double] {
             scale.step = scale.step.map { min($0, step) } ?? step
-            return Ticks.multiples(of: step, from: low, to: high, roundLower: roundLower, roundUpper: roundUpper)
+            return Ticks.multiples(of: step * every(step), from: low, to: high, roundLower: roundLower, roundUpper: roundUpper, most: most + 2)
         }
         func dates(_ unit: Ticks.Unit, _ calendar: Calendar) -> [Double] {
             if scale.unit.map({ Ticks.seconds($0.component) > Ticks.seconds(unit.component) }) ?? true { scale.unit = unit }
-            return Ticks.dates(unit, from: low, to: high, roundLower: roundLower, roundUpper: roundUpper, calendar: calendar)
+            let more = every(Ticks.seconds(unit.component) * Double(unit.count))
+            return Ticks.dates(.init(component: unit.component, count: Int(min(Double(unit.count) * more, 1e9))), from: low, to: high, roundLower: roundLower, roundUpper: roundUpper, calendar: calendar, most: most + 2)
         }
         switch wanted.kind {
         case .values(let values):
@@ -98,7 +129,7 @@ extension ChartModel {
                 scale.step = zip(numbers.sorted(), numbers.sorted().dropFirst()).map { $1 - $0 }.filter { $0 > 0 }.min()
             }
             return numbers
-        case .stride(let step): return scale.isDate ? Ticks.multiples(of: step, from: low, to: high, roundLower: roundLower, roundUpper: roundUpper) : numbers(step)
+        case .stride(let step): return scale.isDate ? Ticks.multiples(of: step * every(step), from: low, to: high, roundLower: roundLower, roundUpper: roundUpper, most: most + 2) : numbers(step)
         case .units(let component, let count, let own): return scale.isDate ? dates(.init(component: component, count: max(count, 1)), own ?? calendar) : numbers(Double(max(count, 1)))
         case .automatic(let minimum, let count):
             let desired = max(count ?? room, 1)
@@ -107,6 +138,7 @@ extension ChartModel {
                 return dates(Ticks.unit(span, desired: desired, minimum: smallestUnit), calendar)
             }
             if scale.kind == .log { return Ticks.logarithmic(from: low, to: high, desired: desired, roundLower: roundLower, roundUpper: roundUpper) }
+            if case .symmetricLog(let slope) = scale.kind { return Ticks.symmetricLogarithmic(from: low, to: high, slope: slope, desired: desired, roundLower: roundLower, roundUpper: roundUpper) }
             return numbers(Ticks.step(span, desired: desired, minimum: minimum ?? 0, isWhole: scale.isWhole))
         }
     }
@@ -123,8 +155,7 @@ extension ChartModel {
     private func planned(_ group: _AxisGroup, _ values: [_Datum], _ axis: Axis, _ scale: PositionScale) -> [PlannedValue] {
         values.enumerated().map { index, datum in
             let value = AxisValue(datum: datum, index: index, count: values.count)
-            let parts = group.content?(value) ?? usual(group, scale, axis)
-            return PlannedValue(value: value, parts: parts, next: scale.isCategory ? nil : index + 1 < values.count ? values[index + 1] : scale.domain[1])
+            return PlannedValue(value: value, next: scale.isCategory ? nil : index + 1 < values.count ? values[index + 1] : scale.domain[1]) { group.content?(value) ?? self.usual(group, scale, axis) }
         }
     }
     private func usual(_ group: _AxisGroup, _ scale: PositionScale, _ axis: Axis) -> [_AxisPart] {
@@ -140,7 +171,7 @@ extension ChartModel {
     func text(_ datum: _Datum, _ scale: PositionScale) -> Text {
         switch datum {
         case .category(let name): return scale.isKey ? Text(LocalizedStringKey(name)) : Text(verbatim: name)
-        case .number(let value): return Text(verbatim: number(value, step: scale.kind == .log ? nil : scale.step))
+        case .number(let value): return Text(verbatim: number(value, step: scale.isLogarithmic ? nil : scale.step))
         case .date(let time):
             let date = Date(timeIntervalSinceReferenceDate: time)
             var style = Date.FormatStyle.dateTime.locale(locale)
@@ -158,18 +189,27 @@ extension ChartModel {
     }
     func number(_ value: Double, step: Double?) -> String {
         let size = max(abs(value), step ?? 0), style = FloatingPointFormatStyle<Double>.number.locale(locale)
-        if size >= 1e15 || size > 0 && size < 1e-6 { return value.formatted(style.notation(.scientific).precision(.significantDigits(1...3))) }
+        if let text = scientific(value, size, style) { return text }
         guard let step, step > 0 else { return value.formatted(style.precision(.significantDigits(1...6))) }
         var digits = 0
         while digits < 9, abs((step * pow(10, Double(digits))).rounded() - step * pow(10, Double(digits))) > 1e-6 * step * pow(10, Double(digits)) { digits += 1 }
         return value.formatted(style.precision(.fractionLength(digits)))
+    }
+    /// So large and so small numbers are written with a power of ten.
+    private func scientific(_ value: Double, _ size: Double, _ style: FloatingPointFormatStyle<Double>) -> String? {
+        size >= 1e15 || size > 0 && size < 1e-6 ? value.formatted(style.notation(.scientific).precision(.significantDigits(1...3))) : nil
+    }
+    /// A number by itself: three digits after the point, and more where these would all be zeros.
+    private func number(spoken value: Double) -> String {
+        let size = abs(value), style = FloatingPointFormatStyle<Double>.number.locale(locale)
+        return scientific(value, size, style) ?? value.formatted(style.precision(size > 0 && size < 0.1 ? .significantDigits(1...3) : .fractionLength(0...3)))
     }
     /// How a value is read out.
     func spoken(_ value: Encoded) -> Text {
         func one(_ datum: _Datum) -> Text {
             switch datum {
             case .category(let name): return value.isKey ? Text(LocalizedStringKey(name)) : Text(verbatim: name)
-            case .number(let value): return Text(verbatim: value.formatted(FloatingPointFormatStyle<Double>.number.locale(locale).precision(.fractionLength(0...3))))
+            case .number(let value): return Text(verbatim: number(spoken: value))
             case .date(let time):
                 var style = Date.FormatStyle.dateTime.locale(locale)
                 let calendar = value.interval?.calendar ?? calendar

@@ -37,10 +37,20 @@ struct ScaleTests {
         #expect(Ticks.logarithmic(from: 1, to: 6561, desired: 5, roundLower: true, roundUpper: true) == [1, 10, 100, 1000, 10000])
         #expect(Ticks.logarithmic(from: 2, to: 40, desired: 6, roundLower: false, roundUpper: false).first == 2)
         #expect(Ticks.logarithmic(from: 0, to: 40, desired: 6, roundLower: false, roundUpper: false).isEmpty)
+        // So short a part of the scale holds none of them.
+        let short = Ticks.logarithmic(from: 1.2, to: 1.8, desired: 5, roundLower: false, roundUpper: false)
+        #expect(short.count > 2 && short.allSatisfy { $0 >= 1.2 && $0 <= 1.8 }, "\(short)")
         var scale = PositionScale(.log)
         (scale.lower, scale.upper, scale.start, scale.end) = (1, 1000, 0, 300)
         #expect(abs(scale.position(10)! - 100) < 1e-9 && scale.position(0) == nil && scale.position(-5) == nil)
         #expect(scale.datum(at: 200) == .number(100) || abs(((scale.datum(at: 200)).flatMap { if case .number(let value) = $0 { value } else { nil } } ?? 0) - 100) < 1e-6)
+    }
+    @Test func powersOfTenOnBothSidesOfZero() {
+        func marks(_ low: Double, _ high: Double, _ slope: Double = 1, rounds: Bool = true) -> [Double] { Ticks.symmetricLogarithmic(from: low, to: high, slope: slope, desired: 5, roundLower: rounds, roundUpper: rounds) }
+        #expect(marks(0, 1e6) == [0, 1, 100, 10000, 1e6])
+        #expect(marks(-1000, 1000) == [-1000, -10, 0, 10, 1000] || marks(-1000, 1000) == marks(-1000, 1000).reversed().map { -$0 } && marks(-1000, 1000).contains(0), "\(marks(-1000, 1000))")
+        #expect(marks(0, 4) == [0, 1, 2, 3, 4], "Where it is even, so are they")
+        #expect(marks(0, 1, 1000).contains(0.1) && marks(20, 5000).first == 10 && marks(0, .infinity).isEmpty)
     }
     @Test func rootsAndTheirInverse() {
         for type in [ScaleType.squareRoot, .symmetricLog, .power(exponent: 3), .linear] {
@@ -54,6 +64,20 @@ struct ScaleTests {
         #expect(days[2] - days[1] == 23 * 3600 && days[1] - days[0] == 24 * 3600)
         let hours = Ticks.dates(.init(component: .hour, count: 6), from: days[1], to: days[2], roundLower: false, roundUpper: false, calendar: calendar)
         #expect(hours.count >= 4 && hours.first == days[1] && Set(hours).count == hours.count && hours == hours.sorted())
+        // The hours are those of the clock on this day and after it.
+        func clock(_ count: Int, _ from: Double, _ to: Double) -> [String] {
+            Ticks.dates(.init(component: .hour, count: count), from: from, to: to, roundLower: false, roundUpper: false, calendar: calendar).map {
+                let parts = calendar.dateComponents([.day, .hour], from: Date(timeIntervalSinceReferenceDate: $0))
+                return "\(parts.day!)/\(parts.hour!)"
+            }
+        }
+        #expect(clock(6, days[0], days[3]) == ["9/0", "9/6", "9/12", "9/18", "10/0", "10/6", "10/12", "10/18", "11/0", "11/6", "11/12", "11/18", "12/0"])
+        #expect(clock(12, date(calendar, 2024, 11, 2), date(calendar, 2024, 11, 5)) == ["2/0", "2/12", "3/0", "3/12", "4/0", "4/12", "5/0"], "And one of 25 hours")
+        #expect(clock(2, days[1], days[1] + 5 * 3600) == ["10/0", "10/4", "10/6"], "2 is not there")
+        #expect(clock(1, days[1], days[2]).count == 24 && clock(1, days[1], days[2])[1...2] == ["10/1", "10/3"])
+        #expect(clock(48, days[0], days[3]) == ["9/0", "11/0"])
+        let bins = DateBins(unit: .hour, by: 6, range: Date(timeIntervalSinceReferenceDate: days[0])...Date(timeIntervalSinceReferenceDate: days[3]), calendar: calendar)
+        #expect(bins.thresholds.map { calendar.component(.hour, from: $0) } == [0, 6, 12, 18, 0, 6, 12, 18, 0, 6, 12, 18, 0])
         let value = Encoded(.string("day"), Date(timeIntervalSinceReferenceDate: date(calendar, 2024, 3, 10, 14)), .day, calendar)
         #expect(value.datum == .date(days[1]) && value.interval?.end == .date(days[2]))
     }
@@ -75,8 +99,8 @@ struct ScaleTests {
     }
     @Test func namesHaveBands() {
         var scale = PositionScale(.category)
-        (scale.categories, scale.start, scale.end) = (["a", "b", "c", "d"], 0, 200)
-        #expect(scale.band("b")! == (50, 100) && scale.center(.category("d")) == 175 && scale.band("e") == nil)
+        (scale.categories, scale.start, scale.end) = (["a", "b", "c", "d"].map { .category($0) }, 0, 200)
+        #expect(scale.band(.category("b"))! == (50, 100) && scale.center(.category("d")) == 175 && scale.band(.category("e")) == nil)
         #expect(scale.datum(at: 120) == .category("c") && scale.datum(at: -1) == nil && scale.datum(at: 200) == nil)
         #expect(PositionScale(.category).datum(at: 10) == nil)
     }
@@ -99,6 +123,32 @@ struct ScaleTests {
         let calendar = Self.calendar("America/New_York"), first = Date(timeIntervalSinceReferenceDate: date(calendar, 2024, 3, 9, 5)), last = Date(timeIntervalSinceReferenceDate: date(calendar, 2024, 3, 11, 5))
         let days = DateBins(unit: .day, range: first...last, calendar: calendar)
         #expect(days.count == 3 && days[1].upperBound.timeIntervalSince(days[1].lowerBound) == 23 * 3600 && days.index(for: first) == 0)
+    }
+    @Test func asManyBinsAsAreAskedFor() {
+        let calendar = Self.calendar("America/New_York")
+        func bins(_ unit: Calendar.Component, _ days: Double) -> DateBins {
+            let first = Date(timeIntervalSinceReferenceDate: date(calendar, 2021, 1, 1))
+            return DateBins(unit: unit, range: first...first.addingTimeInterval(days * 86400), calendar: calendar)
+        }
+        #expect(bins(.minute, 1).count == 1440 && bins(.day, 1096).count == 1096 && bins(.hour, 50).count == 1200 && bins(.second, 2).count == 172_800)
+        #expect(NumberBins(size: 1, range: 0...2000).count == 2000 && NumberBins(size: 0.01, range: 0.0...20).count == 2000)
+        let days = bins(.day, 1096), last = days.thresholds.last!.addingTimeInterval(-60)
+        #expect(days[days.index(for: last)].contains(last) && days.index(for: last) == 1095)
+    }
+    /// Scott's rule: as wide as 3.49 times the deviation, over the cube root of how many there are.
+    @Test func binsGoByHowFarValuesSpread() {
+        let even = (0..<100).map(Double.init)
+        #expect(NumberBins(data: even).thresholds == [0, 20, 40, 60, 80, 100])
+        #expect(NumberBins(data: Array(0..<100)).thresholds == [0, 20, 40, 60, 80, 100])
+        // The same range, but nearly all in the middle.
+        let close = even.map { 50 + 50 * pow(($0 - 50) / 50, 11) }
+        #expect(NumberBins(data: close).count > NumberBins(data: even).count)
+        #expect(NumberBins(data: [-1e308, 0, 1e308]).count >= 0 && NumberBins(data: [7.0, 7, 7]).count == 1)
+        let first = Date(timeIntervalSinceReferenceDate: 0)
+        #expect(DateBins(data: (0..<100).map { first.addingTimeInterval(Double($0) * 86400) }).count < 20)
+    }
+    @Test func whatTheseAreCalled() {
+        #expect("\(MarkDimension.ratio(0.5)) \(MarkDimension.automatic)" == "ratio(0.5) automatic" && MarkStackingMethod.center.description == "center" && InterpolationMethod.stepEnd.description == "stepEnd")
     }
     enum Kind: String, Plottable { case sweet, sour }
     @Test func whatCanBePlotted() {

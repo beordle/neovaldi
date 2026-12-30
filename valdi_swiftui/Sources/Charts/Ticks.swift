@@ -2,8 +2,10 @@ import Foundation
 
 /// Which values an axis marks: round numbers, and dates where a unit of the calendar begins.
 enum Ticks {
-    /// More than this no axis has room for, whatever an app asks for.
+    /// More than this nobody sees at once at an axis, whatever an app asks for.
     static let most = 1000
+    /// More than this nobody waits for, where not all are seen at once.
+    static let mostOfAll = 1_000_000
 
     /// The round step that parts a span into about as many steps as wanted.
     static func step(_ span: Double, desired: Int, minimum: Double = 0, isWhole: Bool = false) -> Double {
@@ -22,7 +24,7 @@ enum Ticks {
         return best
     }
     /// The multiples of a step from one value to another; with those around it where the ends are to be round.
-    static func multiples(of step: Double, from lower: Double, to upper: Double, roundLower: Bool, roundUpper: Bool) -> [Double] {
+    static func multiples(of step: Double, from lower: Double, to upper: Double, roundLower: Bool, roundUpper: Bool, most: Int = most) -> [Double] {
         guard step > 0, step.isFinite, lower.isFinite, upper.isFinite, lower <= upper else { return [] }
         let slack = 1e-9
         let first = roundLower ? (lower / step + slack).rounded(.down) : (lower / step - slack).rounded(.up)
@@ -41,8 +43,19 @@ enum Ticks {
         let powers = max(last - first, 0)
         let parts: [Double] = powers >= 3 || powers * 3 > Double(desired) * 1.5 ? [1] : powers >= 1 ? [1, 2, 5] : [1, 2, 3, 4, 5, 6, 7, 8, 9]
         let every = max(1, Int((powers / Double(max(desired, 1))).rounded(.up)))
-        return stride(from: Int(first.rounded(.down)), through: Int(last.rounded(.up)), by: every).flatMap { power in parts.map { $0 * pow(10, Double(power)) } }
+        let values = stride(from: Int(first.rounded(.down)), through: Int(last.rounded(.up)), by: every).flatMap { power in parts.map { $0 * pow(10, Double(power)) } }
             .filter { log10($0) >= first - 1e-9 && log10($0) <= last + 1e-9 }
+        // From 1.2 to 1.8 there is none of these: so short a part of the scale is nearly even.
+        return values.count > 1 || lower == upper ? values : multiples(of: step(upper - lower, desired: desired), from: lower, to: upper, roundLower: false, roundUpper: false)
+    }
+    /// Zero and the powers of ten on both sides of it, from where the scale is no longer even: that is at 1 for a slope of 1.
+    static func symmetricLogarithmic(from lower: Double, to upper: Double, slope: Double, desired: Int, roundLower: Bool, roundUpper: Bool) -> [Double] {
+        let even = pow(10, (-log10(abs(slope))).rounded())
+        guard lower.isFinite, upper.isFinite, lower <= upper, even.isFinite, even > 0 else { return [] }
+        guard max(-lower, upper) >= even * 10 else { return multiples(of: step(upper - lower, desired: desired), from: lower, to: upper, roundLower: roundLower, roundUpper: roundUpper) }
+        let desired = lower < 0 && upper > 0 ? max(desired / 2, 2) : desired
+        func side(_ from: Double, _ to: Double, _ roundFrom: Bool, _ roundTo: Bool) -> [Double] { to > even ? logarithmic(from: max(from, even), to: to, desired: desired, roundLower: roundFrom, roundUpper: roundTo) : [] }
+        return side(-upper, -lower, roundUpper, roundLower).reversed().map { -$0 } + (lower <= 0 && upper >= 0 ? [0] : []) + side(lower, upper, roundLower, roundUpper)
     }
 
     // MARK: Dates
@@ -80,14 +93,16 @@ enum Ticks {
         return units.filter { $0.seconds >= least }.min { distance($0.seconds) < distance($1.seconds) }?.unit ?? minimum ?? Unit(component: .year)
     }
     /// Where the units begin from one time to another, in seconds since the reference date. Steps through the calendar, so that a day of 23 hours is one as well.
-    static func dates(_ unit: Unit, from lower: Double, to upper: Double, roundLower: Bool, roundUpper: Bool, calendar: Calendar) -> [Double] {
+    static func dates(_ unit: Unit, from lower: Double, to upper: Double, roundLower: Bool, roundUpper: Bool, calendar: Calendar, most: Int = most) -> [Double] {
+        // As many hours as whole days are days.
+        if unit.component == .hour, unit.count > 0, unit.count % 24 == 0 {
+            return dates(Unit(component: .day, count: unit.count / 24), from: lower, to: upper, roundLower: roundLower, roundUpper: roundUpper, calendar: calendar, most: most)
+        }
         guard lower.isFinite, upper.isFinite, lower <= upper, unit.count > 0, (upper - lower) / (seconds(unit.component) * Double(unit.count)) < Double(most), abs(lower) < 1e11, abs(upper) < 1e11 else { return [] }
         let start = Date(timeIntervalSinceReferenceDate: lower), end = Date(timeIntervalSinceReferenceDate: upper)
         guard let anchor = anchor(unit, start, calendar) else { return [] }
-        let component = unit.component == .quarter ? Calendar.Component.month : unit.component, count = unit.count * (unit.component == .quarter ? 3 : 1)
-        var values: [Double] = [], index = 0
-        while index <= 2 * most, let date = calendar.date(byAdding: component, value: index * count, to: anchor) {
-            index += 1
+        var values: [Double] = [], beginnings = Beginnings(unit: unit, calendar: calendar, anchor: anchor)
+        while let date = beginnings.next() {
             let isBefore = date < start.addingTimeInterval(-1e-6), isAfter = date > end.addingTimeInterval(1e-6)
             if isBefore {
                 // Only the last that lies before.
@@ -102,6 +117,42 @@ enum Ticks {
             values.append(date.timeIntervalSinceReferenceDate)
         }
         return values
+    }
+    /// Where one unit after another begins.
+    private struct Beginnings {
+        let unit: Unit, calendar: Calendar
+        var anchor: Date
+        private var index = 0
+        /// Of the day that `anchor` begins.
+        private var tomorrow: Date?
+        init(unit: Unit, calendar: Calendar, anchor: Date) { (self.unit, self.calendar, self.anchor) = (unit, calendar, anchor) }
+        mutating func next() -> Date? {
+            let count = unit.count
+            switch unit.component {
+            // These always take the same time.
+            case .second, .minute:
+                defer { index += 1 }
+                return anchor.addingTimeInterval(Double(index) * Double(count) * Ticks.seconds(unit.component))
+            // Every sixth hour is 0, 6, 12 and 18 of the clock, also on a day of 23 hours and after it. One that such a day does not have is not there.
+            case .hour where count > 1 && 24 % count == 0:
+                while true {
+                    if index >= 24 {
+                        guard let tomorrow else { return nil }
+                        (anchor, self.tomorrow, index) = (tomorrow, nil, 0)
+                    }
+                    let hour = index
+                    index += count
+                    if hour == 0 { return anchor }
+                    if tomorrow == nil { tomorrow = calendar.dateInterval(of: .day, for: anchor)?.end }
+                    if tomorrow?.timeIntervalSince(anchor) == 86400 { return anchor.addingTimeInterval(Double(hour) * 3600) }
+                    if let date = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: anchor), calendar.component(.hour, from: date) == hour { return date }
+                }
+            default:
+                defer { index += 1 }
+                let (months, isOver) = index.multipliedReportingOverflow(by: count * (unit.component == .quarter ? 3 : 1))
+                return isOver ? nil : calendar.date(byAdding: unit.component == .quarter ? .month : unit.component, value: months, to: anchor)
+            }
+        }
     }
     /// The start of a unit not after a date, from which on they are counted: every third hour from midnight, every third month from January.
     private static func anchor(_ unit: Unit, _ date: Date, _ calendar: Calendar) -> Date? {

@@ -26,7 +26,7 @@ struct Dimension {
             (first, last) = (min(pad.start, length / 2), length - min(pad.end, length / 2))
             if padding == nil, isAutomatic, !scale.isCategory, let ends, reach.share > 0 || reach.points > 0 {
                 (scale.start, scale.end) = (first, last)
-                let half = max(reach.points, reach.share * (gapLength(scale) ?? 0))
+                let half = reach(in: scale)
                 let low = scale.position(ends.lower) ?? first, high = scale.position(ends.upper) ?? last
                 let (before, after) = (max(half - (min(low, high) - first), 0), max(half - (last - max(low, high)), 0))
                 if before + after < length { (first, last) = (first + before * length / (length + before + after), last - after * length / (length + before + after)) }
@@ -36,6 +36,8 @@ struct Dimension {
         (scale.start, scale.end) = (first, last)
         return scale
     }
+    /// How far marks reach beyond the first and the last value, in points.
+    func reach(in scale: PositionScale) -> CGFloat { max(reach.points, reach.share * (gapLength(scale) ?? 0)) }
     /// The gap in points.
     func gapLength(_ scale: PositionScale) -> CGFloat? {
         guard let gap, let ends, let a = scale.position(ends.lower), let b = scale.position(ends.upper), ends.upper > ends.lower else { return nil }
@@ -90,7 +92,7 @@ final class ChartModel {
 
     private func arrange() {
         sampleFunctions()
-        valueAxes = marks.map(Self.valueAxis)
+        valueAxes = marks.map(valueAxis)
         dodge()
         stack()
         turn()
@@ -104,19 +106,21 @@ final class ChartModel {
 
     // MARK: Which way bars go
 
-    private static func isDiscrete(_ value: Encoded) -> Bool { if case .category = value.datum { true } else { value.interval != nil } }
-    static func valueAxis(_ mark: Mark) -> Axis? {
+    /// An app may have numbers and dates stand beside each other like names.
+    private func isCategory(_ axis: Axis) -> Bool { (axis == .horizontal ? settings.x : settings.y).type?.kind == .category }
+    private func isDiscrete(_ value: Encoded, _ axis: Axis) -> Bool { if case .category = value.datum { true } else { value.interval != nil || isCategory(axis) } }
+    private func valueAxis(_ mark: Mark) -> Axis? {
         guard mark.kind == .bar || mark.kind == .area else { return nil }
         switch (mark.x, mark.y) {
         case (.value(let x), .value(let y)):
-            let (isAcross, isUp) = (isDiscrete(x), isDiscrete(y))
+            let (isAcross, isUp) = (isDiscrete(x, .horizontal), isDiscrete(y, .vertical))
             if isAcross != isUp { return isUp ? .horizontal : .vertical }
             // Two places, and nothing that reaches from one to another.
             if isAcross { return nil }
             if case .date = y.datum, case .number = x.datum { return .horizontal }
             return .vertical
-        case (.value(let x), .fixedSpan): return isDiscrete(x) || mark.width.size != .automatic ? nil : .horizontal
-        case (.fixedSpan, .value(let y)): return isDiscrete(y) || mark.height.size != .automatic ? nil : .vertical
+        case (.value(let x), .fixedSpan): return isDiscrete(x, .horizontal) || mark.width.size != .automatic ? nil : .horizontal
+        case (.fixedSpan, .value(let y)): return isDiscrete(y, .vertical) || mark.height.size != .automatic ? nil : .vertical
         default: return nil
         }
     }
@@ -125,7 +129,7 @@ final class ChartModel {
         let mark = marks[index]
         if let axis = mark.dodge?.axis { return axis }
         if let axis = valueAxes[index] { return axis == .horizontal ? .vertical : .horizontal }
-        if let y = mark.y.first, Self.isDiscrete(y), !(mark.x.first.map(Self.isDiscrete) ?? false) { return .vertical }
+        if let y = mark.y.first, isDiscrete(y, .vertical), !(mark.x.first.map { isDiscrete($0, .horizontal) } ?? false) { return .vertical }
         return .horizontal
     }
     func dodgesAlong(_ index: Int, _ axis: Axis) -> Bool { dodged[index] != nil && dodgeAxis(index) == axis }
@@ -240,9 +244,9 @@ final class ChartModel {
         let first = marks.lazy.compactMap { place($0).first }.first
         guard let sample = first?.datum ?? explicit?.first else { return nil }
         let kind: ScaleType.Kind = switch (settings.type?.kind, sample) {
-        case (_, .category): .category
+        case (_, .category), (.category?, _): .category
         case (_, .date): .date
-        case (.category?, _), (.date?, _), (nil, _): .linear
+        case (.date?, _), (nil, _): .linear
         case (let kind?, _): kind
         }
         var scale = PositionScale(kind)
@@ -252,13 +256,16 @@ final class ChartModel {
         if let values = settings.range?.values, values.count > 1 { dimension.places = (values[0], values[values.count - 1]) }
 
         if kind == .category {
-            var names: [String] = [], known: Set<String> = []
-            func add(_ datum: _Datum) { if case .category(let name) = datum, known.insert(name).inserted { names.append(name) } }
+            var names: [_Datum] = [], known: Set<_Datum> = []
+            func add(_ datum: _Datum) {
+                switch datum { case .number(let value), .date(let value): guard value.isFinite else { return }; case .category: break }
+                if known.insert(datum).inserted { names.append(datum) }
+            }
             if let explicit { explicit.forEach(add) } else {
                 for mark in marks { [place(mark).first, place(mark).second].forEach { if let value = $0 { add(value.datum) } } }
                 for group in groups { if case .values(let values) = group.values.kind { values.forEach(add) } }
                 if let change = settings.domain?.change {
-                    var data = names.map { _Datum.category($0) }
+                    var data = names
                     change(&data)
                     (names, known) = ([], [])
                     data.forEach(add)
@@ -266,6 +273,7 @@ final class ChartModel {
                 if isReversed { names.reverse() }
             }
             dimension.scale.categories = names
+            dimension.scale.unit = first?.interval?.unit.map { Ticks.Unit(component: $0) }
             return dimension
         }
 

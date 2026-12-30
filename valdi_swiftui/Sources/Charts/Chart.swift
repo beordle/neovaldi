@@ -46,7 +46,7 @@ struct ChartFrame: View {
             if scrolls.isEmpty {
                 plotView(x, y, room, scrolls)
             } else {
-                Scrolling(model: model, axes: scrolls, times: times, x: x, y: y, room: room) { inner in
+                Scrolling(model: model, axes: scrolls, times: times, x: x, y: y, room: room) { inner, x, y in
                     plotView(x, y, inner, scrolls)
                     if scrolls.contains(.horizontal) { axis(x, .horizontal, inner) }
                     if scrolls.contains(.vertical) { axis(y, .vertical, inner) }
@@ -54,8 +54,8 @@ struct ChartFrame: View {
                 }
                 .layoutValue(key: Role.self, value: .scroller(scrolls))
             }
-            axis(x, .horizontal, room, isGhost: scrolls.contains(.horizontal))
-            axis(y, .vertical, room, isGhost: scrolls.contains(.vertical))
+            axis(scrolls.contains(.horizontal) ? x?.sample : x, .horizontal, room, isGhost: scrolls.contains(.horizontal))
+            axis(scrolls.contains(.vertical) ? y?.sample : y, .vertical, room, isGhost: scrolls.contains(.vertical))
             titles(settings.xAxis, .horizontal)
             titles(settings.yAxis, .vertical)
             if settings.legend.visibility != .hidden, settings.legend.content != nil || Legend.isNeeded(model) {
@@ -88,6 +88,7 @@ struct ChartFrame: View {
             Group { if axis == .vertical, let edge, edge.isVertical { Turned(isReversed: edge == .leading) { title.view } } else { title.view } }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .besidePlot()
                 .layoutValue(key: Role.self, value: .title(position, alignment, title.spacing))
         }
     }
@@ -127,7 +128,7 @@ struct PlotView: View {
     }
     var body: some View {
         PlotLayout(x: x?.dimension, y: y?.dimension, room: room) {
-            ForEach(lines) { line in AxisLine(axis: line.line.axis, stroke: line.stroke ?? .gridLine, style: line.style).layoutValue(key: PlotLayout.Key.self, value: line.line) }
+            ForEach(lines) { line in AxisLine(axis: line.line.axis, stroke: line.stroke, style: line.style).layoutValue(key: PlotLayout.Key.self, value: line.line) }
             GeometryReader(waitsForLayout: true) { space in
                 let inside = room.inside, plot = CGSize(width: space.size.width + inside.leading + inside.trailing, height: space.size.height + inside.top + inside.bottom)
                 let geometry = PlotGeometry(model, space.size, x: x?.dimension, y: y?.dimension, plot: CGRect(origin: CGPoint(x: -inside.leading, y: -inside.top), size: plot))
@@ -167,7 +168,7 @@ private struct Pieces: View {
     }
     @ViewBuilder private func view(_ piece: PlotGeometry.Piece) -> some View {
         switch piece.content {
-        case .path(let path, let style, let line): PathView(path: path, style: style, line: line, area: piece.alignsWithPlot ? geometry.plot : nil).opacity(piece.opacity)
+        case .path(let path, let style, let line): PathView(path: path, style: style, line: line, isLong: max(geometry.size.width, geometry.size.height) > 4000, area: piece.alignsWithPlot ? geometry.plot : nil).opacity(piece.opacity)
         case .view(let view, let point): view.fixedSize().position(point).opacity(piece.opacity)
         case .layer(let number, let inner):
             switch geometry.model.layers[number].effect {
@@ -179,11 +180,11 @@ private struct Pieces: View {
         }
     }
 }
-/// One path; in the place of its mark where a gradient begins and ends with that, and where it is a single box.
+/// One path; in the place of its mark where a gradient begins and ends with that, where it is a single box, and in a long chart that scrolls, in whose frame the engine no longer tells one point from the next.
 private struct PathView: View {
-    let path: Path, style: StyleBox, line: StrokeStyle?, area: CGRect?
+    let path: Path, style: StyleBox, line: StrokeStyle?, isLong: Bool, area: CGRect?
     var body: some View {
-        if style.plain != nil, line != nil || !path.isBox { painted(path) } else {
+        if style.plain != nil, line != nil || !path.isBox, !isLong { painted(path) } else {
             let bounds = area ?? path.boundingRect
             painted(path.offsetBy(dx: -bounds.minX, dy: -bounds.minY)).frame(width: max(bounds.width, 0.01), height: max(bounds.height, 0.01)).offset(x: bounds.minX, y: bounds.minY)
         }

@@ -3,18 +3,28 @@ import SwiftUI
 /// A line of an axis, as thick as its stroke and as long as there is room.
 struct AxisLine: View {
     let axis: Axis
-    var stroke: StrokeStyle
+    /// Without one it is thin: from side to side solid, and upright dashed, so that one that an app draws solid stands out.
+    var stroke: StrokeStyle?
+    /// Goes on where the line of the plot ends, and not from there.
+    var isTick = false
     let style: StyleBox?
     /// It takes no more room than its thickness across.
     var body: some View {
-        LineShape(isUpright: axis == .horizontal, stroke: stroke).fill(style?.shown ?? AnyShapeStyle(Color.gridLine))
-            .frame(width: axis == .horizontal ? max(stroke.lineWidth, 0.1) : nil, height: axis == .horizontal ? nil : max(stroke.lineWidth, 0.1))
+        LineShape(isUpright: axis == .horizontal, stroke: stroke, isTick: isTick).fill(style?.shown ?? AnyShapeStyle(Color.gridLine))
+            .frame(width: axis == .horizontal ? width : nil, height: axis == .horizontal ? nil : width)
             .accessibilityHidden(true)
     }
+    private var width: CGFloat { max((stroke ?? .gridLine).lineWidth, 0.1) }
 }
 private struct LineShape: Shape {
-    let isUpright: Bool, stroke: StrokeStyle
+    let isUpright: Bool, stroke: StrokeStyle?, isTick: Bool
     func path(in rect: CGRect) -> Path {
+        guard let stroke else {
+            // A short one would be no more than a dot. The dashes are counted from where the plot ends, on both sides of it.
+            guard isUpright, rect.height > 8 else { return LineShape(isUpright: isUpright, stroke: .gridLine, isTick: isTick).path(in: rect) }
+            return Path { $0.move(to: CGPoint(x: rect.midX, y: isTick ? rect.minY : rect.maxY)); $0.addLine(to: CGPoint(x: rect.midX, y: isTick ? rect.maxY : rect.minY)) }
+                .strokedPath(StrokeStyle(lineWidth: StrokeStyle.gridLine.lineWidth, dash: [2, 2], dashPhase: isTick ? 2 : 0))
+        }
         let (from, to) = isUpright ? (CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.midX, y: rect.maxY)) : (CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY))
         return stroke.boxes(from: from, to: to) ?? Path { $0.move(to: from); $0.addLine(to: to) }.strokedPath(stroke)
     }
@@ -38,6 +48,11 @@ struct Turned<Content: View>: View {
     var body: some View { Quarter() { content.rotationEffect(.degrees(isReversed ? -90 : 90)) } }
 }
 
+extension View {
+    /// Text beside the plot grows with the size that the user reads best up to where the chart, which does not grow with it, would have no room for its marks.
+    func besidePlot() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+}
+
 /// The ticks and labels of one `AxisMarks`, beside the plot.
 struct AxisView: View {
     let model: ChartModel
@@ -54,7 +69,7 @@ struct AxisView: View {
         let content = AxisLayout(edge: group.edge, preset: group.preset, values: group.values, dimension: dimension, room: room, offsets: items.map(\.part.offset)) {
             ForEach(items) { item in
                 switch item.part.kind {
-                case .tick(_, _, let stroke): AxisLine(axis: axis, stroke: stroke ?? .gridLine, style: item.part.style).layoutValue(key: AxisLayout.Key.self, value: (item.value, item.part.kind))
+                case .tick(_, _, let stroke): AxisLine(axis: axis, stroke: stroke, isTick: true, style: item.part.style).layoutValue(key: AxisLayout.Key.self, value: (item.value, item.part.kind))
                 case .label(let label):
                     self.label(label, group.values[item.value].value.datum, item.part).layoutValue(key: AxisLayout.Key.self, value: (item.value, item.part.kind))
                 case .grid: EmptyView()
@@ -73,6 +88,8 @@ struct AxisView: View {
         }
         .font(part.font ?? .caption2)
         .foregroundStyle(part.style?.shown ?? AnyShapeStyle(.secondary))
+        .multilineTextAlignment(group.edge.isVertical ? group.edge == .leading ? .trailing : .leading : .center)
+        .besidePlot()
         switch label.orientation.way {
         case .automatic, .horizontal: content
         case .vertical: Turned { content.lineLimit(1) }
@@ -95,7 +112,7 @@ struct AxisLayout: Layout {
     private var isUp: Bool { edge.isVertical }
 
     /// Where a view goes: along the axis, and away from the plot.
-    private struct Place { var index: Int, along: CGFloat, away: CGFloat, size: CGSize, proposal: ProposedViewSize }
+    private struct Place { var index: Int, along: CGFloat, away: CGFloat, size: CGSize, proposal: ProposedViewSize, keepsToBand = false }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
         let length = (isUp ? proposal.height : proposal.width) ?? 100
@@ -154,13 +171,30 @@ struct AxisLayout: Layout {
             let label = item.label, subview = subviews[item.index]
             // How much a label may take that stands between two values.
             let band = item.isCentered ? scale.isCategory ? step : at(item.value, false).map { abs(point - $0) * 2 } ?? 0 : 0
-            var proposal = ProposedViewSize.unspecified
-            switch label.collision.way {
-            case .automatic where scale.isCategory && !isUp && band >= 24, .truncate:
-                if !isUp { proposal.width = max((band > 0 ? band : abs(length) / CGFloat(max(values.count, 1))) - 2, 0) }
-            default: break
+            var proposal = ProposedViewSize.unspecified, size = subview.sizeThatFits(.unspecified)
+            /// Asks for less than it would like. Of a text two lines are read well, more leave no room for the plot.
+            func limit(width: CGFloat, lines: CGFloat) {
+                guard size.width > width else { return }
+                proposal = ProposedViewSize(width: width, height: size.height * lines)
+                size = subview.sizeThatFits(proposal)
             }
-            let size = subview.sizeThatFits(proposal)
+            var keepsToBand = false
+            if isUp {
+                let around = item.isCentered && band > 0 ? band : abs(step)
+                limit(width: max(room.most.width - (label.horizontalSpacing ?? shortTicks + 5), 0), lines: around >= size.height * 2 ? 2 : 1)
+            } else {
+                switch label.collision.way {
+                // Names stand below their bars as long as there is room for more than a letter or two.
+                case .automatic where scale.isCategory && band >= size.height * 1.8, .truncate:
+                    keepsToBand = true
+                    limit(width: max((band > 0 ? band : abs(length) / CGFloat(max(values.count, 1))) - 2, 0), lines: 2)
+                default: limit(width: abs(length), lines: 2)
+                }
+                if size.height > room.most.height {
+                    proposal = ProposedViewSize(width: proposal.width, height: room.most.height)
+                    size = subview.sizeThatFits(proposal)
+                }
+            }
             let anchor = label.anchor ?? (isUp ? UnitPoint(x: 0, y: isInset ? 1 : 0.5) : UnitPoint(x: isBeside && !item.isCentered ? 0 : 0.5, y: 0))
             let gap: CGFloat = isUp ? 0 : isBeside && !item.isCentered && label.anchor == nil ? 4 : 0
             var along = isUp ? point - anchor.y * size.height + (label.verticalSpacing ?? 0) : point - anchor.x * size.width + (label.horizontalSpacing ?? gap)
@@ -169,13 +203,11 @@ struct AxisLayout: Layout {
                 if isUp, label.verticalSpacing == nil { along -= 1 }
                 away = -away - (isUp ? size.width : size.height)
             }
-            if !item.isCentered || preset == .aligned {
-                // Not beyond the chart, and not beyond the plot where it is to be aligned with it.
-                let (low, high) = preset == .aligned ? (0, 0) : isUp ? (room.gutters.top, room.gutters.bottom) : (room.gutters.leading, room.gutters.trailing)
-                let extent = isUp ? size.height : size.width
-                if extent < length + low + high { along = min(max(along, -low), length + high - extent) }
-            }
-            shown.append((Place(index: item.index, along: along, away: away, size: size, proposal: proposal), label, item.isCentered, item.value))
+            // Not beyond the chart, and not beyond the plot where it is to be aligned with it.
+            let (low, high) = preset == .aligned ? (0, 0) : isUp ? (room.gutters.top, room.gutters.bottom) : (room.gutters.leading, room.gutters.trailing)
+            let extent = isUp ? size.height : size.width
+            if extent < length + low + high { along = min(max(along, -low), length + high - extent) }
+            shown.append((Place(index: item.index, along: along, away: away, size: size, proposal: proposal, keepsToBand: keepsToBand), label, item.isCentered, item.value))
         }
         // The most important first; of those the first.
         var taken: [(CGFloat, CGFloat)] = []
@@ -185,7 +217,7 @@ struct AxisLayout: Layout {
             var space: CGFloat? = isUp ? 0 : 4
             switch label.collision.way {
             case .greedy(_, let wanted): space = wanted ?? space
-            case .automatic: if place.proposal.width != nil { space = nil }
+            case .automatic: if place.keepsToBand { space = nil }
             case .truncate, .disabled: space = nil
             }
             if let space, taken.contains(where: { place.along < $0.1 + space && $0.0 < place.along + extent + space }) { continue }

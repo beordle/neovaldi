@@ -98,6 +98,44 @@ import Testing
             #expect(abs(shape.width - all.width) < 0.01 && abs(shape.height - all.height) < 0.5, "\(shape) \(all)")
         }
     }
+    /// `stepStart`: a point is where its step starts. `stepEnd`: where it ends.
+    @Test func stepsHoldTheirValues() {
+        func heights(_ method: InterpolationMethod) -> [CGFloat] {
+            let curve = Curve([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 5), CGPoint(x: 20, y: 0)], method)!
+            var at = curve.start, heights: [CGFloat] = []
+            for case .line(let end) in curve.steps { if end.x > at.x { heights += Array(repeating: at.y, count: Int(end.x - at.x) / 5) }; at = end }
+            return heights
+        }
+        #expect(heights(.stepStart) == [0, 0, 5, 5] && heights(.stepEnd) == [5, 5, 0, 0] && heights(.stepCenter) == [0, 5, 5, 0])
+    }
+    @Test func numbersThatStandLikeNames() {
+        var settings = ChartSettings()
+        settings.x.type = .category
+        let content = ForEach([3, 7, 40], id: \.self) { BarMark(x: .value("Size", $0), y: .value("Sales", $0)) }
+        let model = ChartModel(content, settings)
+        #expect(model.x!.scale.kind == .category && model.valueAxes == [.vertical, .vertical, .vertical] && marks(model, .horizontal) == [3, 7, 40])
+        #expect(boxes(content, settings).map(\.midX) == [67, 200, 333] || boxes(content, settings).map { $0.midX.rounded() } == [67, 200, 333], "\(boxes(content, settings))")
+        #expect(geometry(model).x!.datum(at: 150) == .number(7) && geometry(model).x!.domain == [.number(3), .number(7), .number(40)])
+        let calendar = ScaleTests.calendar("America/New_York"), dates = ForEach([1, 9], id: \.self) { BarMark(x: .value("Day", calendar.date(from: DateComponents(year: 2024, month: 3, day: $0))!, unit: .day, calendar: calendar), y: .value("Sales", $0)) }
+        let days = ChartModel(dates, settings)
+        #expect(boxes(dates, settings).map(\.midX) == [100, 300] && days.plan(.horizontal, length: 400)!.dimension.scale.unit?.component == .day)
+    }
+    /// The points of a rectangle and of a rule are counted from the same edge, also where an annotation has the scales begin later.
+    @Test func pointsAreCountedFromTheEdgeOfThePlot() {
+        let model = ChartModel(Plot { RectangleMark(xStart: 20, xEnd: 40, yStart: 20, yEnd: 50); RuleMark(xStart: 20, xEnd: 40, y: .value("y", 1)); PointMark(x: .value("x", 0), y: 30) })
+        let inner = PlotGeometry(model, CGSize(width: 340, height: 180), x: model.x, y: model.y, plot: CGRect(x: -60, y: -20, width: 400, height: 200))
+        #expect(inner.form(0)!.box == CGRect(x: -40, y: 0, width: 20, height: 30) && inner.form(1)!.box.minX == -40 && inner.form(1)!.box.maxX == -20 && inner.form(2)!.box.midY == 10)
+    }
+    /// However long a chart is, its axis goes on to the end; and one that is seen at once has not more than it can show.
+    @Test func longAxes() {
+        let content = ForEach([0, 1_000_000], id: \.self) { PointMark(x: .value("x", $0), y: .value("y", 1)) }
+        var settings = ChartSettings()
+        settings.xAxis.groups = [_AxisGroup(preset: .automatic, position: .automatic, values: .stride(by: 1))]
+        let model = ChartModel(content, settings)
+        func values(_ share: Double) -> [Double] { model.plan(.horizontal, length: 400, share: share)!.groups[0].values.compactMap { if case .number(let value) = $0.value.datum { value } else { nil } } }
+        #expect(values(1).count > 500 && values(1).count <= 1002 && values(1).last! > 990_000)
+        #expect(values(0.05).count > 10_000 && values(0.05).count <= 20_002)
+    }
     @Test func linesThatEndFlatAreBoxes() {
         func boxes(_ style: StrokeStyle, _ a: CGPoint, _ b: CGPoint) -> [CGRect]? {
             style.boxes(from: a, to: b).map { path in

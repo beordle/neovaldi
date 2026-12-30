@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// How wide or high a mark is, or how far a sector reaches.
-public struct MarkDimension: ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral, Sendable {
+public struct MarkDimension: ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral, Sendable, CustomStringConvertible {
     enum Size: Hashable, Sendable { case automatic, fixed(CGFloat), inset(CGFloat), ratio(CGFloat) }
     let size: Size
+    public var description: String { "\(size)" }
     init(_ size: Size) { self.size = size }
     public init(integerLiteral value: Int) { size = .fixed(CGFloat(value)) }
     public init(floatLiteral value: Double) { size = .fixed(CGFloat(value)) }
@@ -25,9 +26,10 @@ public struct MarkDimension: ExpressibleByIntegerLiteral, ExpressibleByFloatLite
     }
 }
 /// How bars and areas that lie at the same place are put onto each other.
-public struct MarkStackingMethod: Hashable, Sendable {
+public struct MarkStackingMethod: Hashable, Sendable, CustomStringConvertible {
     enum Method: Sendable { case standard, normalized, center, unstacked }
     let method: Method
+    public var description: String { "\(method)" }
     public static var standard: MarkStackingMethod { Self(method: .standard) }
     public static var normalized: MarkStackingMethod { Self(method: .normalized) }
     public static var center: MarkStackingMethod { Self(method: .center) }

@@ -15,7 +15,7 @@ import Testing
     }
     /// What a screen reader or a test finds: label, value and place.
     private func read(_ screen: Screen) -> [(label: String, value: String, place: CGRect)] {
-        screen.all.filter { $0.attributes["accessibilityNavigation"] as? String == "leaf" }.compactMap { node in
+        screen.all.filter { $0.attributes["accessibilityNavigation"] as? String == "leaf" && $0.isRead }.compactMap { node in
             (node.attributes["accessibilityLabel"] as? String).map { ($0, node.attributes["accessibilityValue"] as? String ?? "", node.place) }
         }
     }
@@ -30,6 +30,8 @@ import Testing
         #expect(screen.boxes(.blue).count == 4, "Three bars, and the symbol of the legend")
         let own = shown { Chart { PointMark(x: .value("x", 1), y: .value("y", 2)).accessibilityLabel("here").accessibilityValue("there").accessibilityIdentifier("dot"); PointMark(x: .value("x", 1), y: .value("y", 3)).accessibilityHidden(true) } }
         #expect(read(own).map(\.label) == ["here"] && read(own)[0].value == "there" && own.all.contains { $0.attributes["accessibilityId"] as? String == "dot" })
+        func value(_ value: Double) -> String { read(shown { Chart { PointMark(x: .value("x", 1), y: .value("y", value)) } })[0].value }
+        #expect(value(0.0004) == "y, 0.0004" && value(1e-7) != "y, 0" && value(1_234_567.891) == "y, 1,234,567.891" && value(0) == "y, 0" && value(-0.012345) == "y, -0.0123")
         #expect(read(shown { Chart(0..<5000, id: \.self) { PointMark(x: .value("x", $0), y: .value("y", $0)) } }).count == 100, "Nobody listens to thousands")
     }
     @Test func labelsStandAtTheirValues() {
@@ -67,6 +69,32 @@ import Testing
         }
         let labels = screen.all.filter { ($0.attributes["value"] as? String)?.hasPrefix("label") == true }.map(\.place).sorted { $0.minX < $1.minX }
         #expect(labels.count > 1 && labels.count < 10 && zip(labels, labels.dropFirst()).allSatisfy { $0.maxX < $1.minX } && labels.allSatisfy { $0.minX >= 0 && $0.maxX <= 200 })
+    }
+    /// Every label is within the chart, and the marks keep some room, however large the text and however long the names are.
+    @Test func thePlotKeepsItsRoom() {
+        let names = ["Beijing Chaoyang", "Shanghai", "Guangzhou Tianhe", "Shenzhen", "Chengdu", "Hangzhou"]
+        func check(_ size: DynamicTypeSize, _ what: String, _ least: CGFloat, @ViewBuilder _ chart: @escaping () -> some View) {
+            let screen = shown(CGSize(width: 361, height: 200)) { chart().dynamicTypeSize(size) }
+            let texts = screen.all.filter { $0.name == "label" }.map(\.place), bars = read(screen).map(\.place)
+            #expect(texts.allSatisfy { $0.minX > -0.5 && $0.maxX < 361.5 && $0.minY > -0.5 && $0.maxY < 200.5 }, "\(what) \(size): \(texts)")
+            for (index, text) in texts.enumerated() { #expect(!texts.dropFirst(index + 1).contains { $0.insetBy(dx: 0.5, dy: 0.5).intersects(text.insetBy(dx: 0.5, dy: 0.5)) }, "\(what) \(size)") }
+            let plot = bars.reduce(CGRect.null) { $0.union($1) }
+            #expect(min(plot.width, plot.height) > least, "\(what) \(size): \(plot)")
+        }
+        for size in [DynamicTypeSize.large, .xxxLarge, .accessibility3, .accessibility5] {
+            check(size, "legend", 45) { Chart(names, id: \.self) { BarMark(x: .value("Day", $0.count % 2 == 0 ? "a" : "b"), y: .value("n", 5)).foregroundStyle(by: .value("City", $0)) }.chartXAxisLabel("Day").chartYAxisLabel("Sales") }
+            check(size, "names below", 80) { Chart(names, id: \.self) { BarMark(x: .value("City", $0), y: .value("n", 5)) } }
+            check(size, "names beside", 150) { Chart(names, id: \.self) { BarMark(x: .value("n", 5), y: .value("City", $0 + " and a rather long description of this place")) } }
+        }
+        // Of too narrow bars some have no name, and none is cut at the edge.
+        let screen = shown(CGSize(width: 361, height: 200)) { Chart(0..<18, id: \.self) { BarMark(x: .value("x", "Category \($0)"), y: .value("y", 1)) } }
+        #expect(screen.text("Category 0").minX >= 0 && screen.text("Category 0").width > 40 && screen.texts.filter { $0.hasPrefix("Category") }.count > 2)
+    }
+    @Test func thousandsOfMarksAreFewElements() {
+        for isBar in [true, false] {
+            let screen = shown { Chart(0..<10_000, id: \.self) { if isBar { BarMark(x: .value("x", $0), y: .value("y", $0 % 97)) } else { PointMark(x: .value("x", $0), y: .value("y", $0 % 97)) } } }
+            #expect(screen.all.count < 500 && screen.all.filter { $0.name == "ExternalTextureView" }.count == 1, "\(screen.all.count)")
+        }
     }
     @Test func aLegendAndNone() {
         func texts(_ change: @escaping (AnyView) -> some View) -> [String] {
@@ -163,6 +191,53 @@ import Testing
         screen.session.update()
         screen.settle()
         #expect(screen.all.first { $0.name == "scroll" }!.number("contentOffsetX") == 0)
+    }
+    /// However long it is, its axis is there where one looks, and costs no more for what lies elsewhere.
+    @Test func theAxisOfAVeryLongChart() {
+        let calendar = ScaleTests.calendar("America/New_York"), first = calendar.date(from: DateComponents(year: 2021, month: 1, day: 1))!
+        let screen = shown {
+            Chart(0..<1200, id: \.self) { BarMark(x: .value("Day", calendar.date(byAdding: .day, value: $0, to: first)!, unit: .day, calendar: calendar), y: .value("n", $0 % 7)) }
+                .chartScrollableAxes(.horizontal).chartXVisibleDomain(length: 7 * 86400)
+                .chartXAxis { AxisMarks(values: .stride(by: .day)) { value in AxisGridLine(); AxisValueLabel { Text(verbatim: "d\(value.index)") } } }
+                .environment(\.calendar, calendar)
+        }
+        func seen() -> [String] {
+            let scroll = screen.all.first { $0.name == "scroll" }!, from = scroll.number("contentOffsetX")
+            return screen.all.filter { ($0.attributes["value"] as? String)?.hasPrefix("d") == true && $0.isRead }.sorted { $0.place.minX < $1.place.minX }.filter { $0.place.minX - scroll.place.minX >= at(from) - 1 && $0.place.maxX - scroll.place.minX <= at(from) + scroll.place.width + 1 }.map { $0.attributes["value"] as! String }
+        }
+        var labels: Int { screen.texts.filter { $0.hasPrefix("d") }.count }
+        var place: CGFloat?
+        func at(_ sent: CGFloat) -> CGFloat { place ?? sent }
+        #expect(seen().first == "d0" && seen().count >= 6 && labels < 60, "\(seen()) \(labels)")
+        let page = screen.all.first { $0.name == "scroll" }!.place.width
+        place = page * 150
+        screen.scroll(to: CGPoint(x: page * 150, y: 0))
+        #expect(seen().count >= 6 && seen().first == "d1050" && labels < 60, "\(seen())")
+    }
+    /// Each path is drawn from where it begins: in a frame as long as the whole chart the engine drew no line at all.
+    @Test func theLineOfALongChartIsDrawnInItsOwnPlace() {
+        let screen = shown {
+            Chart(0..<8760, id: \.self) { LineMark(x: .value("x", $0), y: .value("y", $0 % 7)) }.chartScrollableAxes(.horizontal).chartXVisibleDomain(length: 3)
+        }
+        let lines = screen.all.filter { $0.name == "shape" && $0.attributes["strokeColor"] as? String == Color.blue.resolved(in: EnvironmentValues()).css }
+        #expect(lines.contains { $0.place.minX > 100_000 } && lines.allSatisfy { $0.place.width < 5000 }, "\(lines.count) \(lines.map(\.place.width).max() ?? 0)")
+    }
+    @Test func asMuchIsSeenAsIsAskedFor() {
+        var dimension = Dimension(scale: PositionScale(.date), isAutomatic: true, isUpwards: false)
+        (dimension.scale.lower, dimension.scale.upper) = (0, 365 * 86400)
+        var settings = ChartSettings.AxisSettings()
+        settings.visibleLength = 3600
+        #expect(Scrolling.times(dimension, settings, 340) == 8760)
+    }
+    /// The first bar is seen whole when the chart opens at it, as when it is brought back there.
+    @Test func aChartOpensWithAllOfItsFirstBar() {
+        for first in [0, 1, 30] {
+            let model = Model()
+            model.start = first
+            let screen = shown { Chart(first..<100, id: \.self) { BarMark(x: .value("x", $0), y: .value("y", 5)) }.chartXScale(domain: .automatic(includesZero: false)).chartScrollableAxes(.horizontal).chartXVisibleDomain(length: 20).chartScrollPosition(x: Binding { model.start } set: { model.start = $0 }) }
+            let scroll = screen.all.first { $0.name == "scroll" }!, bar = read(screen)[0].place
+            #expect(bar.minX - scroll.place.minX >= scroll.number("contentOffsetX") - 0.5 && model.start == first, "\(first): \(bar) \(scroll.number("contentOffsetX"))")
+        }
     }
     @Test func scrollingComesToRestAtValues() {
         var scale = PositionScale(.linear)

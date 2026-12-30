@@ -27,8 +27,14 @@ private func bin<Value: Comparable>(of value: Value, _ thresholds: [Value]) -> I
     }
     return Swift.min(Swift.max(low - 1, 0), Swift.max(thresholds.count - 2, 0))
 }
-/// So many bins as show how that many values are spread.
-private func bins(for count: Int) -> Int { Swift.min(Swift.max(Int((2 * pow(Double(count), 1 / 3)).rounded(.up)), 1), 200) }
+/// So many bins as show how values are spread, by Scott's rule: the further they spread, the wider a bin, and the more they are, the narrower.
+private func bins(for values: [Double]) -> Int {
+    guard let low = values.min(), let high = values.max(), low < high else { return 1 }
+    // Of the largest numbers even a sum is no number.
+    let span = high - low, count = Double(values.count), parts = values.map { ($0 - low) / span }, mean = parts.reduce(0, +) / count
+    let width = 3.49 * (parts.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / (count - 1)).squareRoot() * pow(count, -1 / 3)
+    return width.isFinite && width > 0 ? Int(Swift.min(Swift.max((1 / width).rounded(.up), 1), 200)) : 1
+}
 
 /// Bins of numbers, to count values in.
 public struct NumberBins<Value: Comparable & Numeric>: Collection, Equatable {
@@ -45,14 +51,14 @@ public struct NumberBins<Value: Comparable & Numeric>: Collection, Equatable {
     private static func round(_ lower: Double, _ upper: Double, _ desired: Int, _ minimum: Double, isWhole: Bool) -> [Double] {
         // Values that are all the same lie in one bin as well.
         let step = Ticks.step(upper - lower, desired: desired + 1, minimum: minimum, isWhole: isWhole), upper = upper > lower ? upper : lower + step
-        return Ticks.multiples(of: step, from: lower, to: upper, roundLower: true, roundUpper: true)
+        return Ticks.multiples(of: step, from: lower, to: upper, roundLower: true, roundUpper: true, most: Ticks.mostOfAll)
     }
 }
 extension NumberBins where Value: BinaryFloatingPoint {
     public init(data: [Value], desiredCount: Int? = nil, minimumStride: Value = 0) {
         let data = data.filter(\.isFinite)
         guard let lower = data.min(), let upper = data.max() else { self.init(thresholds: []); return }
-        self.init(range: lower...upper, desiredCount: desiredCount ?? bins(for: data.count), minimumStride: minimumStride)
+        self.init(range: lower...upper, desiredCount: desiredCount ?? bins(for: data.map { Double($0) }), minimumStride: minimumStride)
     }
     public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 0) {
         self.init(thresholds: Self.round(Double(range.lowerBound), Double(range.upperBound), desiredCount, Double(minimumStride), isWhole: false).map { Value($0) })
@@ -63,13 +69,13 @@ extension NumberBins where Value: BinaryFloatingPoint {
     }
     public init(size: Value, range: ClosedRange<Value>) {
         guard size > 0 else { self.init(thresholds: []); return }
-        self.init(thresholds: Ticks.multiples(of: Double(size), from: Double(range.lowerBound), to: Double(range.upperBound), roundLower: true, roundUpper: true).map { Value($0) })
+        self.init(thresholds: Ticks.multiples(of: Double(size), from: Double(range.lowerBound), to: Double(range.upperBound), roundLower: true, roundUpper: true, most: Ticks.mostOfAll).map { Value($0) })
     }
 }
 extension NumberBins where Value: BinaryInteger {
     public init(data: [Value], desiredCount: Int? = nil, minimumStride: Value = 0) {
         guard let lower = data.min(), let upper = data.max() else { self.init(thresholds: []); return }
-        self.init(range: lower...upper, desiredCount: desiredCount ?? bins(for: data.count), minimumStride: minimumStride)
+        self.init(range: lower...upper, desiredCount: desiredCount ?? bins(for: data.map { Double($0) }), minimumStride: minimumStride)
     }
     public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 0) {
         self.init(thresholds: Self.round(Double(range.lowerBound), Double(range.upperBound), desiredCount, Double(minimumStride), isWhole: true).compactMap { Value(exactly: $0) })
@@ -80,7 +86,7 @@ extension NumberBins where Value: BinaryInteger {
     }
     public init(size: Value, range: ClosedRange<Value>) {
         guard size > 0 else { self.init(thresholds: []); return }
-        self.init(thresholds: Ticks.multiples(of: Double(size), from: Double(range.lowerBound), to: Double(range.upperBound), roundLower: true, roundUpper: true).compactMap { Value(exactly: $0) })
+        self.init(thresholds: Ticks.multiples(of: Double(size), from: Double(range.lowerBound), to: Double(range.upperBound), roundLower: true, roundUpper: true, most: Ticks.mostOfAll).compactMap { Value(exactly: $0) })
     }
 }
 
@@ -92,12 +98,12 @@ public struct DateBins: Collection, Equatable {
     public init(thresholds: [Date]) { self.thresholds = thresholds.sorted() }
     public init(timeInterval: TimeInterval, range: ClosedRange<Date>) {
         let span = range.upperBound.timeIntervalSince(range.lowerBound), count = (span / timeInterval - 1e-9).rounded(.up)
-        guard timeInterval > 0, count.isFinite, count < 1e6 else { self.init(thresholds: []); return }
+        guard timeInterval > 0, count.isFinite, count < Double(Ticks.mostOfAll) else { self.init(thresholds: []); return }
         self.init(thresholds: (0...Swift.max(Int(count), 1)).map { range.lowerBound.addingTimeInterval(Double($0) * timeInterval) })
     }
     public init(unit: Calendar.Component, by stride: Int = 1, range: ClosedRange<Date>, calendar: Calendar = .autoupdatingCurrent) {
         let lower = range.lowerBound.timeIntervalSinceReferenceDate, upper = range.upperBound.timeIntervalSinceReferenceDate
-        var dates = Ticks.dates(.init(component: unit, count: stride), from: lower, to: upper, roundLower: true, roundUpper: true, calendar: calendar)
+        var dates = Ticks.dates(.init(component: unit, count: stride), from: lower, to: upper, roundLower: true, roundUpper: true, calendar: calendar, most: Ticks.mostOfAll)
         // A range that is one date lies in the bin that begins there.
         if dates.count == 1, let next = calendar.date(byAdding: unit == .quarter ? .month : unit, value: stride * (unit == .quarter ? 3 : 1), to: Date(timeIntervalSinceReferenceDate: dates[0])) { dates.append(next.timeIntervalSinceReferenceDate) }
         self.init(thresholds: dates.map(Date.init(timeIntervalSinceReferenceDate:)))
@@ -108,7 +114,7 @@ public struct DateBins: Collection, Equatable {
     }
     public init(data: [Date], desiredCount: Int? = nil, calendar: Calendar = .autoupdatingCurrent) {
         guard let first = data.min(), let last = data.max() else { self.init(thresholds: []); return }
-        self.init(range: first...last, desiredCount: desiredCount ?? bins(for: data.count), calendar: calendar)
+        self.init(range: first...last, desiredCount: desiredCount ?? bins(for: data.map(\.timeIntervalSinceReferenceDate)), calendar: calendar)
     }
     public var startIndex: Int { 0 }
     public var endIndex: Int { Swift.max(thresholds.count - 1, 0) }

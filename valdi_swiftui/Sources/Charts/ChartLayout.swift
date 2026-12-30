@@ -9,6 +9,10 @@ final class ChartRoom: @unchecked Sendable {
     var plot = CGSize.zero
     /// How much room the axes take.
     var thick = EdgeInsets()
+    /// How far labels may reach from the plot.
+    var most = CGSize(width: CGFloat.infinity, height: .infinity)
+    /// The part of the chart that what stands at one side of the plot may take, as long as it can do with less.
+    static let share: CGFloat = 0.4
 
     /// Where the middle of a line goes so that all of it is within the chart, also at the end of a plot that has nothing beside it.
     func kept(_ at: CGFloat, _ thickness: CGFloat, _ length: CGFloat, _ first: Edge, _ last: Edge) -> CGFloat {
@@ -92,7 +96,9 @@ struct ChartLayout: Layout {
                 default: continue
                 }
                 guard let edge = position.edge(usual) else { over.append((subview, alignment ?? .center)); continue }
-                let size = subview.sizeThatFits(ProposedViewSize(width: edge.isVertical ? nil : free.width, height: edge.isVertical ? free.height : nil))
+                var size = subview.sizeThatFits(ProposedViewSize(width: edge.isVertical ? nil : free.width, height: edge.isVertical ? free.height : nil))
+                let most = CGSize(width: free.width * ChartRoom.share, height: free.height * ChartRoom.share)
+                if edge.isVertical ? size.width > most.width : size.height > most.height { size = subview.sizeThatFits(edge.isVertical ? ProposedViewSize(width: most.width, height: free.height) : ProposedViewSize(width: free.width, height: most.height)) }
                 let place = take(edge, (edge.isVertical ? size.width : size.height) + spacing), part = (alignment ?? position.alignment)?.part
                 beside.append(Beside(subview: subview, edge: edge, place: place, part: part.map { edge.isVertical ? $0.y : $0.x } ?? (edge.isVertical ? (isLegend ? 0 : 0.5) : along), size: size))
             }
@@ -101,6 +107,7 @@ struct ChartLayout: Layout {
         var axes: [(LayoutSubview, Edge, isGhost: Bool)] = subviews.compactMap {
             switch $0[Role.self] { case .axis(let edge): ($0, edge, false); case .ghost(let edge): ($0, edge, true); default: nil }
         }
+        room.most = around?.most ?? CGSize(width: free.width * ChartRoom.share, height: free.height * ChartRoom.share)
         axes.sort { $0.1.isVertical && !$1.1.isVertical }
         func thickness(_ axis: LayoutSubview, _ edge: Edge) -> CGFloat {
             let size = axis.sizeThatFits(edge.isVertical ? ProposedViewSize(width: nil, height: max(free.height * times.height, 0)) : ProposedViewSize(width: max(free.width * times.width, 0), height: nil))
@@ -252,7 +259,7 @@ struct PlotLayout: Layout {
 extension PositionScale {
     /// Where the line at a value of an axis goes; or the middle between it and the next. Names are parted where one ends and another begins.
     func place(_ value: PlannedValue, isCentered: Bool) -> CGFloat? {
-        if case .category(let name) = value.value.datum { return band(name).map { isCentered ? ($0.0 + $0.1) / 2 : $0.0 } }
+        if self.isCategory { return band(value.value.datum).map { isCentered ? ($0.0 + $0.1) / 2 : $0.0 } }
         guard let at = center(value.value.datum) else { return nil }
         return isCentered ? value.next.flatMap(center).map { (at + $0) / 2 } ?? at : at
     }

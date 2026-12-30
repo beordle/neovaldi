@@ -244,6 +244,12 @@ await step('22-the-time-is-the-readers', async () => {
     }, 8000, 200, `the time in ${timeZone} to show`);
   } finally { await theirs.page.context().close(); }
 });
+await step('23-each-mark-of-a-chart-is-read', async () => {
+  const charts = await Session.open(browser, args[0], PHONE, { outDir, settleName: '23-start', frameMs: 50, appLaunch: { options: ['--gallery', 'charts'] } });
+  try {
+    await charts.waitFor(async () => (await charts.tree()).filter(node => node.name.startsWith('Day, ') && node.givenValue.startsWith('Sales, ') && node.w > 0 && node.h > 0).length >= 21, 15000, 300, 'three bars for each of seven days');
+  } finally { await charts.page.context().close(); }
+});
 
 await session.close();
 await browser.close();
