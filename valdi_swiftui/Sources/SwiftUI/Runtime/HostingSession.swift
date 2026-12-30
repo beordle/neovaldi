@@ -180,6 +180,7 @@ import Foundation
         graph.didLayout()
         let edits = tree.edits(to: pass.elements[0], environment, at: graph.clock.time)
         if !edits.isEmpty { backend.submit(edits) }
+        UIDisplay._magnify(tree.magnifications(in: pass.elements[0]))
         graph.ghosts.forgetUnseen(number)
         // What came with a transition is there now as it looks before it, and goes to its place from there.
         let arrivals = graph.ghosts.takeArrivals().filter { $0.node.isMounted }

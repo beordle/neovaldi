@@ -17,6 +17,15 @@ extension Image.Orientation {
         case .leftMirrored: (true, -.pi / 2)
         }
     }
+    /// The box of an element that shows the file, and what is done to it, so that the picture is seen upright in `place`.
+    func laid(in place: CGRect) -> (box: CGRect, attributes: [String: AttributeValue]) {
+        var attributes: [String: AttributeValue] = [:]
+        if turn.angle != 0 { attributes["rotation"] = .number(turn.angle) }
+        if turn.isMirrored { attributes["scaleX"] = .number(-1) }
+        // It is turned about its middle.
+        let box = isSideways ? CGRect(x: place.midX - place.height / 2, y: place.midY - place.width / 2, width: place.height, height: place.width) : place
+        return (box, attributes)
+    }
 }
 
 /// Shows a picture whose pixels come from its node.
@@ -54,18 +63,15 @@ extension Image.Orientation {
 
     private func draw(_ frame: CGRect, _ pass: inout RenderPass, _ purpose: String) {
         guard let resizing = look.resizing, resizing.mode == .tile || resizing.caps != EdgeInsets() else {
-            let turn = look.orientation.turn, isSideways = look.orientation.isSideways
-            shown.frame.size = isSideways ? CGSize(width: frame.height, height: frame.width) : frame.size
-            let place = CGRect(x: frame.midX - shown.frame.width / 2, y: frame.midY - shown.frame.height / 2, width: shown.frame.width, height: shown.frame.height)
-            var attributes: [String: AttributeValue] = ["externalTextureId": .number(Double(shown._picture!))]
-            if turn.angle != 0 { attributes["rotation"] = .number(turn.angle) }
-            if turn.isMirrored { attributes["scaleX"] = .number(-1) }
+            var (place, attributes) = look.orientation.laid(in: frame)
+            shown.frame.size = place.size
+            attributes["externalTextureId"] = .number(Double(shown._picture!))
             // The engine draws a box that is round, however little, up to its edge and softly there.
             if look.isAntialiased { attributes["borderRadius"] = .number(0.02) }
             return pass.add(elementID("picture" + purpose), "ExternalTextureView", place, attributes)
         }
-        shown.frame.size = look.size
-        let caps = resizing.caps, isMirrored = node.environment.layoutDirection == .rightToLeft
+        // The caps are those of the picture as it is seen.
+        let caps = resizing.caps, size = look.upright, isMirrored = node.environment.layoutDirection == .rightToLeft
         /// The lengths that a side is parted into: as they are in the picture, and as they are shown.
         func parts(_ first: CGFloat, _ last: CGFloat, _ own: CGFloat, _ length: CGFloat) -> [(from: CGFloat, own: CGFloat, at: CGFloat, length: CGFloat, isCap: Bool)] {
             let first = min(max(first, 0), own), last = min(max(last, 0), own - first)
@@ -74,13 +80,18 @@ extension Image.Orientation {
             return [(0, first, 0, shownFirst, true), (first, own - first - last, shownFirst, length - shownFirst - shownLast, false), (own - last, last, length - shownLast, shownLast, true)]
                 .filter { $0.own > 0 && $0.length > 0 }
         }
+        let rows = parts(caps.top, caps.bottom, size.height, frame.height)
+        let columns = parts(isMirrored ? caps.trailing : caps.leading, isMirrored ? caps.leading : caps.trailing, size.width, frame.width)
+        // It has the pixels for the part that is stretched the most.
+        let growth = resizing.mode == .tile ? 1 : max(1, (rows + columns).map { $0.length / $0.own }.max() ?? 1)
+        shown.frame.size = CGSize(width: look.size.width * growth, height: look.size.height * growth)
         pass.add(elementID("parts" + purpose), "view", frame) { inside in
-            for row in parts(caps.top, caps.bottom, look.size.height, frame.height) {
-                for column in parts(isMirrored ? caps.trailing : caps.leading, isMirrored ? caps.leading : caps.trailing, look.size.width, frame.width) {
+            for row in rows {
+                for column in columns {
                     let place = CGRect(x: column.at, y: row.at, width: column.length, height: row.length)
                     var paint = PicturePaint(picture: shown.image!.cgImage!, color: .clear)
-                    paint.number = shown._picture
-                    paint.part = CGRect(x: column.from / look.size.width, y: row.from / look.size.height, width: column.own / look.size.width, height: row.own / look.size.height)
+                    (paint.number, paint.orientation) = (shown._picture, look.orientation)
+                    paint.part = CGRect(x: column.from / size.width, y: row.from / size.height, width: column.own / size.width, height: row.own / size.height)
                     // Only what is between the caps goes on and on.
                     if resizing.mode == .tile { paint.size = CGSize(width: column.isCap ? column.length : column.own, height: row.isCap ? row.length : row.own) }
                     draw(Path(CGRect(origin: .zero, size: place.size)), _ResolvedStyle(paint: .picture(paint)), place, &inside, purpose: purpose + " \(row.from),\(column.from)")

@@ -7,7 +7,12 @@ import CoreGraphics
 /// What shows a view.
 open class CALayer: NSObject {
     var changed: () -> Void = {}
-    open var backgroundColor: CGColor? { didSet { if backgroundColor != oldValue { changed() } } }
+    /// The view's own, which goes with the light and the dark; one that the layer is given stays as it is.
+    var color: UIColor? { didSet { if color != oldValue { changed() } } }
+    open var backgroundColor: CGColor? {
+        get { color?.cgColor }
+        set { color = newValue.map(UIColor.init(cgColor:)) }
+    }
     open var cornerRadius: CGFloat = 0 { didSet { if cornerRadius != oldValue { changed() } } }
 }
 
@@ -33,26 +38,14 @@ open class CALayer: NSObject {
     open var isHidden = false { didSet { if isHidden != oldValue { changed() } } }
     open var isOpaque = true
     open var backgroundColor: UIColor? {
-        get { ownBackground ?? layer.backgroundColor.map(UIColor.init(cgColor:)) }
-        set {
-            layer.backgroundColor = newValue?.cgColor
-            // The layer's is as the color is now, and this one goes with the light and the dark.
-            let before = ownBackground
-            ownBackground = newValue
-            if before != newValue { changed() }
-        }
+        get { layer.color }
+        set { layer.color = newValue }
     }
     public private(set) lazy var layer: CALayer = {
         let layer = CALayer()
-        layer.changed = { [weak self] in
-            MainActor.assumeIsolated {
-                self?.ownBackground = nil
-                self?.changed()
-            }
-        }
+        layer.changed = { [weak self] in MainActor.assumeIsolated { self?.changed() } }
         return layer
     }()
-    private var ownBackground: UIColor?
 
     /// What shows the topmost view is told here that a view is another than it was shown as.
     public var _onChange: () -> Void = {}
@@ -190,6 +183,14 @@ open class CALayer: NSObject {
     public static func _frame(at time: Double) {
         if let _renderer { _RendererThing.takeDropped().forEach(_renderer.drop) }
         shown.values.forEach { $0.view._display(at: time) }
+    }
+    /// Tells the pictures that are on the screen how many times larger than laid out they are seen, each by its number.
+    public static func _magnify(_ pictures: [UInt32: Double]) {
+        func tell(_ view: UIView) {
+            if let view = view as? UIImageView, let times = view._picture.flatMap({ pictures[$0] }) { view.magnification = CGFloat(times) }
+            view.subviews.forEach(tell)
+        }
+        shown.values.forEach { tell($0.view) }
     }
     /// Counts how often the renderer lost what it had been given.
     public private(set) static var _generation = 1

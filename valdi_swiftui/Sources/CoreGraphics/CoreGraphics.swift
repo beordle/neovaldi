@@ -93,17 +93,19 @@ public final class CGImage: @unchecked Sendable {
     public func _fit(_ shown: CGSize, _ smoothing: _Smoothing) -> _Fit? {
         guard width > 0, height > 0, shown.width >= 1, shown.height >= 1 else { return nil }
         var size = (width: width, height: height)
+        /// How many times as wide and high a picture can be made and still be one that a device has room for.
+        let most = (Double(16 << 20) / (Double(width) * Double(height))).squareRoot()
         switch content {
         case .steps, .held: return nil
         case .path(_, isVector: true):
             // In steps, so that one that grows is not drawn anew for each frame.
-            let part = max(shown.width / CGFloat(width), shown.height / CGFloat(height)), step = CGFloat(pow(2, (log2(Double(part)) * 2).rounded(.up) / 2))
+            let part = max(shown.width / CGFloat(width), shown.height / CGFloat(height)), step = CGFloat(min(pow(2, (log2(Double(part)) * 2).rounded(.up) / 2), most))
             return _Fit(width: max(1, Int((CGFloat(width) * step).rounded(.up))), height: max(1, Int((CGFloat(height) * step).rounded(.up))), smoothing: .high)
         case .file, .path:
             if smoothing == .none {
                 // Each of its pixels becomes a square of several, whose edges are all that is smoothed then.
-                let most = Double(16 << 20) / (Double(width) * Double(height)), part = Double(max(shown.width / CGFloat(width), shown.height / CGFloat(height)))
-                let times = max(1, Int(min(part.rounded(.up), most.squareRoot())))
+                let part = Double(max(shown.width / CGFloat(width), shown.height / CGFloat(height)))
+                let times = max(1, Int(min(part.rounded(.up), most)))
                 return times == 1 ? nil : _Fit(width: width * times, height: height * times, smoothing: .none)
             }
             func isLarge() -> Bool { size.width * size.height > 1 << 20 }

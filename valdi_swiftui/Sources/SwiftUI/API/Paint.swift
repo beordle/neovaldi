@@ -172,7 +172,8 @@ struct PicturePaint: Equatable {
     var picture: CGImage
     /// How large one is, in points; nil for as large as what it is laid out in.
     var size: CGSize?
-    /// What part of the picture is shown, of its sides.
+    var orientation = Image.Orientation.up
+    /// What part of the picture is shown, of its sides as it is seen.
     var part = CGRect(x: 0, y: 0, width: 1, height: 1)
     /// For what can take no picture.
     var color: Color.RGBA
@@ -182,7 +183,7 @@ struct PicturePaint: Equatable {
     /// What the renderer has it under, if it was given it already.
     var number: UInt32?
     static func == (a: PicturePaint, b: PicturePaint) -> Bool {
-        a.picture === b.picture && a.size == b.size && a.part == b.part && a.color == b.color && a.opacity == b.opacity && a.bounds == b.bounds && a.smoothing == b.smoothing && a.number == b.number
+        a.picture === b.picture && a.size == b.size && a.orientation == b.orientation && a.part == b.part && a.color == b.color && a.opacity == b.opacity && a.bounds == b.bounds && a.smoothing == b.smoothing && a.number == b.number
     }
 }
 

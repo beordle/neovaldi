@@ -159,6 +159,7 @@ import Testing
                     .frame(width: 40 + level * 10, height: 20)
                 image.renderingMode(model.isOpen ? .original : nil).foregroundStyle(model.isWide ? AnyShapeStyle(.red) : AnyShapeStyle(LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)))
                 Image(CGImage(width: 8, height: 4, []), scale: 1, orientation: model.isWide ? .right : .upMirrored, label: Text(verbatim: model.title))
+                    .resizable(capInsets: model.isPlain ? EdgeInsets(top: 1, leading: 1, bottom: 1, trailing: 1) : EdgeInsets(), resizingMode: model.isLarge ? .tile : .stretch).frame(width: 12, height: 16)
                 Label("own", image: "none of this name \(model.choice)")
             }
         }

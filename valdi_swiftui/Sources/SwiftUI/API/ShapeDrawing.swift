@@ -226,20 +226,23 @@ extension LayoutItem {
             let count = box.width / tile.width * (box.height / tile.height), larger = count > Self.mostTiles ? (count / Self.mostTiles).squareRoot().rounded(.up) : 1
             if paint.size != nil { tile = CGSize(width: tile.width * larger, height: tile.height * larger) }
             let entire = CGSize(width: tile.width / paint.part.width, height: tile.height / paint.part.height)
-            let number = AttributeValue.number(Double(paint.number ?? pictureShelf.number("paint" + purpose, paint.picture, shownAs: entire, paint.smoothing)))
+            let number = AttributeValue.number(Double(paint.number ?? pictureShelf.number("paint" + purpose, paint.picture, shownAs: paint.orientation.laid(in: CGRect(origin: .zero, size: entire)).box.size, paint.smoothing)))
             let columns = tiles((box.minX - bounds.minX) / tile.width, (box.maxX - bounds.minX) / tile.width)
             let rows = tiles((box.minY - bounds.minY) / tile.height, (box.maxY - bounds.minY) / tile.height)
+            @MainActor func show(_ name: String, _ place: CGRect, _ inside: inout RenderPass) {
+                let (box, attributes) = paint.orientation.laid(in: place)
+                inside.add(elementID("tile" + name), "ExternalTextureView", box, attributes.merging(["externalTextureId": number]) { $1 })
+            }
             // A picture laid out in a rectangle is there once.
             for row in paint.size == nil ? 0...0 : rows {
                 for column in paint.size == nil ? 0...0 : columns {
                     let place = CGRect(x: bounds.minX + CGFloat(column) * tile.width, y: bounds.minY + CGFloat(row) * tile.height, width: tile.width, height: tile.height)
                     let name = "\(row),\(column)" + purpose, part = paint.part
                     if part == CGRect(x: 0, y: 0, width: 1, height: 1) {
-                        inside.add(elementID("tile" + name), "ExternalTextureView", place, ["externalTextureId": number])
+                        show(name, place, &inside)
                     } else {
                         inside.add(elementID("part" + name), "view", place, ["slowClipping": .bool(true)]) {
-                            $0.add(elementID("tile" + name), "ExternalTextureView", CGRect(x: -part.minX / part.width * tile.width, y: -part.minY / part.height * tile.height,
-                                                                                          width: tile.width / part.width, height: tile.height / part.height), ["externalTextureId": number])
+                            show(name, CGRect(x: -part.minX / part.width * tile.width, y: -part.minY / part.height * tile.height, width: tile.width / part.width, height: tile.height / part.height), &$0)
                         }
                     }
                 }

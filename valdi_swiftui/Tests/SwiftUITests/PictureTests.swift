@@ -94,6 +94,23 @@ import Testing
         #expect(tiled.count > 1)
     }
 
+    @Test func aTurnedPictureIsTurnedInEachOfItsParts() {
+        let image = Image(decorative: CGImage(_file: Self.png(40, 20))!, scale: 1, orientation: .right)
+        func turned(_ view: some View) -> [RecordingBackend.Node] {
+            let all = pictures(view)
+            #expect(!all.isEmpty && all.allSatisfy { $0.number("rotation") == .pi / 2 })
+            return all
+        }
+        let parted = turned(image.resizable(capInsets: EdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 5)).frame(width: 60, height: 120))
+        #expect(parted.count == 9)
+        // A corner is as it is in the file, which lies on its side: the whole of it, of which the box around shows a part.
+        #expect(parted.contains { $0.frame.size == CGSize(width: 40, height: 20) && $0.frame.midX == 10 && $0.frame.midY == 20 })
+        let tiled = turned(image.resizable(resizingMode: .tile).frame(width: 60, height: 120))
+        #expect(tiled.count == 9 && tiled.allSatisfy { $0.frame.size == CGSize(width: 40, height: 20) })
+        #expect(turned(Rectangle().fill(ImagePaint(image: image)).frame(width: 40, height: 40)).count == 2)
+        #expect(pictures(Image(decorative: CGImage(_file: Self.png(40, 20))!, scale: 1, orientation: .upMirrored).resizable(resizingMode: .tile).frame(width: 80, height: 20)).allSatisfy { $0.number("scaleX") == -1 })
+    }
+
     @Test func aTemplateIsInTheColorOfTheForeground() {
         func described(_ view: some View) -> [String] { Screen { view }.all.map { "\($0.name) \($0.attributes.sorted { $0.key < $1.key }.filter { $0.key != "externalTextureId" })" } }
         let picture = Image(uiImage: Self.image(30, 30))
@@ -121,6 +138,46 @@ import Testing
         #expect(high.map { [CGFloat($0.width), CGFloat($0.height)] } == [50 * UIScreen.main.scale, 25 * UIScreen.main.scale] && high?.smoothing == .high)
         #expect(fit(.none).isShown && fit(.none).fit?.smoothing != .high)
         #expect(fit(.none).fit.map { $0.smoothing == .some(.none) } ?? true)
+    }
+
+    @Observable final class Zoom { var scale: CGFloat = 1; var other = 0 }
+    private struct Zoomed: View {
+        let zoom: Zoom
+        let picture = PictureTests.image(200, 200)
+        var body: some View { Image(uiImage: picture).resizable().frame(width: 25, height: 25).scaleEffect(zoom.scale).padding(CGFloat(zoom.other)) }
+    }
+    @Test func aPictureHasThePixelsForWhatIsDoneToIt() {
+        let renderer = PictureRenderer()
+        UIDisplay._renderer = renderer
+        defer { UIDisplay._renderer = nil }
+        let zoom = Zoom(), screen = Screen { Zoomed(zoom: zoom) }
+        func width() -> CGFloat {
+            UIDisplay._frame(at: 0)
+            let id = UInt32(screen.backend.root!.all.first { $0.name == "ExternalTextureView" }!.number("externalTextureId"))
+            return CGFloat(renderer.fits[id]?.width ?? 200) / UIScreen.main.scale
+        }
+        #expect(width() == 25)
+        zoom.scale = 4
+        screen.session.update()
+        #expect(width() == 100)
+        // While it gets smaller it is still seen large.
+        withAnimation(.linear(duration: 1)) { zoom.scale = 1 }
+        screen.session.update()
+        #expect(width() == 100)
+        screen.pass(2)
+        zoom.other = 1
+        screen.session.update()
+        #expect(width() == 25)
+        // Smaller than laid out, it stays as it is laid out: a transition begins with nothing.
+        zoom.scale = 0
+        screen.session.update()
+        #expect(width() == 25)
+    }
+
+    @Test func aDrawingIsMadeNoLargerThanThereIsRoomFor() {
+        let drawing = CGImage(_path: "a.svg", width: 24, height: 12, isVector: true)
+        let small = drawing._fit(CGSize(width: 48, height: 24), .medium)!, large = drawing._fit(CGSize(width: 240_000, height: 120_000), .medium)!
+        #expect(small.width == 48 && large.width > 5000 && large.width * large.height < 17 << 20)
     }
 
     @Observable final class Camera { var picture: CGImage?; var symbol: String?; var isOn = true }
