@@ -60,13 +60,21 @@ import Foundation
             (continuation, call) = (nil, nil)
         }
     }
-    /// The answer of a function that answers at once; nil if it has none, or not yet.
-    public static func now(_ function: String, _ values: [String: Any] = [:], content: Data = Data()) -> HostAnswer? {
-        var result: HostAnswer?
-        let call = call(function, values, content: content) { if case .ended(let answer) = $0 { result = answer } }
+    /// The answer of a function that answers at once; it fails for one that does not.
+    public static func tryNow(_ function: String, _ values: [String: Any] = [:], content: Data = Data()) throws -> HostAnswer {
+        var result = Result<HostAnswer, HostFailure>.failure(HostFailure(name: "InvalidStateError", message: "\(function) has no answer yet"))
+        let call = call(function, values, content: content) {
+            switch $0 {
+            case .came: break
+            case .ended(let answer): result = .success(answer)
+            case .failed(let failure): result = .failure(failure)
+            }
+        }
         call.cancel()
-        return result
+        return try result.get()
     }
+    /// Nil if it has none, or not yet.
+    public static func now(_ function: String, _ values: [String: Any] = [:], content: Data = Data()) -> HostAnswer? { try? tryNow(function, values, content: content) }
     /// What needs no answer.
     public static func tell(_ function: String, _ values: [String: Any] = [:], content: Data = Data()) {
         provider?.call(0, function, encoded(values), content)
@@ -168,4 +176,13 @@ public func nowOnMain<T: Sendable>(_ work: @MainActor @Sendable () -> T) -> T {
     #else
     isMain ? MainActor.assumeIsolated(work) : DispatchQueue.main.sync { MainActor.assumeIsolated(work) }
     #endif
+}
+/// The same for what may not go from one thread to another. The one that waits does nothing with it meanwhile.
+public func onMainNow<T, Failure: Error>(_ work: @MainActor () throws(Failure) -> T) throws(Failure) -> T {
+    nonisolated(unsafe) var result: Result<T, Failure>?
+    withoutActuallyEscaping(work) { work in
+        nonisolated(unsafe) let work = work
+        nowOnMain { do throws(Failure) { result = .success(try work()) } catch { result = .failure(error) } }
+    }
+    return try result!.get()
 }

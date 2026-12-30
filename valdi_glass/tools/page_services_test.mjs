@@ -8,6 +8,7 @@ globalThis.matchMedia ??= () => ({ matches: false });
 globalThis.screen ??= {};
 globalThis.document ??= {};
 const { Cameras } = await import('../web/page_camera.mjs');
+const { CaptureAccess } = await import('../web/page_capture_access.mjs');
 const { Photos } = await import('../web/page_photos.mjs');
 const { Pictures } = await import('../web/page_pictures.mjs');
 const { ANSWER, Services } = await import('../web/page_services.mjs');
@@ -76,7 +77,7 @@ test('a picture for a call that is over is given back', () => {
 
 test('a page without cameras says so, and one that must ask does not name them', async () => {
   browser({});
-  let cameras = new Cameras(new Pictures());
+  let cameras = new Cameras(new Pictures(), new CaptureAccess());
   await cameras.prepare();
   assert.deepEqual([cameras.known().camera, cameras.known().cameras], ['unable', []]);
   await assert.doesNotReject(cameras.ask({}).then((isAllowed) => assert.equal(isAllowed, false)));
@@ -87,7 +88,7 @@ test('a page without cameras says so, and one that must ask does not name them',
     maxTouchPoints: 0, permissions: { query: async ({ name }) => states[name] },
     mediaDevices: { getUserMedia: () => answer(), enumerateDevices: async () => devices, addEventListener() {} },
   });
-  cameras = new Cameras(new Pictures());
+  cameras = new Cameras(new Pictures(), new CaptureAccess());
   await cameras.prepare();
   let known = cameras.known();
   assert.deepEqual([known.camera, known.microphone, known.codes, known.angle], ['prompt', 'denied', [], 0]);

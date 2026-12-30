@@ -18,7 +18,11 @@ let package = Package(
         .library(name: "Photos", targets: ["Photos"]),
         .library(name: "PhotosUI", targets: ["PhotosUI"]),
         .library(name: "CoreMedia", targets: ["CoreMedia"]),
+        .library(name: "CoreAudioTypes", targets: ["CoreAudioTypes"]),
+        .library(name: "AVFAudio", targets: ["AVFAudio"]),
         .library(name: "AVFoundation", targets: ["AVFoundation"]),
+        .library(name: "AVKit", targets: ["AVKit"]),
+        .library(name: "QuickLook", targets: ["QuickLook"]),
         .library(name: "NeoValdiHost", targets: ["NeoValdiHost"]),
         .library(name: "XCUITest", targets: ["XCUITest"]),
     ],
@@ -59,10 +63,16 @@ let package = Package(
         // The user's photos, which they give to an app one by one.
         .target(name: "Photos", dependencies: ["HostServices"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "PhotosUI", dependencies: ["HostServices", "Photos", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        // Cameras.
         .target(name: "CoreMedia"),
-        .target(name: "AVFoundation", dependencies: ["CoreMedia", "HostServices", "UIKit", .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi])),
+        // Sounds, recordings, and texts read aloud.
+        .target(name: "CoreAudioTypes"),
+        .target(name: "AVFAudio", dependencies: ["CoreAudioTypes", "HostServices", .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Cameras, and players of videos.
+        .target(name: "AVFoundation", dependencies: ["AVFAudio", "CoreMedia", "FoundationAdditions", "HostServices", "UIKit", .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi])),
                                                       .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Players with the system's controls, and files to look at.
+        .target(name: "AVKit", dependencies: ["AVFoundation", "HostServices", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "QuickLook", dependencies: ["AVKit", "HostServices", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // What the system shows for a module that cannot itself, such as UIKit's image picker.
         .target(name: "SystemScreens", dependencies: ["AVFoundation", "PhotosUI", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.
@@ -71,13 +81,13 @@ let package = Package(
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Common layouts, drawn by Apple's SwiftUI as well to compare the two (apple_reference/).
         .target(name: "Specimens", dependencies: ["SwiftUI", "Charts"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Charts", "Specimens", "PhotosUI", "AVFoundation"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Charts", "Specimens", "PhotosUI", "AVFoundation", "AVKit", "QuickLook"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // UI tests of an app on its web page, where Apple's XCUITest does not exist. Runs beside the browser, not in it.
         .target(name: "XCUITest", swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "XCUITestTests", dependencies: ["XCUITest"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "PhotosUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "PhotosUI", "AVKit", "QuickLook", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "ChartsTests", dependencies: ["Charts", "SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "HostServices", "PhotosUI", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "AVKit", "HostServices", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

@@ -12,12 +12,15 @@ import Testing
     private(set) var calls: [Call] = [], cancelled: Set<Int32> = []
     /// What is known at once.
     var known: [String: () -> Any] = [:]
+    /// What fails at once, and how.
+    var refused: [String: String] = [:]
     var files: [String: ([String: Any], Data) -> Data] = [:]
 
     init() { HostServices.provider = self }
     func call(_ call: Int32, _ function: String, _ values: Data, _ content: Data) {
         let values = try! JSONSerialization.jsonObject(with: values) as! [String: Any]
         calls.append(Call(number: call, function: function, values: values, content: content))
+        if let name = refused[function] { return HostServices.answer(call, .failed(HostFailure(name: name, message: "The page says no"))) }
         if let known = known[function] { HostServices.answer(call, .ended(HostAnswer(values: json(known())))) }
         if let file = files[function] { HostServices.answer(call, .ended(HostAnswer(content: file(values, content)))) }
     }
@@ -26,7 +29,8 @@ import Testing
 
     func asked(_ function: String) -> [Call] { calls.filter { $0.function == function } }
     private func last(_ function: String) -> Int32 { asked(function).last!.number }
-    func tell(_ function: String, _ values: Any = [:] as [String: Any], picture: CGImage? = nil) { HostServices.answer(last(function), .came(HostAnswer(values: json(values), picture: picture))) }
+    /// To the last call of a function, or to one of them.
+    func tell(_ function: String, _ values: Any = [:] as [String: Any], picture: CGImage? = nil, to call: Int32? = nil) { HostServices.answer(call ?? last(function), .came(HostAnswer(values: json(values), picture: picture))) }
     func end(_ function: String, _ values: Any = [:] as [String: Any], content: Data = Data(), picture: CGImage? = nil) {
         HostServices.answer(last(function), .ended(HostAnswer(values: json(values), content: content, picture: picture)))
     }

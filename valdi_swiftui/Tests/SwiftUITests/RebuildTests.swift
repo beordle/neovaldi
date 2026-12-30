@@ -1,7 +1,9 @@
 import Foundation
 import Testing
 @testable import CoreGraphics
+import AVKit
 import PhotosUI
+import QuickLook
 @testable import SwiftUI
 
 /// Whatever the state went through, the screen is the one that a new session makes of the same state.
@@ -16,7 +18,11 @@ import PhotosUI
         var tab = 0; var search = ""; var page: Int?; var isPlain = false; var showsCover = false; var hidesBar = false
         var isMirrored = false; var isLarge = false
         var look = 0
+        var looked: URL?
+        let player = AVPlayer()
         let named = Named()
+        /// None of them is there.
+        static let files = (0..<3).map { URL(fileURLWithPath: "/nothing/\($0).txt") }
     }
     final class Named: ObservableObject { @Published var name = "" }
     /// What the rest of the window says, and an object that both are given.
@@ -240,6 +246,7 @@ import PhotosUI
             Pictures(model: model)
             Layered(model: model).frame(width: 60, height: 20)
             PhotosPicker(selection: .constant([]), maxSelectionCount: model.choice + 1, matching: model.isWide ? .images : .videos) { Label(model.title, systemImage: model.isOpen ? "photo" : "camera") }
+            VideoPlayer(player: model.isWide ? model.player : nil) { if model.isOpen { Text(verbatim: model.title) } }.frame(height: model.isOpen ? 200 : 100)
             ForEach($model.rows) { RowView(row: $0) }
             DisclosureGroup("more", isExpanded: $model.isOpen) { Text(verbatim: "inside \(model.title)"); Slider(value: .constant(0.3)) }
             Picker("choice", selection: $model.choice) { ForEach(0..<3) { Text(verbatim: "choice \($0)") } }
@@ -256,6 +263,7 @@ import PhotosUI
             .environmentObject(model.named).multilineTextAlignment(model.isWide ? .trailing : .leading)
             .disabled(!model.isEnabled).environment(\.layoutDirection, model.isMirrored ? .rightToLeft : .leftToRight).dynamicTypeSize(model.isLarge ? .xxLarge : .large)
             .sheet(isPresented: $model.showsSheet) { Form { ForEach(model.rows) { LabeledContent($0.name, value: "\($0.id)") } }.presentationDetents([.medium, .large]) }
+            .quickLookPreview($model.looked, in: Model.files.prefix(1 + model.choice))
             .alert(model.title, isPresented: $model.showsAlert) { Button("go", role: .destructive) {} }
         }
     }
@@ -264,7 +272,7 @@ import PhotosUI
         let index = model.rows.indices.randomElement(using: &random)
         // A wheel stays where it is when none of its rows is the choice any more, and a new one begins at the top.
         defer { if model.look == 1, !model.isOpen, model.choice == 3 { model.choice = 0 } }
-        switch Int.random(in: 0..<29, using: &random) {
+        switch Int.random(in: 0..<30, using: &random) {
         case 0: model.last += 1; model.rows.insert(Model.Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -278,16 +286,17 @@ import PhotosUI
         case 10: model.isForm.toggle()
         case 11: model.isEnabled.toggle()
         // One at a time: of two, the later is on top, and a new session cannot know which that was.
-        case 12: model.showsSheet.toggle(); (model.showsAlert, model.showsCover) = (false, false)
-        case 13: model.showsAlert.toggle(); (model.showsSheet, model.showsCover) = (false, false)
+        case 12: model.showsSheet.toggle(); (model.showsAlert, model.showsCover, model.looked) = (false, false, nil)
+        case 13: model.showsAlert.toggle(); (model.showsSheet, model.showsCover, model.looked) = (false, false, nil)
         case 15: model.tab = 1 - model.tab
         case 16: model.search = ["", "one", "x"].randomElement(using: &random)!
         case 17: model.page = [nil, 1, 2].randomElement(using: &random)!
         case 18: model.hidesBar.toggle()
-        case 19: model.showsCover.toggle(); (model.showsSheet, model.showsAlert) = (false, false)
+        case 19: model.showsCover.toggle(); (model.showsSheet, model.showsAlert, model.looked) = (false, false, nil)
         case 20, 21: model.tab = 1
         case 22: model.isMirrored.toggle()
         case 23: model.isLarge.toggle()
+        case 29: model.looked = model.looked == nil ? Model.files.randomElement(using: &random) : nil; (model.showsSheet, model.showsAlert, model.showsCover) = (false, false, false)
         case 28: model.named.name += "n"
         case 14: model.isOpen.toggle()
         case 24, 25: model.look = Int.random(in: 0..<4, using: &random); model.tab = 1
@@ -349,7 +358,7 @@ import PhotosUI
             }
             // What a tab has presented stays when another one is chosen, and a new session only presents it with its tab. Closed and
             // shown again before anyone looks, it was there all along.
-            if model.tab != tab, model.tab == 1 { (model.showsSheet, model.showsAlert) = (false, false) }
+            if model.tab != tab, model.tab == 1 { (model.showsSheet, model.showsAlert, model.looked) = (false, false, nil) }
             if Int.random(in: 0..<10, using: &random) == 0 {
                 let dark = Bool.random(using: &random)
                 screen.session.setColorScheme(dark ? .dark : .light)

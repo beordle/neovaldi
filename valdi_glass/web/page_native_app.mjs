@@ -12,13 +12,19 @@
 //   app.beforeFrame(viewport)  tells the app of a new size and has it bring its elements up to date
 
 import { Cameras } from './page_camera.mjs';
+import { CaptureAccess } from './page_capture_access.mjs';
+import { Documents } from './page_documents.mjs';
 import { FileExchange } from './page_exchange.mjs';
 import { MemoryFiles } from './page_files.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
 import { hasCommandKey, KeyReader, KEY_UP } from './page_native_keys.mjs';
 import { Photos } from './page_photos.mjs';
 import { Pictures, PictureWork } from './page_pictures.mjs';
+import { Players } from './page_player.mjs';
+import { Recorders } from './page_recorder.mjs';
 import { Services } from './page_services.mjs';
+import { Sound } from './page_sound.mjs';
+import { Speech } from './page_speech.mjs';
 import { readersTimeZone, timeZoneFile, timeZoneNames } from './page_time_zones.mjs';
 import { Videos } from './page_video.mjs';
 
@@ -229,12 +235,15 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   const meshes = new MeshRenderer({ rhi, mod, redraw: () => app.swiftui_redraw() });
   const pictures = new Pictures();
   const exchange = new FileExchange(files);
+  const access = new CaptureAccess();
+  const sound = new Sound();
   // What the app's modules of the system ask for, each by its name; the page has one file for each.
   const services = new Services((call, kind, values, content, picture) => {
     const said = values === undefined || values === null ? '' : JSON.stringify(values);
     give(said, (at, size) => give(content ?? '', (from, length) => app.swiftui_service_answer(call, kind, at, size, from, length, picture, ...pictures.size(picture))));
   }, pictures, {
-    camera: new Cameras(pictures), files: exchange, photos: new Photos(files, pictures), pictures: new PictureWork(pictures), video: new Videos(pictures),
+    camera: new Cameras(pictures, access), document: new Documents(files), files: exchange, photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
+    player: new Players(files, pictures, sound), recorder: new Recorders(files, access), sound, speech: new Speech(sound), video: new Videos(pictures),
   });
   // A picture as the app hands it over; the numbers are those of `CNeoValdi.h`.
   function picture(kind, at, size) {

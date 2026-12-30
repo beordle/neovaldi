@@ -2,8 +2,7 @@
 // the browser, and only while a call of `open` goes on; what is seen stays in the page.
 //
 //   known() -> { camera, microphone, cameras, microphones, codes, angle }      at once, as far as the browser says it
-//        camera, microphone   'prompt', 'granted' or 'denied'; 'unable' where neither the app nor the user can change that there is none for a
-//                             page: one that is not safe, that is in another which keeps it to itself, or a browser without
+//        camera, microphone   whether the page may use them, as page_capture_access.mjs has it
 //        cameras              [{ id, name, facing: 'user' | 'environment', isBuiltIn, abilities }], those that look away from the user first.
 //                             A browser does not say which there are before the user allows it. Then these are what a page may ask for
 //        abilities            what is known of a camera only once it was opened, see `abilitiesOf`
@@ -20,11 +19,10 @@
 //   codesSeen({ camera, formats }, call)              tells { codes: [{ text, format, corners }] } while there are any, and once when there are none any more;
 //                             corners are from 0 to 1 of the picture
 
+import { MediaPictures } from './page_media_pictures.mjs';
 import { Reply } from './page_services.mjs';
 
 const refusal = (message, name) => new DOMException(message, name);
-/** How many pictures the app may have before it gives one back. */
-const MOST_PICTURES = 2;
 /** Between two looks for codes: a look takes longer than a picture. */
 const CODES_EVERY_MS = 100;
 
@@ -57,51 +55,25 @@ function facingOf(device) {
 }
 
 export class Cameras {
-  constructor(pictures) {
+  constructor(pictures, access) {
     this._pictures = pictures;
-    this._access = { camera: 'prompt', microphone: 'prompt' };
-    this._devices = [];
+    this._access = access;
     this._abilities = new Map();
     this._facing = new Map();
     this._codes = [];
     this._open = new Map();
-    this._listeners = new Set();
   }
 
   async prepare() {
-    if (!this._isAble('camera') && !this._isAble('microphone')) return;
-    const changed = () => this._changed();
-    await Promise.all(['camera', 'microphone'].map(async (name) => {
-      try {
-        const status = await navigator.permissions.query({ name });
-        this._access[name] = status.state;
-        status.onchange = () => {
-          this._access[name] = status.state;
-          changed();
-        };
-      } catch { /* Some browsers do not say. Then what the user answers is what is known. */ }
-    }));
     this._codes = await globalThis.BarcodeDetector?.getSupportedFormats().catch(() => []) ?? [];
-    await this._look();
-    navigator.mediaDevices.addEventListener('devicechange', changed);
+    await this._access.prepare();
     screen.orientation?.addEventListener('change', () => this._tell());
   }
-
-  _isAble(name) {
-    const policy = document.permissionsPolicy ?? document.featurePolicy;
-    return Boolean(navigator.mediaDevices?.getUserMedia) && policy?.allowsFeature(name) !== false;
-  }
-
-  async _look() { this._devices = await navigator.mediaDevices.enumerateDevices(); }
-  async _changed() {
-    await this._look();
-    this._tell();
-  }
-  _tell() { for (const tell of this._listeners) tell(); }
+  _tell() { for (const tell of this._access.listeners) tell(); }
 
   known() {
-    const access = (name) => (this._isAble(name) ? this._access[name] : 'unable');
-    const cameras = this._devices.filter((device) => device.kind === 'videoinput');
+    const { devices } = this._access;
+    const cameras = devices.filter((device) => device.kind === 'videoinput');
     // Without a permission a device has no number and no name, and one stands for all.
     const areNamed = cameras.some((device) => device.deviceId);
     const facings = isHeld() ? ['environment', 'user'] : ['user'];
@@ -109,41 +81,28 @@ export class Cameras {
       ? cameras.map((device) => ({ id: device.deviceId, name: device.label, facing: this._facing.get(device.deviceId) ?? facingOf(device), isBuiltIn: !/\busb\b|\bvirtual\b/i.test(device.label) }))
       : cameras.length > 0 ? facings.map((facing) => ({ id: facing, name: '', facing, isBuiltIn: true })) : [];
     return {
-      camera: access('camera'), microphone: access('microphone'), codes: this._codes, angle: angle(),
+      camera: this._access.state('camera'), microphone: this._access.state('microphone'), codes: this._codes, angle: angle(),
       cameras: listed.map((camera) => ({ ...camera, abilities: this._abilities.get(camera.id) })).sort((a, b) => a.facing.localeCompare(b.facing)),
-      microphones: this._devices.filter((device) => device.kind === 'audioinput').map((device) => ({ id: device.deviceId || 'microphone', name: device.label })),
+      microphones: devices.filter((device) => device.kind === 'audioinput').map((device) => ({ id: device.deviceId || 'microphone', name: device.label })),
     };
   }
 
   changes(values, call) {
     return new Promise((ended) => {
       const tell = () => call.tell(this.known());
-      this._listeners.add(tell);
+      this._access.listeners.add(tell);
       call.signal.addEventListener('abort', () => {
-        this._listeners.delete(tell);
+        this._access.listeners.delete(tell);
         ended();
       });
     });
   }
 
-  async _ask(name, constraints) {
-    if (!this._isAble(name)) throw refusal(`This page may not use the ${name}: it must be served by https, and by itself`, 'SecurityError');
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      this._access[name] = 'granted';
-      await this._look();
-      return stream;
-    } catch (error) {
-      if (error.name === 'NotAllowedError') this._access[name] = 'denied';
-      throw error;
-    } finally { this._tell(); }
-  }
-
   async ask({ microphone }) {
     const name = microphone ? 'microphone' : 'camera';
-    if (this._access[name] === 'granted' && this._isAble(name)) return true;
+    if (this._access.state(name) === 'granted') return true;
     try {
-      const stream = await this._ask(name, microphone ? { audio: true } : { video: true });
+      const stream = await this._access.open(name, microphone ? { audio: true } : { video: true });
       for (const track of stream.getTracks()) track.stop();
       return true;
     } catch (error) {
@@ -154,7 +113,7 @@ export class Cameras {
 
   async open({ id, width, height }, call) {
     const which = id === 'user' || id === 'environment' ? { facingMode: { ideal: id } } : { deviceId: { exact: id } };
-    const stream = await this._ask('camera', { video: { ...which, width: width && { ideal: width }, height: height && { ideal: height } } });
+    const stream = await this._access.open('camera', { video: { ...which, width: width && { ideal: width }, height: height && { ideal: height } } });
     const [track] = stream.getVideoTracks();
     const video = document.createElement('video');
     const stop = () => {
@@ -181,27 +140,10 @@ export class Cameras {
         track.onunmute = () => call.tell({ isInterrupted: false });
         call.tell({ width: video.videoWidth, height: video.videoHeight, camera: settings.deviceId ?? id });
         this._tell();
-        this._show(video, call);
+        new MediaPictures(video, this._pictures, call).show();
       });
     } finally { stop(); }
     return undefined;
-  }
-
-  /** Hands over each picture for as long as the call goes on; one that comes while the app has enough is left out. */
-  _show(video, call) {
-    let away = 0;
-    const next = (work) => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback(work) : requestAnimationFrame(work));
-    const show = () => {
-      if (call.signal.aborted) return;
-      if (away < MOST_PICTURES && video.readyState >= 2) {
-        away += 1;
-        const frame = globalThis.VideoFrame ? new VideoFrame(video, { timestamp: Math.round(performance.now() * 1000) }) : video;
-        // The element itself is shown where there is no such thing; it is not to be closed.
-        call.tell(null, { picture: this._pictures.hold(frame, () => { away -= 1; }) });
-      }
-      next(show);
-    };
-    next(show);
   }
 
   _running(number) {

@@ -1,3 +1,4 @@
+@_exported import AVFAudio
 @_exported import CoreMedia
 @_exported import UIKit
 import HostServices
@@ -31,12 +32,14 @@ public struct AVLayerVideoGravity: RawRepresentable, Hashable, Sendable {
     var contents: CALayerContentsGravity { self == .resizeAspectFill ? .resizeAspectFill : self == .resize ? .resize : .resizeAspect }
 }
 
-/// What can go wrong with a camera.
+/// What can go wrong with a camera, or with something to be played.
 public struct AVError: Error, Hashable, Sendable, LocalizedError, CustomNSError {
     public enum Code: Int, Sendable {
         case unknown = -11800, sessionNotRunning = -11803, noDataCaptured = -11805, sessionConfigurationChanged = -11806, deviceWasDisconnected = -11808, deviceNotConnected = -11814
         case deviceInUseByAnotherApplication = -11815, sessionWasInterrupted = -11818, torchLevelUnavailable = -11846, applicationIsNotAuthorizedToUseDevice = -11852
         case unsupportedOutputSettings = -11861, operationNotAllowed = -11862
+        case decodeFailed = -11821, fileFormatNotRecognized = -11828, noImageAtTime = -11832, contentIsUnavailable = -11863, operationNotSupportedForAsset = -11838
+        case serverIncorrectlyConfigured = -11850, failedToLoadMediaData = -11849
         /// For `catch AVError.unknown`.
         public static func ~= (code: Self, error: any Error) -> Bool { (error as? AVError)?.code == code }
     }
@@ -55,6 +58,19 @@ public struct AVError: Error, Hashable, Sendable, LocalizedError, CustomNSError 
         }
         self.init(code, failure.message)
     }
+    /// Why the browser plays something no more, or not at all.
+    init(playing failure: HostFailure) {
+        let code: Code = switch failure.name {
+        case "NotFoundError": .contentIsUnavailable
+        case "NetworkError": .failedToLoadMediaData
+        case "EncodingError": .decodeFailed
+        case "NotSupportedError": .fileFormatNotRecognized
+        case "SecurityError": .serverIncorrectlyConfigured
+        case "IndexSizeError": .noImageAtTime
+        default: .unknown
+        }
+        self.init(code, failure.message)
+    }
     public static var errorDomain: String { "AVFoundationErrorDomain" }
     public var errorCode: Int { code.rawValue }
     public var errorDescription: String? { reason }
@@ -67,17 +83,12 @@ public struct AVError: Error, Hashable, Sendable, LocalizedError, CustomNSError 
     public static var applicationIsNotAuthorizedToUseDevice: Code { .applicationIsNotAuthorizedToUseDevice }
     public static var torchLevelUnavailable: Code { .torchLevelUnavailable }
     public static var unsupportedOutputSettings: Code { .unsupportedOutputSettings }
+    public static var decodeFailed: Code { .decodeFailed }
+    public static var fileFormatNotRecognized: Code { .fileFormatNotRecognized }
+    public static var noImageAtTime: Code { .noImageAtTime }
+    public static var contentIsUnavailable: Code { .contentIsUnavailable }
+    public static var serverIncorrectlyConfigured: Code { .serverIncorrectlyConfigured }
     public static var unknown: Code { .unknown }
-}
-
-/// Apps use a session from any thread, and what it does is done on the main one.
-func onMainNow<T>(_ work: @MainActor () -> T) -> T {
-    withoutActuallyEscaping(work) { work in
-        nonisolated(unsafe) let work = work
-        nonisolated(unsafe) var result: T?
-        nowOnMain { result = work() }
-        return result!
-    }
 }
 
 /// What the page says of its cameras.
@@ -101,18 +112,8 @@ func onMainNow<T>(_ work: @MainActor () -> T) -> T {
         listening = HostServices.call("camera.changes") { if case .came(let answer) = $0, let known = try? answer.read(Known.self) { changed(known) } }
     }
 
-    /// Asks the user once, however many want to know.
-    private static var waiting: [Bool: [(Bool) -> Void]] = [:]
-    static func ask(microphone: Bool, _ done: @escaping (Bool) -> Void) {
-        waiting[microphone, default: []].append(done)
-        guard waiting[microphone]!.count == 1 else { return }
-        HostServices.call("camera.ask", ["microphone": microphone]) { result in
-            let isAllowed = (try? result.get().read(Bool.self)) ?? false
-            waiting.removeValue(forKey: microphone)?.forEach { $0(isAllowed) }
-        }
-    }
-    /// When the user is not being asked.
-    static func whenAnswered(_ work: @escaping () -> Void) { if waiting[false] != nil { waiting[false]!.append { _ in work() } } else { work() } }
+    static func ask(microphone: Bool, _ done: @escaping (Bool) -> Void) { _CaptureAccess.ask(microphone: microphone, done) }
+    static func whenAnswered(_ work: @escaping () -> Void) { _CaptureAccess.whenAnswered(work) }
 }
 
 /// A point on the picture as it is seen, from the top left, and the same for the sensor, which counts from its own: held upright, it lies on its side.
