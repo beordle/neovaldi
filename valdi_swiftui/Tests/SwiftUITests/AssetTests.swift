@@ -109,6 +109,48 @@ import Testing
         #expect(!made.contains("paper") && !made.contains("empty"))
     }
 
+    @Test func aDrawingIsAsLargeAsABrowserHasIt() {
+        let folder = Folder()
+        let drawings = ["units": (#"width="1in" height="48pt""#, [96, 64]), "metric": (#"width="25.4mm" height="2.54cm""#, [96, 96]), "font": (#"width="2em" height="1e1""#, [32, 10]),
+                        "percent": (#"width="100%" height="100%" viewBox="0 0 24 12""#, [24, 12]), "one": (#"width="48" viewBox="0 0 24 12""#, [48, 24]),
+                        "wrong": (#"viewBox="0 0 100% 100%""#, []), "nothing": (#"viewBox="0 0 0 5""#, []), "unknown": (#"width="3foo" height="NaN""#, [])]
+        for (name, drawing) in drawings {
+            folder.write("A.xcassets/\(name).imageset/Contents.json", #"{"images":[{"idiom":"universal","filename":"d.svg"}]}"#)
+            folder.write("A.xcassets/\(name).imageset/d.svg", #"<svg xmlns="http://www.w3.org/2000/svg" \#(drawing.0)/>"#)
+        }
+        // What one of them does not say is no reason to be without the others.
+        let said = folder.compile("A.xcassets"), catalog = _AssetCatalog.of(folder.bundle)
+        for (name, drawing) in drawings {
+            #expect((catalog.picture(name, around()).map { [$0.image.width, $0.image.height] } ?? []) == drawing.1, "\(name)")
+            #expect(said.contains("\(name).imageset/d.svg") == drawing.1.isEmpty, "\(name)")
+        }
+    }
+
+    @Test func aGroupMayHaveAnyName() {
+        let folder = Folder(), color = #"{"colors":[\#(Self.color("1", "1", "1"))]}"#
+        folder.write("A.xcassets/v1.0/ok.colorset/Contents.json", color)
+        folder.write("A.xcassets/Icons.old/Contents.json", #"{"properties":{"provides-namespace":true}}"#)
+        folder.write("A.xcassets/Icons.old/ok.colorset/Contents.json", color)
+        folder.write("A.xcassets/heart.symbolset/Contents.json", "{}")
+        let said = folder.compile("A.xcassets"), catalog = _AssetCatalog.of(folder.bundle)
+        #expect(catalog.color("ok") != nil && catalog.color("Icons.old/ok") != nil)
+        #expect(said.contains("heart.symbolset: this kind") && !said.contains("v1.0") && !said.contains("Icons.old:"))
+    }
+
+    @Test func everySymbolCanBeCompiled() {
+        let folder = Folder(), color = #"{"colors":[\#(Self.color("1", "1", "1"))]}"#
+        // Three that mean something else in Swift, one that is called as its neighbor's folder, one without a letter, and two that need quotes.
+        for name in ["self", "init", "Protocol/b", "1a", "1a/x", "★", "Self/a", "default"] { folder.write("A.xcassets/\(name).colorset/Contents.json", color) }
+        for name in ["1a", "Self", "Protocol"] { folder.write("A.xcassets/\(name)/Contents.json", #"{"properties":{"provides-namespace":true}}"#) }
+        let said = folder.compile("A.xcassets", "--swift", folder.url.appendingPathComponent("Assets.swift").path), made = folder.text("Assets.swift")
+        for part in ["UIKit.UIColor(resource: ColorResource.`Self`.a)", "SwiftUI.Color(ColorResource.`default`)", "enum `Self` {", "static let _1a = "] { #expect(made.contains(part), "\(part)") }
+        for part in ["`self`", "`init`", "Protocol", "static let _ ="] { #expect(!made.contains(part), "\(part)") }
+        for name in ["self", "init", "Protocol/b", "1a/x", "★"] { #expect(said.contains("warning: \(name): "), "\(name)") }
+        // They are there by their names.
+        let catalog = _AssetCatalog.of(folder.bundle)
+        #expect(catalog.color("1a/x") != nil && catalog.color("★") != nil && catalog.color("self") != nil)
+    }
+
     @Test func viewsShowWhatTheColorSchemeAsksFor() {
         let folder = Self.catalog()
         _ = folder.compile("A.xcassets")

@@ -4,7 +4,7 @@
     compile_assets.py <bundle folder> <catalog.xcassets>... [--swift <file>] [--module]
 
 writes `<bundle folder>/Assets.catalog`: the pictures, and `index.json`, which says what there is under which name. The folder is
-the app's own, beside its program, or that of a package's resources (`Package_Target.resources`). Nothing is written when an
+the app's own, beside its program, or that of a package's resources (`<package>_<target>.bundle`). Nothing is written when an
 option or a catalog is wrong.
 
 `--swift` also writes the names as Xcode makes them for the compiler: `Color.name`, `Image(.name)`, `UIImage(resource: .name)`.
@@ -41,9 +41,23 @@ TAKEN = {
                | SYSTEM_COLORS,
     "UIImage": {"add", "remove", "actions", "checkmark", "strokedCheckmark"},
 }
+# Kinds of assets that a page has no use for: the icon of a web app is its page's.
+UNSEEN = {".appiconset", ".solidimagestack", ".launchimage"}
+# The other kinds that Xcode knows. Any other folder is a group, whatever dots are in its name.
+UNSUPPORTED = {
+    ".symbolset", ".dataset", ".arimageset", ".arobject", ".arresourcegroup", ".brandassets", ".complicationset", ".cubetextureset", ".gcdashboardimage",
+    ".gcleaderboard", ".gcleaderboardset", ".iconset", ".imagestack", ".imagestacklayer", ".mipmapset", ".solidimagestacklayer", ".spriteatlas", ".sticker",
+    ".stickerpack", ".stickersequence", ".stickersiconset", ".textureset",
+}
+# How many pixels a browser makes of the units that a drawing may be measured in. Those of a font are of the one that it has without a style.
+UNITS = {"": 1, "px": 1, "in": 96, "cm": 96 / 2.54, "mm": 96 / 25.4, "q": 96 / 101.6, "pt": 4 / 3, "pc": 16, "em": 16, "rem": 16, "ex": 8}
 KEYWORDS = set("associatedtype class deinit enum extension fileprivate func import init inout internal let open operator private protocol public rethrows static struct "
                "subscript typealias var break case continue default defer do else fallthrough for guard if in repeat return switch where while as catch false is nil self "
-               "super throw throws true try Type Protocol".split())
+               "super throw throws true try Type Protocol Self Any".split())
+
+
+# After a point these always mean the type itself or its initializer, quoted or not: nobody could write such a symbol.
+UNREACHABLE = {"self", "init", "Type", "Protocol"}
 
 
 class Problems:
@@ -119,7 +133,7 @@ def is_turned(exif):
 
 
 def svg_size(content):
-    """In points, or None if the drawing does not say it."""
+    """In points, which are the pixels of a page, or None if the drawing does not say it."""
     # What a drawing brings in from elsewhere is no business of a size, and is a way to fill the memory.
     if b"<!ENTITY" in content:
         return None
@@ -129,16 +143,19 @@ def svg_size(content):
         return None
 
     def length(text):
-        match = re.fullmatch(r"\s*([0-9.]+)\s*(px|pt|)\s*", text or "")
-        return float(match.group(1)) if match else None
+        match = re.fullmatch(r"\s*\+?([0-9]+\.?[0-9]*|\.[0-9]+)(e[+-]?[0-9]{1,2})?\s*([a-z]*)\s*", text or "", re.IGNORECASE)
+        unit = UNITS.get(match.group(3).lower()) if match else None
+        return float(match.group(1) + (match.group(2) or "")) * unit if unit else None
 
     width, height = length(root.get("width")), length(root.get("height"))
     if not width or not height:
         box = re.split(r"[\s,]+", (root.get("viewBox") or "").strip())
-        if len(box) != 4:
+        across, down = (length(box[2]), length(box[3])) if len(box) == 4 else (None, None)
+        if not across or not down:
             return None
-        width, height = float(box[2]), float(box[3])
-    return (width, height) if width > 0 and height > 0 else None
+        # One side that is said gives the other.
+        width, height = width or (height * across / down if height else across), height or (width * down / across if width else down)
+    return width, height
 
 
 # MARK: Colors
@@ -219,14 +236,13 @@ class Catalog:
                 self.image(place, name)
             elif place.suffix == ".colorset":
                 self.color(place, name)
-            elif place.suffix in ("", ".xcassets"):
+            elif place.suffix in UNSEEN:
+                continue
+            elif place.suffix in UNSUPPORTED:
+                self.problems(place, "this kind of asset is not supported")
+            else:
                 properties = self.contents(place).get("properties", {})
                 self.read(place, f"{namespace}{place.name}/" if properties.get("provides-namespace") else namespace)
-            elif place.suffix == ".appiconset" or place.suffix == ".solidimagestack" or place.suffix == ".launchimage":
-                # The icon of a web app is its page's.
-                continue
-            else:
-                self.problems(place, "this kind of asset is not supported")
 
     def contents(self, place):
         file = place / "Contents.json"
@@ -269,6 +285,9 @@ class Catalog:
             size = picture_size(content)
             if size is None and kind == ".svg":
                 size, is_vector = svg_size(content), True
+                if size is None:
+                    self.problems(file, "does not say how large it is, or cannot be read")
+                    continue
             if size is None:
                 self.problems(file, f"a page does not show a picture of this kind ({kind.lstrip('.') or 'no extension'})")
                 continue
@@ -360,18 +379,31 @@ def quoted(name):
 
 
 def tree(names, ending, problems):
-    """The symbols of the assets: a name for each, and a tree for each namespace."""
+    """The symbols of the assets: a name for each, and a tree for each namespace. What would be called as something before it gets none."""
     root = {}
     for name in sorted(names):
         *spaces, last = name.split("/")
         place = root
         for space in spaces:
-            place = place.setdefault(type_name(space), {})
-        made = symbol(last, ending)
-        if made in place:
-            problems(name, f"has the same symbol as {place[made]}, .{made}, and gets none")
+            if type_name(space) in UNREACHABLE:
+                problems(name, f"Swift has another meaning for .{type_name(space)}, its folder, and so it gets no symbol")
+                break
+            inner = place.setdefault(type_name(space), {})
+            if isinstance(inner, str):
+                problems(name, f"its folder has the same symbol as {inner}, .{type_name(space)}, and so it gets none")
+                break
+            place = inner
         else:
-            place[made] = name
+            made = symbol(last, ending)
+            if made in UNREACHABLE:
+                problems(name, f"Swift has another meaning for .{made}, and so it gets no symbol")
+            elif made == "_":
+                problems(name, "has nothing in its name that a symbol can be made of, and gets none")
+            elif made in place:
+                other = place[made] if isinstance(place[made], str) else "a folder"
+                problems(name, f"has the same symbol as {other}, .{made}, and gets none")
+            else:
+                place[made] = name
     return root
 
 
@@ -383,11 +415,11 @@ def swift(catalog, is_module, problems):
         made = []
         for name, value in entries.items():
             if isinstance(value, dict):
-                inside = put(value, member, path=f"{path}.{name}", indent=indent + "    ") if nests else []
+                inside = put(value, member, path=f"{path}.{quoted(name)}", indent=indent + "    ") if nests else []
                 if inside:
                     made += [f"{indent}enum {quoted(name)} {{", *inside, f"{indent}}}"]
             elif name not in taken:
-                made.append(indent + member(quoted(name), f"{path}.{name}", json.dumps(value, ensure_ascii=False)))
+                made.append(indent + member(quoted(name), f"{path}.{quoted(name)}", json.dumps(value, ensure_ascii=False)))
         return made
 
     def extension(head, body):
@@ -419,9 +451,9 @@ def main():
     made = Catalog(problems)
     for catalog in given.catalogs:
         made.read(catalog)
+    text = swift(made, given.module, problems) if given.swift else None
     folder = made.write(given.bundle)
     if given.swift:
-        text = swift(made, given.module, problems)
         # A file that is as it was does not have the app compiled again.
         if not given.swift.exists() or given.swift.read_text(encoding="utf-8") != text:
             given.swift.parent.mkdir(parents=True, exist_ok=True)
