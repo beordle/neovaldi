@@ -44,6 +44,7 @@ const { Sound } = await import('../web/page_sound.mjs');
 const { Speech } = await import('../web/page_speech.mjs');
 const { Documents } = await import('../web/page_documents.mjs');
 const { Pictures } = await import('../web/page_pictures.mjs');
+const { Services } = await import('../web/page_services.mjs');
 
 const later = () => new Promise((go) => { setTimeout(go, 5); });
 /** One that is open, what it told, and the way to end it. */
@@ -214,14 +215,125 @@ test('a text is spoken once a voice begins, and by nobody if there is none', asy
   await over;
 });
 
-test('a file is shown over the page, and nothing in it runs', async () => {
+test('texts of several are spoken one after the other', async (t) => {
+  // A queue as browsers have it: one for the page, and `cancel` empties it.
+  const queue = [];
+  globalThis.speechSynthesis = Object.assign(new EventTarget(), {
+    getVoices: () => [], paused: false, cancels: 0, pauses: 0,
+    speak(utterance) { queue.push(utterance); if (queue.length === 1) utterance.onstart(); },
+    cancel() { this.cancels += 1; for (const utterance of queue.splice(0)) utterance.onerror({ error: 'canceled' }); },
+    pause() { this.pauses += 1; }, resume() {},
+  });
+  const synthesis = globalThis.speechSynthesis;
+  const end = () => queue.shift().onend();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const next = async () => { for (let i = 0; i < 20; i += 1) await null; };
+  const speech = new Speech(new Sound());
+  const calls = {};
+  const speak = (number, text) => {
+    const control = new AbortController();
+    calls[number] = { control, told: [], isOver: false };
+    speech.speak({ text }, { number, signal: control.signal, tell: ({ what }) => calls[number].told.push(what) }).then(() => { calls[number].isOver = true; });
+  };
+  speak(1, 'a long one');
+  speak(2, 'another');
+  speak(3, 'the last');
+  await next();
+  // It is not without a voice for as long as it waits.
+  t.mock.timers.tick(10000);
+  await next();
+  assert.deepEqual([queue.map(({ text }) => text), synthesis.cancels, calls[1].isOver, calls[2].told], [['a long one'], 0, false, []]);
+  speech.pause({ speech: 2 });
+  assert.equal(synthesis.pauses, 0);
+  speech.pause({ speech: 1 });
+  assert.equal(synthesis.pauses, 1);
+  // One that waits is not wanted any more: nothing is heard of that.
+  calls[2].control.abort();
+  await next();
+  assert.deepEqual([calls[2].isOver, synthesis.cancels, queue.length], [true, 0, 1]);
+  calls[1].control.abort();
+  await next();
+  assert.deepEqual([calls[1].isOver, synthesis.cancels, queue.map(({ text }) => text), calls[3].told], [true, 1, ['the last'], ['started']]);
+  end();
+  await next();
+  assert.ok(calls[3].isOver);
+  // The end of a call that is over stops nobody else's.
+  speak(4, 'one more');
+  await next();
+  calls[3].control.abort();
+  assert.deepEqual([synthesis.cancels, queue.length], [1, 1]);
+});
+
+test('the context runs only while something goes through it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const node = () => ({ connect: (to) => to, disconnect() {}, gain: {}, pan: {} });
+  class Context extends EventTarget {
+    state = 'suspended';
+    destination = node();
+    async resume() { this.become('running'); }
+    async suspend() { this.become('suspended'); }
+    become(state) { this.state = state; this.dispatchEvent(new Event('statechange')); }
+    createMediaElementSource() { return node(); }
+    createGain() { return node(); }
+    createStereoPanner() { return node(); }
+    createChannelSplitter() { return node(); }
+    createAnalyser() { return node(); }
+  }
+  globalThis.AudioContext = Context;
+  const next = async () => { for (let i = 0; i < 20; i += 1) await null; };
+  const sound = new Sound();
+  const players = new Players({}, new Pictures(), sound);
+  const ending = new AbortController();
+  players.open({ url: 'data:a', pan: 1 }, { number: 1, signal: ending.signal, content: new Uint8Array(), tell() {} });
+  await next();
+  const state = async () => {
+    await next();
+    t.mock.timers.tick(1500);
+    await next();
+    return sound.context.state;
+  };
+  assert.equal(await state(), 'suspended');
+  players.play({ player: 1, rate: 1 });
+  assert.equal(await state(), 'running');
+  players.pause({ player: 1 });
+  await next();
+  assert.equal(sound.context.state, 'running');
+  assert.equal(await state(), 'suspended');
+  players.play({ player: 1, rate: 1 });
+  assert.equal(await state(), 'running');
+  elements.at(-1).end();
+  assert.equal(await state(), 'suspended');
+  players.play({ player: 1, rate: 1 });
+  ending.abort();
+  assert.equal(await state(), 'suspended');
+});
+
+test('a file that cannot be played is let go of', async (t) => {
+  fails = (element) => {
+    element.error = { code: 4, message: 'no' };
+    element.tell('error');
+    return true;
+  };
+  const urls = new Set();
+  t.mock.method(URL, 'createObjectURL', () => { urls.add('blob:1'); return 'blob:1'; });
+  t.mock.method(URL, 'revokeObjectURL', (url) => urls.delete(url));
+  const answers = [];
+  const services = new Services((...answer) => answers.push(answer), new Pictures(), { player: new Players({ read: () => new Uint8Array(20) }, new Pictures(), new Sound()) });
+  for (const [number, name] of ['open', 'look', 'picture'].entries()) services.call(number + 1, `player.${name}`, { path: '/a.mov' });
+  await later();
+  assert.deepEqual([answers.map(([, kind]) => kind), urls.size], [[2, 2, 2], 0]);
+  fails = undefined;
+});
+
+test('a file is shown over the page', async () => {
   let frame;
   page.body.append = (made) => { frame = made; };
+  // What becomes of a page of HTML only a browser says: media_check.mjs.
   const documents = new Documents({ read: () => new Uint8Array([60]) });
   assert.deepEqual(documents.known(), { showsPDF: false });
   const ending = new AbortController();
-  const over = documents.show({ path: '/a.html', type: 'text/html', title: 'A', place: [1, 2, 30, 40] }, { number: 3, signal: ending.signal });
-  assert.deepEqual([frame.sandbox, frame.title, frame.style.left, frame.style.height], ['', 'A', '1px', '40px']);
+  const over = documents.show({ path: '/a.pdf', type: 'application/pdf', title: 'A', place: [1, 2, 30, 40] }, { number: 3, signal: ending.signal });
+  assert.deepEqual([frame.title, frame.style.left, frame.style.height], ['A', '1px', '40px']);
   documents.move({ document: 3, place: [5, 2, 30, 40] });
   assert.equal(frame.style.left, '5px');
   ending.abort();

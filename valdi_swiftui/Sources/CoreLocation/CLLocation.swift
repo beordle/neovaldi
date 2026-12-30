@@ -28,6 +28,13 @@ public func CLLocationCoordinate2DMake(_ latitude: CLLocationDegrees, _ longitud
 public func CLLocationCoordinate2DIsValid(_ coord: CLLocationCoordinate2D) -> Bool { abs(coord.latitude) <= 90 && abs(coord.longitude) <= 180 }
 public let kCLLocationCoordinate2DInvalid = CLLocationCoordinate2D(latitude: -180, longitude: -180)
 
+/// The floor of a building. The system makes these, and an app does not.
+open class CLFloor: NSObject, @unchecked Sendable {
+    /// 0 for the ground floor.
+    public let level: Int
+    private init(level: Int) { self.level = level }
+}
+
 /// Where the device was, when, and how well that is known. A negative accuracy says that what it belongs to is not known.
 open class CLLocation: NSObject, NSCopying, @unchecked Sendable {
     public let coordinate: CLLocationCoordinate2D
@@ -41,6 +48,8 @@ open class CLLocation: NSObject, NSCopying, @unchecked Sendable {
     public let timestamp: Date
     /// Nil where nobody says.
     public let sourceInformation: CLLocationSourceInformation?
+    /// Nil for a place whose floor is not known: no browser knows it.
+    open var floor: CLFloor? { nil }
 
     public convenience init(latitude: CLLocationDegrees, longitude: CLLocationDegrees) {
         self.init(coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude), altitude: 0, horizontalAccuracy: 0, verticalAccuracy: -1, timestamp: Date())

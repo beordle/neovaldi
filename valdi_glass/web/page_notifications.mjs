@@ -2,8 +2,9 @@
 //
 //   known() -> { state, canBadge }        at once; `state` as in page_permission.mjs
 //   ask() -> state                        has the browser ask the user, if they have not said yet: at once, or with their next touch where the browser wants one
-//   show({ title, body, isSilent, stays, actions, picture }, call)      `actions` are [{ action, title }], and `picture` is a file of the app's. Tells
-//                                         { what: 'opened', action } when the user touches it or one of its buttons, which also brings the page to the front, and
+//   show({ title, body, isSilent, stays, actions, picture }, call)      `actions` are [{ action, title, isQuiet }], and `picture` is a file of the app's. Tells
+//                                         { what: 'opened', action } when the user touches it or one of its buttons, which also brings the page to the front if the
+//                                         button is not quiet, and
 //                                         { what: 'dismissed' } when they put it away and the browser says so. It ends once the notification is gone, and takes
 //                                         it away if nobody wants the call any more
 //   badge({ count })                      the number on the icon of an installed page, 0 for none
@@ -16,9 +17,12 @@ import { Permission } from './page_permission.mjs';
 /** A question that is over sooner than this was never seen by the user. */
 const UNSEEN_MS = 150;
 
+/** What no other page is called. Not by `randomUUID`, which is missing in a page that is not safe, and every page has its notifications. */
+const nameOfPage = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join('-');
+
 export class Notifications {
   constructor(files, sound) {
-    Object.assign(this, { _files: files, _sound: sound, _open: new Map(), _page: crypto.randomUUID(), _last: 0 });
+    Object.assign(this, { _files: files, _sound: sound, _open: new Map(), _page: nameOfPage(), _last: 0 });
     this._permission = new Permission('notifications', () => 'Notification' in globalThis && globalThis.isSecureContext !== false);
   }
 
@@ -27,7 +31,7 @@ export class Notifications {
     if (navigator.serviceWorker) {
       navigator.serviceWorker.addEventListener('message', ({ data, ports }) => {
         if (data?.notification?.page !== this._page) return;
-        // Then it is this page that comes to the front.
+        // Then the worker knows that the page is there.
         ports[0]?.postMessage(true);
         this._open.get(data.notification.number)?.(data);
       });
@@ -55,11 +59,11 @@ export class Notifications {
     if (this.known().state !== 'granted') throw new DOMException('The user does not let this page show notifications', 'NotAllowedError');
     const number = ++this._last;
     const url = picture && await this._asURL(picture);
-    const options = { body, silent: isSilent, requireInteraction: stays, tag: `${this._page} ${number}`, data: { page: this._page, number } };
+    const options = { body, silent: isSilent, requireInteraction: stays, tag: `${this._page} ${number}`, data: { page: this._page, number, quiet: actions.filter(({ isQuiet }) => isQuiet).map(({ action }) => action) } };
     if (url) Object.assign(options, { icon: url, image: url });
     const registration = await navigator.serviceWorker?.getRegistration?.();
     if (call.signal.aborted) return undefined;
-    return registration?.active ? this._showByWorker(registration, title, { ...options, actions }, call) : this._showByPage(title, options, call);
+    return registration?.active ? this._showByWorker(registration, title, { ...options, actions: actions.map(({ action, title: said }) => ({ action, title: said })) }, call) : this._showByPage(title, options, call);
   }
 
   _showByPage(title, options, call) {

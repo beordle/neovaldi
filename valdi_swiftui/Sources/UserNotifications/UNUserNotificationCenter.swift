@@ -76,7 +76,7 @@ open class UNUserNotificationCenter: NSObject, @unchecked Sendable {
     }
 }
 
-/// What an app does with its notifications; the system waits for the answer. An app has one of each two.
+/// What an app does with its notifications; the system waits for the answer. An app has one of each two, and those with a handler are called on the main thread.
 public protocol UNUserNotificationCenterDelegate: NSObjectProtocol {
     /// One came while the app is in front.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void)
@@ -88,11 +88,13 @@ public protocol UNUserNotificationCenterDelegate: NSObjectProtocol {
 extension UNUserNotificationCenterDelegate {
     public func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) { completionHandler([]) }
     public func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        await withCheckedContinuation { answer in userNotificationCenter(center, willPresent: notification) { answer.resume(returning: $0) } }
+        nonisolated(unsafe) let app = self
+        return await withCheckedContinuation { answer in Task { @MainActor in app.userNotificationCenter(center, willPresent: notification) { answer.resume(returning: $0) } } }
     }
     public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping @Sendable () -> Void) { completionHandler() }
     public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        await withCheckedContinuation { answer in userNotificationCenter(center, didReceive: response) { answer.resume() } }
+        nonisolated(unsafe) let app = self
+        await withCheckedContinuation { answer in Task { @MainActor in app.userNotificationCenter(center, didReceive: response) { answer.resume() } } }
     }
 }
 
@@ -219,7 +221,7 @@ open class UNNotificationResponse: NSObject, @unchecked Sendable {
         let picture = content.attachments.first { UTType($0.type)?.conforms(to: .image) == true }
         var values: [String: Any] = ["title": content.title.isEmpty ? content.subtitle : content.title, "body": [content.title.isEmpty ? "" : content.subtitle, content.body].filter { !$0.isEmpty }.joined(separator: "\n"),
                                      "isSilent": isSilent, "stays": content.interruptionLevel == .timeSensitive || content.interruptionLevel == .critical,
-                                     "actions": (category?.actions ?? []).map { ["action": $0.identifier, "title": $0.title] }]
+                                     "actions": (category?.actions ?? []).map { ["action": $0.identifier, "title": $0.title, "isQuiet": !$0.options.contains(.foreground)] as [String: Any] }]
         if let picture { values["picture"] = picture.url.path }
         // One of the same name that is still there goes.
         shown.removeAll { $0.notification.request.identifier == request.identifier }

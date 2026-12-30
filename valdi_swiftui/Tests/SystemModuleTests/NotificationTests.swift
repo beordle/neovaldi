@@ -1,3 +1,4 @@
+import CoreTransferable
 import Foundation
 import HostServices
 import Testing
@@ -83,11 +84,12 @@ extension SystemModules {
         @Test func anAppInFrontSaysWhatIsShown() async throws {
             let page = page(), heard = Heard()
             center.delegate = heard
-            center.setNotificationCategories([UNNotificationCategory(identifier: "tea", actions: [UNNotificationAction(identifier: "later", title: "Later")], intentIdentifiers: [], options: .customDismissAction)])
+            center.setNotificationCategories([UNNotificationCategory(identifier: "tea", actions: [UNNotificationAction(identifier: "later", title: "Later"), UNNotificationAction(identifier: "open", title: "Open", options: .foreground)], intentIdentifiers: [], options: .customDismissAction)])
             try await center.add(request("a"))
             await soon { !page.asked("notifications.show").isEmpty }
             #expect(heard.said == ["will a"] && page.asked("notifications.show")[0].values["isSilent"] as? Bool == true)
-            #expect((page.asked("notifications.show")[0].values["actions"] as? [[String: String]]) == [["action": "later", "title": "Later"]])
+            let actions = page.asked("notifications.show")[0].values["actions"] as? [[String: Any]] ?? []
+            #expect(actions.map { $0["action"] as? String } == ["later", "open"] && actions.map { $0["isQuiet"] as? Bool } == [true, false])
             page.tell("notifications.show", ["what": "dismissed"])
             await soon { heard.said.count > 1 }
             #expect(heard.said.last == "\(UNNotificationDismissActionIdentifier) 7")
@@ -166,6 +168,29 @@ extension SystemModules {
             UIPasteboard.remove(withName: .init("mine"))
             #expect(UIPasteboard(name: .init("mine"), create: false) == nil && one.string == nil)
             #expect(UIPasteboard.withUniqueName().name != UIPasteboard.withUniqueName().name)
+        }
+        @Test func someStaysInTheAppAndSomeGoesAgain() async {
+            let (page, board) = page()
+            let writes = { page.asked("clipboard.write").map { $0.values["text"] as? String } }, before = writes().count
+            board.setItems([["public.utf8-plain-text": "code"]], options: [.localOnly: true])
+            #expect(board.string == "code" && writes().count == before)
+            board.setItems([["public.utf8-plain-text": "code"]], options: [.localOnly: NSNumber(value: true), .expirationDate: Date(timeIntervalSinceNow: 0.03)])
+            #expect(board.string == "code")
+            await soon { board.string == nil }
+            #expect(board.string == nil && writes().count == before)
+
+            board.setObjects(["a", "b"], localOnly: false, expirationDate: Date(timeIntervalSinceNow: 0.03))
+            #expect(board.strings == ["a", "b"] && writes().last == "a\nb")
+            await soon { board.string == nil }
+            #expect(board.string == nil && writes().last == "")
+            // What was copied since then stays.
+            board.setItems([["public.utf8-plain-text": "short"]], options: [.expirationDate: Date(timeIntervalSinceNow: 0.03)])
+            board.setObjects([URL(string: "https://example.com")!])
+            try? await Task.sleep(for: .milliseconds(80))
+            #expect(board.url?.host == "example.com" && writes().last == "https://example.com")
+            board.setItemProviders([NSItemProvider(object: "given" as NSString)], localOnly: true, expirationDate: nil)
+            await soon { board.string == "given" }
+            #expect(board.string == "given" && writes().last == "https://example.com")
         }
         @Test func pastingAsksThePage() async throws {
             let (page, board) = page()

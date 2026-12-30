@@ -135,6 +135,7 @@ open class UNNotification: NSObject, @unchecked Sendable {
     init(_ request: UNNotificationRequest, _ date: Date) { (self.request, self.date) = (request, date) }
 }
 
+/// Without `foreground` the page hears of the action where it is, and does not come to the front.
 public struct UNNotificationActionOptions: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }

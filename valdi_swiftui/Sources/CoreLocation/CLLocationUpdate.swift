@@ -11,6 +11,9 @@ public struct CLLocationUpdate: Sendable {
     public internal(set) var authorizationRequestInProgress = false
     public internal(set) var locationUnavailable = false
     public var accuracyLimited: Bool { false }
+    /// A page may know where it is for as long as it is there, and needs no session for it.
+    public var insufficientlyInUse: Bool { false }
+    public var serviceSessionRequired: Bool { false }
     /// What a page is told goes on when it does not move.
     public var stationary: Bool { false }
     @available(*, deprecated, renamed: "stationary") public var isStationary: Bool { stationary }
@@ -88,6 +91,8 @@ public final class CLServiceSession: Sendable {
         public internal(set) var authorizationDenied = false, authorizationRestricted = false, authorizationRequestInProgress = false, alwaysAuthorizationDenied = false
         public var authorizationDeniedGlobally: Bool { false }
         public var fullAccuracyDenied: Bool { false }
+        public var insufficientlyInUse: Bool { false }
+        public var serviceSessionRequired: Bool { false }
     }
     /// How it stands, and again each time that this is another.
     public final class Diagnostics: AsyncSequence, Sendable {

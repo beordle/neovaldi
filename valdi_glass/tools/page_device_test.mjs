@@ -2,7 +2,9 @@
 //   node --test valdi_glass/tools/page_device_test.mjs
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 const permissions = {};
 class Status extends EventTarget {
@@ -216,6 +218,55 @@ test('a notification is shown when the user allows it, answers, and goes away', 
   other.control.abort();
   await going;
   assert.ok(shown[1].isClosed);
+});
+
+test('a page that is not safe starts all the same', async () => {
+  const { randomUUID } = crypto;
+  // As browsers have it there.
+  Object.defineProperty(Object.getPrototypeOf(crypto), 'randomUUID', { value: undefined, configurable: true });
+  globalThis.isSecureContext = false;
+  const [one, other] = [new Notifications({}, {}), new Notifications({}, {})];
+  await one.prepare();
+  assert.equal(one.known().state, 'unable');
+  assert.notEqual(one._page, other._page);
+  globalThis.isSecureContext = true;
+  Object.defineProperty(Object.getPrototypeOf(crypto), 'randomUUID', { value: randomUUID, configurable: true });
+});
+
+test('a button of a notification brings the page to the front only if it is to', async () => {
+  const listeners = {};
+  let pages = [];
+  const opened = [];
+  const worker = { location: 'https://app.example/sw.js', clients: { matchAll: async () => pages, openWindow: async (url) => opened.push(url) }, addEventListener: (name, hear) => { listeners[name] = hear; } };
+  runInNewContext(readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8'), { self: worker, URL, Set, MessageChannel, setTimeout, Promise });
+  const browserWorker = Object.assign(new EventTarget(), { startMessages() {}, getRegistration: async () => ({ active: true, showNotification: async (title, options) => { shown = { ...options, close() {} }; }, getNotifications: async () => [] }) });
+  let shown;
+  Notification.permission = 'granted';
+  browser.serviceWorker = browserWorker;
+  const service = new Notifications({}, {});
+  await service.prepare();
+  const heard = [];
+  let focused = 0;
+  for (const [action, isSeen] of [['done', 0], ['open', 1], ['', 1]]) {
+    const one = listener();
+    service.show({ title: 'a', actions: [{ action: 'done', title: 'Done', isQuiet: true }, { action: 'open', title: 'Open', isQuiet: false }] }, one);
+    await soon();
+    assert.deepEqual(shown.actions, [{ action: 'done', title: 'Done' }, { action: 'open', title: 'Open' }]);
+    pages = [{ focus: async () => { focused += 1; }, postMessage: (data, ports) => browserWorker.dispatchEvent(Object.assign(new Event('message'), { data, ports })) }];
+    focused = 0;
+    let done;
+    listeners.notificationclick({ notification: shown, action, waitUntil: (work) => { done = work; } });
+    await done;
+    heard.push(...one.told);
+    assert.equal(focused, isSeen, action);
+  }
+  assert.deepEqual(heard, [{ what: 'opened', action: 'done' }, { what: 'opened', action: 'open' }, { what: 'opened' }]);
+  pages = [];
+  let done;
+  listeners.notificationclick({ notification: shown, action: 'done', waitUntil: (work) => { done = work; } });
+  await done;
+  assert.deepEqual(opened, ['./']);
+  delete browser.serviceWorker;
 });
 
 test('the clipboard is read when it is asked for, and what the user pastes is told', async () => {

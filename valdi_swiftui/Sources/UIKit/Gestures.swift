@@ -3,11 +3,21 @@ import CoreGraphics
 /// A method that is called by its name in Objective-C. There is none here, so it holds the method itself:
 /// `Selector(Coordinator.handleTap(_:))` in place of `#selector`.
 public struct Selector {
-    let call: @MainActor (Any, UIGestureRecognizer) -> Void
+    let call: @MainActor (Any, [Any?]) -> Void
     public init<Target, Sender>(_ method: @escaping @MainActor (Target) -> (Sender) -> Void) {
-        call = { target, sender in
-            guard let target = target as? Target, let sender = sender as? Sender else { return }
+        call = { target, given in
+            guard let target = target as? Target, let sender = given[0] as? Sender else { return }
             method(target)(sender)
+        }
+    }
+    /// One that is told what came of something, such as `image(_:didFinishSavingWithError:contextInfo:)`.
+    public init<Target, Thing, Failure, Context>(_ method: @escaping @MainActor (Target) -> (Thing, Failure, Context) -> Void) {
+        call = { target, given in
+            // Either kind of pointer is the same thing for Objective-C, which also gives none where a method does not expect that: here that is one to nowhere.
+            let pointer = given[2] as? UnsafeMutableRawPointer
+            let context = given[2] as? Context ?? UnsafeRawPointer(pointer) as? Context ?? UnsafeRawPointer(bitPattern: 1) as? Context ?? UnsafeMutableRawPointer(bitPattern: 1) as? Context
+            guard let target = target as? Target, let thing = given[0] as? Thing, let failure = given[1] as? Failure, let context else { return }
+            method(target)(thing, failure, context)
         }
     }
 }
@@ -98,7 +108,7 @@ public struct _Touches {
     final func want() { isReady = true }
     final func become(_ state: State) {
         self.state = state
-        if let target, let action { action.call(target, self) }
+        if let target, let action { action.call(target, [self]) }
         _changed()
     }
     /// For a recognizer that acts by itself.

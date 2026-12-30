@@ -44,6 +44,38 @@ extension SystemModules {
             texts.send("onTap", to: "Send")
             #expect(texts.backend.handedOver.map(\.content) == ["a\nb"])
         }
+        private final class Saver: NSObject {
+            var told: [String] = []
+            func image(_ image: UIImage, didFinishSavingWithError error: Error?, contextInfo: UnsafeRawPointer) { told.append("image \((error as NSError?)?.code ?? 0) \(contextInfo == UnsafeRawPointer(bitPattern: 8))") }
+            func video(_ path: NSString, didFinishSavingWithError error: NSError?, contextInfo: UnsafeMutableRawPointer?) { told.append("video \(error?.code ?? 0) \(contextInfo == nil)") }
+        }
+        @Test func aPhotoIsSavedByTheUser() async throws {
+            let page = FakePage(), saver = Saver(), image = UIImage(data: onePixel)!
+            page.files["pictures.encode"] = { _, _ in Data([1, 2]) }
+            let selector = Selector(Saver.image)
+            UIImageWriteToSavedPhotosAlbum(image, saver, selector, UnsafeMutableRawPointer(bitPattern: 8))
+            let asked = page.asked("files.handOver")[0].values, path = try #require(asked["path"] as? String)
+            #expect(asked["shares"] as? Bool == true && path.hasSuffix(".jpeg") && FileManager.default.fileExists(atPath: path) && saver.told.isEmpty)
+            page.end("files.handOver", true)
+            await soon { saver.told.count == 1 }
+            #expect(!FileManager.default.fileExists(atPath: path))
+            UIImageWriteToSavedPhotosAlbum(image, saver, selector, nil)
+            page.end("files.handOver", false)
+            await soon { saver.told.count == 2 }
+            UISaveVideoAtPathToSavedPhotosAlbum("/none.mov", saver, Selector(Saver.video), nil)
+            await soon { saver.told.count == 3 }
+            #expect(saver.told == ["image 0 true", "image 3072 false", "video 3302 true"] && page.asked("files.handOver").count == 2)
+            let film = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mov")
+            try Data([1]).write(to: film)
+            #expect(UIVideoAtPathIsCompatibleWithSavedPhotosAlbum(film.path) && !UIVideoAtPathIsCompatibleWithSavedPhotosAlbum(film.path + ".txt"))
+            UISaveVideoAtPathToSavedPhotosAlbum(film.path, saver, Selector(Saver.video), nil)
+            page.end("files.handOver", true)
+            await soon { saver.told.count == 4 }
+            // The app's own file stays.
+            #expect(saver.told.last == "video 0 true" && page.asked("files.handOver").last?.values["path"] as? String == film.path && FileManager.default.fileExists(atPath: film.path))
+            try FileManager.default.removeItem(at: film)
+        }
+
         @Test func aFileGoesWhereTheUserWants() async throws {
             let page = FakePage(), model = Model()
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).txt")

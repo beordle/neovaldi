@@ -25,6 +25,8 @@ open class UIPasteboard: NSObject, @unchecked Sendable {
     private var changes = 0
     private var contents: [[String: Any]] = []
     private var listening: HostCall?
+    /// Until when they are there, for those that the app gave a date.
+    private var expiry: Task<Void, Never>?
     private init(_ name: Name) {
         self.name = name
         super.init()
@@ -57,6 +59,33 @@ open class UIPasteboard: NSObject, @unchecked Sendable {
         set {
             keeper.become(newValue)
             keeper.give()
+        }
+    }
+    public struct OptionsKey: RawRepresentable, Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public static let expirationDate = Self(rawValue: "UIPasteboardOptionExpirationDate"), localOnly = Self(rawValue: "UIPasteboardOptionLocalOnly")
+    }
+    /// What may not go to other devices stays in the app: a page cannot ask the system to keep it on this one. At its date everything is taken back, from the system too as
+    /// long as the user did not leave the page; after that a page cannot know whose the contents are.
+    open func setItems(_ items: [[String: Any]], options: [OptionsKey: Any] = [:]) {
+        let isLocal = options[.localOnly] as? Bool ?? (options[.localOnly] as? NSNumber)?.boolValue ?? false
+        keeper.set(items, isLocal, (options[.expirationDate] as? Date) ?? (options[.expirationDate] as? NSDate).map { $0 as Date })
+    }
+    private func set(_ items: [[String: Any]], _ isLocal: Bool, _ expirationDate: Date?) {
+        become(items)
+        if !isLocal { give() } else if name == .general { print("UIPasteboard: what was copied for this device alone is only to be pasted in this app, since a browser cannot tell that to the system") }
+        guard let expirationDate else { return }
+        let change = changes
+        expiry = Task { @MainActor [weak self] in
+            // In steps: a clock may be set, and a computer may sleep.
+            while expirationDate.timeIntervalSinceNow > 0 {
+                try? await Task.sleep(for: .seconds(min(expirationDate.timeIntervalSinceNow, 30)))
+                if Task.isCancelled || self == nil { return }
+            }
+            guard let self, changes == change else { return }
+            become([])
+            if !isLocal { give() }
         }
     }
     open func addItems(_ items: [[String: Any]]) { self.items += items }
@@ -121,8 +150,9 @@ open class UIPasteboard: NSObject, @unchecked Sendable {
     #if !canImport(Darwin)
     open var itemProviders: [NSItemProvider] { items.map(Self.provider) }
     /// Objects that have their forms at once.
-    open func setObjects(_ objects: [any NSItemProviderWriting]) {
-        items = objects.map { object in
+    open func setObjects(_ objects: [any NSItemProviderWriting]) { setObjects(objects, localOnly: false, expirationDate: nil) }
+    open func setObjects(_ objects: [any NSItemProviderWriting], localOnly: Bool, expirationDate: Date?) {
+        keeper.set(objects.map { object in
             switch object {
             case let text as NSString: return [UTType.utf8PlainText.identifier: text as String]
             case let url as NSURL: return [UTType.url.identifier: url as URL]
@@ -132,6 +162,23 @@ open class UIPasteboard: NSObject, @unchecked Sendable {
                 for type in object.writableTypeIdentifiersForItemProvider { _ = object.loadData(withTypeIdentifier: type) { data, _ in if let data { forms.found[type] = data } } }
                 return forms.found
             }
+        }, localOnly, expirationDate)
+    }
+    /// The same for the types of Swift that stand for a class: `String`, `URL`.
+    public func setObjects<T: _ObjectiveCBridgeable>(_ objects: [T]) where T._ObjectiveCType: NSItemProviderWriting { setObjects(objects, localOnly: false, expirationDate: nil) }
+    public func setObjects<T: _ObjectiveCBridgeable>(_ objects: [T], localOnly: Bool, expirationDate: Date?) where T._ObjectiveCType: NSItemProviderWriting {
+        setObjects(objects.map { $0._bridgeToObjectiveC() }, localOnly: localOnly, expirationDate: expirationDate)
+    }
+    /// They are there once all of their forms were loaded.
+    open func setItemProviders(_ itemProviders: [NSItemProvider], localOnly: Bool, expirationDate: Date?) {
+        Task { @MainActor in
+            var items: [[String: Any]] = []
+            for provider in itemProviders {
+                var item: [String: Any] = [:]
+                for type in provider.registeredContentTypes { if let data = try? await provider._data(type) { item[type.identifier] = data } }
+                items.append(item)
+            }
+            keeper.set(items, localOnly, expirationDate)
         }
     }
     private final class Forms: @unchecked Sendable { var found: [String: Any] = [:] }
@@ -183,6 +230,8 @@ open class UIPasteboard: NSObject, @unchecked Sendable {
         let (old, now) = (Set(contents.flatMap(\.keys)), Set(new.flatMap(\.keys)))
         contents = new
         changes += 1
+        expiry?.cancel()
+        expiry = nil
         NotificationCenter.default.post(name: Self.changedNotification, object: self, userInfo: [Self.changedTypesAddedUserInfoKey: now.subtracting(old).sorted(), Self.changedTypesRemovedUserInfoKey: old.subtracting(now).sorted()])
     }
     /// Gives the system what others can read of it: the texts and links, line by line, and the first picture.

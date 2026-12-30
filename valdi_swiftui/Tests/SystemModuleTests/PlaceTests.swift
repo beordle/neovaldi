@@ -90,6 +90,7 @@ extension SystemModules {
             page.tell("location.watch", berlin)
             let found = try await task.value
             #expect(found.last?.location?.coordinate.longitude == 13.405 && found.last?.authorizationDenied == false)
+            #expect(found.last?.insufficientlyInUse == false && found.last?.serviceSessionRequired == false && found.last?.location?.floor?.level == nil)
         }
         @Test func distancesAreThoseOfTheEarth() {
             func at(_ latitude: Double, _ longitude: Double) -> CLLocation { CLLocation(latitude: latitude, longitude: longitude) }

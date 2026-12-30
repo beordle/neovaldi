@@ -1,7 +1,7 @@
 // Files between the user and the files of an app (page_files.mjs), as a service of the page (page_services.mjs).
 //
 //   choose({ accept, multiple }) -> paths    the user chooses files, which become the app's to read; none if they change their mind
-//   handOver({ path, shares })               gives the user a file of the app's
+//   handOver({ path, shares }) -> isGiven    gives the user a file of the app's; false if they change their mind
 //   shareText({ title, text, url })          opens the system's share sheet for a text, a link or both; fails where there is none
 //   move({ paths }) -> isMoved               the user chooses where files of the app's go; false if they change their mind. A browser that does not let a page
 //                                            save where they choose gives them as downloads
@@ -35,13 +35,14 @@ export class FileExchange {
     if (shares && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file] });
-        return;
+        return true;
       } catch (error) {
-        if (error.name === 'AbortError') return;
+        if (error.name === 'AbortError') return false;
         // Not allowed for this kind of file: a download works for all.
       }
     }
     download(file);
+    return true;
   }
 
   async shareText({ title, text, url }) {
