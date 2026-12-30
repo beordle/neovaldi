@@ -64,7 +64,7 @@ python3 valdi_swiftui/tools/compile_assets.py <App 文件夹> <目录.xcassets>.
 
 自己画的图标（`.symbolset`）由 `tools/symbol_templates.py` 从模板读出：九种粗细、三种大小各取自己的那一份，模板只有三种粗细时在中间插值；颜色分层（单色、分级、调色、多色）和基线照模板。
 
-它把目录变成 App 文件夹里的 `Assets.catalog`：普通的图片文件和一个 `index.json`，`Image("名字")`、`Color("名字")`、`UIImage(named:)` 等从这里找，按倍数、深浅、对比度和手机平板挑最合适的一份；`AccentColor` 就是 App 的强调色。`--swift` 另写一份 Xcode 会生成的名字（`Image(.logo)`、`Color.paper`）；Swift 包里的目录加 `--module`，放进这个目标的资源（`.copy("Assets.catalog")`），由 `Bundle.module` 找到。网页显示不了的（PDF、自定义符号）会在编译时说出来，不会放进去。找不到的名字在日志里说一次，什么也不画。
+它把目录变成 App 文件夹里的 `Assets.catalog`：普通的图片文件和一个 `index.json`，`Image("名字")`、`Color("名字")`、`UIImage(named:)` 等从这里找，按倍数、深浅、对比度和手机平板挑最合适的一份；`AccentColor` 就是 App 的强调色。`--swift` 另写一份 Xcode 会生成的名字（`Image(.logo)`、`Color.paper`）；Swift 包里的目录加 `--module`，放进这个目标的资源（`.copy("Assets.catalog")`），由 `Bundle.module` 找到。网页显示不了的（PDF）会在编译时说出来，不会放进去。找不到的名字在日志里说一次，什么也不画。
 
 ### 在网页上跑 App 现有的界面测试
 
