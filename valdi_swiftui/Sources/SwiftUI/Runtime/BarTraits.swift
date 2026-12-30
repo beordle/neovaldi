@@ -209,6 +209,7 @@ private struct BarButtonLabel: View {
             .opacity(configuration.isPressed ? 0.5 : 1).fontWeight(isStrong ? .semibold : .medium).imageScale(.large)
             // A symbol alone stands in a circle.
             .padding(.horizontal, isWritten ? 16 : 0).frame(minWidth: 44, minHeight: 44)
+            .alignmentGuide(HorizontalAlignment(BarButtonsStartID.self)) { _ in 0 }.alignmentGuide(HorizontalAlignment(BarButtonsEndID.self)) { $0.width }
         if isStrong {
             label.glassEffect(isEnabled ? .regular.tint(tint).dense : .regular, in: Capsule())
         } else { label }

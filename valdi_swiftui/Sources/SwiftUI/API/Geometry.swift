@@ -103,6 +103,9 @@ private enum TrailingID: AlignmentID { static func defaultValue(in d: ViewDimens
 private enum TopID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
 private enum MiddleID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height / 2 } }
 private enum BottomID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
+/// Where the first button of an item in a bar begins, and where its last one ends: buttons have room around them, other views have not.
+enum BarButtonsStartID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
+enum BarButtonsEndID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width } }
 enum FirstTextBaselineID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
 enum LastTextBaselineID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
 
@@ -151,11 +154,11 @@ public struct Alignment: Equatable, Sendable {
 }
 
 extension AlignmentKey {
-    /// One guide for several views: text lines count from the first and the last line; other guides are averaged.
+    /// One guide for several views: text lines count from the first and the last line, and so do the buttons of a bar; other guides are averaged.
     func combined(_ values: [CGFloat]) -> CGFloat? {
         guard !values.isEmpty else { return nil }
-        if id == ObjectIdentifier(FirstTextBaselineID.self) { return values.min() }
-        if id == ObjectIdentifier(LastTextBaselineID.self) { return values.max() }
+        if id == ObjectIdentifier(FirstTextBaselineID.self) || id == ObjectIdentifier(BarButtonsStartID.self) { return values.min() }
+        if id == ObjectIdentifier(LastTextBaselineID.self) || id == ObjectIdentifier(BarButtonsEndID.self) { return values.max() }
         return values.reduce(0, +) / CGFloat(values.count)
     }
 }

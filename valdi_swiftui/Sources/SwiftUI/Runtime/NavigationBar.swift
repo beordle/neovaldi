@@ -45,17 +45,25 @@ import Foundation
     nonisolated static let height: CGFloat = 44, gap: CGFloat = 12
     /// One of several symbols on a pane has more room than one alone, a little less of it at the ends of the pane.
     private static let pitch: CGFloat = 58, end: CGFloat = 4
+    /// From the end of a pane to what is no button, as far as to the words of one.
+    private static let margin: CGFloat = 16
     private static let offered = ProposedViewSize(width: nil, height: height)
-    /// The items that show something, how large they are, and how wide the room is that each stands in the middle of.
-    private func places(_ height: CGFloat) -> [(item: LayoutItem, size: CGSize, room: CGFloat)] {
+    /// The items that show something, how large they are, and how wide the room is that each has, and where in it it stands.
+    private func places(_ height: CGFloat) -> [(item: LayoutItem, size: CGSize, room: CGFloat, x: CGFloat)] {
         guard case .items(let items, let hasPane) = self else { return [] }
         let shown = items.map { ($0, $0.measure(Self.offered)) }.filter { $0.1.width > 0 }
         return shown.map { item, size in
-            let isSymbol = hasPane && size.width <= Self.height
-            return (item, size, !isSymbol ? size.width : shown.count > 1 ? Self.pitch : max(size.width, height))
+            guard hasPane else { return (item, size, size.width, 0) }
+            if size.width <= Self.height {
+                let room = shown.count > 1 ? Self.pitch : max(size.width, height)
+                return (item, size, room, (room - size.width) / 2)
+            }
+            let edges = item.dimensions(Self.offered), start = edges[explicit: HorizontalAlignment(BarButtonsStartID.self)], end = edges[explicit: HorizontalAlignment(BarButtonsEndID.self)]
+            let before = start.map { $0 < 1 } == true ? 0 : Self.margin, after = end.map { $0 > size.width - 1 } == true ? 0 : Self.margin
+            return (item, size, before + size.width + after, before)
         }
     }
-    private func ends(_ places: [(item: LayoutItem, size: CGSize, room: CGFloat)]) -> (CGFloat, CGFloat) {
+    private func ends(_ places: [(item: LayoutItem, size: CGSize, room: CGFloat, x: CGFloat)]) -> (CGFloat, CGFloat) {
         func end(_ room: CGFloat?) -> CGFloat { places.count > 1 && room == Self.pitch ? Self.end : 0 }
         return (end(places.first?.room), end(places.last?.room))
     }
@@ -72,8 +80,8 @@ import Foundation
         guard width > 0, items.count > 1 || !items[0].isOpenMenu else { return }
         if hasPane { Self.pane(items[0].elementID("pane"), CGRect(x: x, y: y - height / 2, width: width, height: height), glass, &pass) }
         var x = x - ends(places).0
-        for (item, size, room) in places {
-            item.render(CGRect(x: x + (room - size.width) / 2, y: y - size.height / 2, width: size.width, height: size.height), Self.offered, &pass)
+        for (item, size, room, start) in places {
+            item.render(CGRect(x: x + start, y: y - size.height / 2, width: size.width, height: size.height), Self.offered, &pass)
             x += room
         }
     }

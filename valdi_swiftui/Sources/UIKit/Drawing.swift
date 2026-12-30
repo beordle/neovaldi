@@ -42,6 +42,9 @@ open class UIFont: NSObject, @unchecked Sendable {
         } + [(".SFUI-RegularItalic", (.regular, .italic))])
     }()
     open var fontName: String { Self.names.first { $0.value == (_weight, _kind) }?.key ?? ".SFUI-Regular" }
+    /// The fonts that an app may choose by name: none, for the engine only has the system's, and that is not among them.
+    open class var familyNames: [String] { [] }
+    open class func fontNames(forFamilyName familyName: String) -> [String] { [] }
     open func withSize(_ fontSize: CGFloat) -> UIFont { UIFont(size: fontSize, weight: _weight, kind: _kind) }
 
     open class var labelFontSize: CGFloat { 17 }

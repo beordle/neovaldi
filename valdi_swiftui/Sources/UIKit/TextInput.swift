@@ -3,6 +3,8 @@ public enum UIKeyboardType: Int, Sendable {
     case `default` = 0, asciiCapable, numbersAndPunctuation, URL, numberPad, phonePad, namePhonePad, emailAddress, decimalPad, twitter, webSearch, asciiCapableNumberPad
     public static let alphabet = UIKeyboardType.asciiCapable
 }
+/// Which letters the keyboard makes capital by itself.
+public enum UITextAutocapitalizationType: Int, Sendable { case none = 0, words, sentences, allCharacters }
 /// What a text is for the user, by the names that a browser fills it in by. Those that it has none for are not among them.
 public struct UITextContentType: RawRepresentable, Hashable, Sendable {
     public let rawValue: String

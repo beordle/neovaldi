@@ -122,7 +122,8 @@ import Testing
             Color.red.frame(height: 100).task {
                 guard index == 0 else { return }
                 count.started += 1
-                do { try await Task.sleep(for: .seconds(60)) } catch { count.cancelled += 1 }
+                // Longer than all tests together take: only its end cancels it.
+                do { try await Task.sleep(for: .seconds(3600)) } catch { count.cancelled += 1 }
             }
         } } } }
         func wait(_ done: () -> Bool) async throws { for _ in 0..<4000 where !done() { try await Task.sleep(for: .milliseconds(5)) } }

@@ -55,10 +55,10 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
             let change = { (columns: NavigationSplitViewVisibility) in withAnimation(.snappy(duration: 0.35)) { visible.wrappedValue = columns } }
             let hide = { change(hasContent && !isOver ? .doubleColumn : .detailOnly) }, show = { change(hasContent && isOver && !showsContent ? .doubleColumn : .all) }
             SplitLayout(isOver: isOver) {
-                SplitColumn(width: 320, isGlass: true, isShown: showsSidebar) { NavigationStack { linked(sidebar, 0, column) }.environment(\.sidebarToggle, SidebarToggle(isAtEnd: true, toggle: hide)) }.zIndex(2)
+                SplitColumn(width: 320, isGlass: true, isShown: showsSidebar) { NavigationStack(link: link(0, column)) { sidebar }.environment(\.sidebarToggle, SidebarToggle(isAtEnd: true, toggle: hide)) }.zIndex(2)
                 if hasContent {
                     SplitColumn(width: 320, isGlass: false, isShown: showsContent, isBehindPane: showsSidebar) {
-                        NavigationStack { linked(replaced(content, 1), 1, column) }.environment(\.sidebarToggle, showsSidebar ? nil : SidebarToggle(toggle: show))
+                        NavigationStack(link: link(1, column)) { replaced(content, 1) }.environment(\.sidebarToggle, showsSidebar ? nil : SidebarToggle(toggle: show))
                     }.zIndex(1)
                 }
                 // Below the others, the page keeps its button, and with it its bar.
@@ -79,23 +79,21 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
             } else { replaced(detail, 2) }
         }
     }
-    /// A choice or a link in a column shows in the next one.
     private func linked<V: View>(_ view: V, _ order: Int, _ column: Binding<NavigationSplitViewColumn>) -> some View {
+        view.modifier(EnvironmentModifier(value: link(order, column)) { values, link in link.lead(values.stack, &values) })
+    }
+    /// A choice or a link in a column shows in the next one.
+    private func link(_ order: Int, _ column: Binding<NavigationSplitViewColumn>) -> ColumnLink {
         let next = order == 0 && hasContent ? NavigationSplitViewColumn.content : .detail
         let open = { (page: Shown?) in
             withAnimation(.push) { shown[next.order] = page; column.wrappedValue = next }
             if width == .compact { left.insert(order) }
         }
         let go = { open(nil) }, show = { (view: AnyView) in open(Shown(view: view)) }
-        let link = ColumnLink(isCompact: width == .compact, isOpen: column.wrappedValue.order > order, opensAtStart: compact == nil && !left.contains(order), go: go, show: show, push: { [stacks] value in
+        return ColumnLink(isCompact: width == .compact, isOpen: column.wrappedValue.order > order, opensAtStart: compact == nil && !left.contains(order), go: go, show: show, push: { [stacks] value in
             stacks[next.order].push(value)
             go()
         }, isSidebar: order == 0, opened: opened[order], open: { opened[order] = $0 })
-        return view.modifier(EnvironmentModifier(value: link) { values, link in
-            var link = link
-            link.source = values.stack
-            (values.columnLink, values.stack) = (link, nil)
-        })
     }
     @ViewBuilder private func replaced<V: View>(_ view: V, _ order: Int) -> some View {
         if let page = shown[order] { page.view.id(page.id) } else { view.environment(\.columnStack, stacks[order]) }
@@ -145,6 +143,12 @@ struct ColumnLink {
     var choose: ((AnyHashable) -> Void)?
     /// The stack that the column itself is the root of, which knows the pages that are declared in it.
     weak var source: StackModel?
+    /// What is on a stack in the column leads to the next one, and not onto that stack.
+    func lead(_ stack: StackModel?, _ values: inout EnvironmentValues) {
+        var link = self
+        link.source = stack
+        (values.columnLink, values.stack) = (link, nil)
+    }
     /// What a link with a value does: it chooses its row, brings the page that its own column declares for it, or leaves that to the next one.
     @MainActor func select(_ value: any Hashable) {
         if let choose { return choose(AnyHashable(value)) }
@@ -228,7 +232,7 @@ struct SplitColumn<Content: View>: View {
     var body: some View {
         if isGlass {
             // The sidebar is a pane that floats over what is beside it.
-            content.environment(\.isInGlassColumn, true).padding(.vertical, ColumnItem.beside).modifier(ColumnModifier(width: width, isGlass: true, isShown: isShown, isBehindPane: false, isBesidePane: true))
+            content.environment(\.isInGlassColumn, true).modifier(ColumnModifier(width: width, isGlass: true, isShown: isShown, isBehindPane: false, isBesidePane: true))
         } else { content.modifier(ColumnModifier(width: width, isGlass: false, isShown: isShown, isBehindPane: isBehindPane, isBesidePane: isBesidePane)) }
     }
 }
@@ -238,8 +242,7 @@ private struct ColumnModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { ColumnItem(self, inner, node) }
 }
 @MainActor private final class ColumnItem: ModifierItem<ColumnModifier> {
-    static let beside: CGFloat = 8
-    private var beside: CGFloat { Self.beside }
+    private let beside: CGFloat = 8
     /// The width that the content asks for, where it does.
     private var width: CGFloat? { modifier.width.map { ideal in inner.columnWidth.map { min(max($0.ideal, $0.min ?? 0), $0.max ?? .infinity) } ?? ideal } }
     private var wasHidden = false
@@ -262,7 +265,7 @@ private struct ColumnModifier: PrimitiveModifier {
         if modifier.isBesidePane { room = CGRect(x: frame.minX, y: top + beside, width: frame.width, height: max(0, frame.maxY - top - beside)) }
         if modifier.isGlass {
             column = column.insetBy(dx: beside, dy: beside)
-            room = CGRect(x: column.minX, y: top, width: column.width, height: max(0, min(frame.maxY, column.maxY) - top))
+            room = CGRect(x: column.minX, y: top + beside, width: column.width, height: max(0, min(frame.maxY, column.maxY) - top - 2 * beside))
         }
         // To the edge of the window, where the column lies at it.
         if !modifier.isGlass, let around, frame.maxX >= around.inner.maxX - 0.5 { column.size.width = outer.maxX - column.minX }

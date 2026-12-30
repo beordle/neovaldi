@@ -214,6 +214,8 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let pages = pages, background = Color.background.resolved(in: node.environment).css
+        // On glass no page covers another: the one below fades away instead.
+        let isOnGlass = node.environment.isInGlassColumn
         if let lastCount, lastCount != pages.count, graph.animateUnlessSet(.push) { graph.layOutAgain() }
         if lastCount != pages.count { drag = nil }
         lastCount = pages.count
@@ -236,12 +238,13 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
             // The one below has come back as soon as a finger pulls the last one aside.
             page.node?.lies(in: node, isCovered: !isLast && (drag == nil || index < pages.count - 2))
             var attributes: [String: AttributeValue] = [:]
-            if index > 0 { attributes["background"] = .string(background) }
+            if index > 0, !isOnGlass { attributes["background"] = .string(background) }
             if let drag, isLast { attributes["translationX"] = .number(Double(drag)) }
             if !isLast {
                 // It lies a little to the left, and comes back as the one over it goes.
                 let shown = index == pages.count - 2 ? (drag ?? 0) / max(width, 1) : 0
                 attributes["translationX"] = .number(-0.3 * Double(width) * Double(1 - shown))
+                if isOnGlass { attributes["opacity"] = .number(Double(shown)) }
                 attributes["accessibilityNavigation"] = .string("ignored")
             }
             var handlers: [String: Element.Handler] = [:]

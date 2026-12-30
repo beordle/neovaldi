@@ -224,7 +224,8 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   let app;
   const files = new MemoryFiles();
   files.write(PROGRAM, new Uint8Array(0));
-  files.makeDirectory(ENVIRONMENT.HOME);
+  // Where Foundation looks for an app's documents and caches: they are there before the app starts, as on a device.
+  for (const folder of ['Documents', '.cache']) files.makeDirectory(`${ENVIRONMENT.HOME}/${folder}`);
   writePreferences(files);
   for (const name of timeZoneNames()) files.provide(`/usr/share/zoneinfo/${name}`, () => timeZoneFile(name));
   if (list) await deliver(list, files);

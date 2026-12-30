@@ -9,9 +9,11 @@ public struct NavigationLink<Label: View, Destination: View>: View {
     }
     let target: Target
     nonisolated(unsafe) let label: Label
+    /// Whether its page belongs into the next column, where there is one; else it comes over the page that the link is on.
+    private var leadsToDetail = true
     nonisolated init(target: Target, label: Label) { (self.target, self.label) = (target, label) }
 
-    @Environment(\.stack) private var stack
+    @Environment(\.stack) private var ownStack
     @Environment(\.columnLink) private var column
     @Environment(\.isInForm) private var isInForm
     @Environment(\.isInBar) private var isInBar
@@ -29,6 +31,7 @@ public struct NavigationLink<Label: View, Destination: View>: View {
             .modifier(RowModifier(part: .tap(isLive ? open : nil, value: value.map { AnyHashable($0) }, isOpen: isInColumn && column?.opened == identity)))
         } else { Button(action: open) { label }.disabled(!isLive) }
     }
+    private var stack: StackModel? { ownStack ?? (leadsToDetail ? nil : column?.source) }
     private var value: (any Hashable)? { if case .value(let value) = target { value } else { nil } }
     /// In a column that stays beside what it opens, a link is a choice, and the one that is open looks chosen.
     private var isInColumn: Bool { stack == nil && column?.isCompact == false }
@@ -62,6 +65,11 @@ public struct NavigationLink<Label: View, Destination: View>: View {
     }
 }
 extension NavigationLink {
+    nonisolated public func isDetailLink(_ isDetailLink: Bool) -> some View {
+        var link = self
+        link.leadsToDetail = isDetailLink
+        return link
+    }
     nonisolated public init(@ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { self.init(target: .page(destination()), label: label()) }
     nonisolated public init(destination: Destination, @ViewBuilder label: () -> Label) { self.init(target: .page(destination), label: label()) }
 

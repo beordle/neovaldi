@@ -236,7 +236,7 @@ struct SectionID: Hashable { let element: UInt32 }
             let start = content?[explicit: .listRowSeparatorLeading].map { origin + $0 } ?? x, end = content?[explicit: .listRowSeparatorTrailing].map { origin + $0 } ?? row.frame.width - side
             card.add(row.item.elementID(purpose), "view", CGRect(x: start, y: y, width: max(end - start, 0), height: thin), ["background": .string((tint ?? Color.rowSeparator).resolved(in: environment).css), "touchEnabled": .bool(false)])
         }
-        guard !look.isOnGlass, moved == nil else { return }
+        guard !look.isOpenRows, moved == nil else { return }
         for (above, row) in zip(places.rows, places.rows.dropFirst()) where above.traits.lines.bottom != .hidden && row.traits.lines.top != .hidden {
             line(row, "separator", row.frame.minY, side, below: above, row.traits.lines.topTint ?? above.traits.lines.bottomTint)
         }
@@ -288,7 +288,7 @@ struct SectionID: Hashable { let element: UInt32 }
             }
             if pressed == id || isChosen {
                 inside.add(row.item.elementID("chosen"), "view", whole, ["background": .string(Color.fill.resolved(in: environment).css), "touchEnabled": .bool(false),
-                                                                         "borderRadius": .number(environment.listLook.isOnGlass ? 12 : 0)])
+                                                                         "borderRadius": .number(environment.listLook.isOpenRows ? 12 : 0)])
             }
             let shown = CGRect(x: 0, y: 0, width: whole.width, height: whole.height)
             show(row, shown, isChosen, environment, &inside)

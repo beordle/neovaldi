@@ -25,6 +25,16 @@ import Testing
         #expect(screen.texts.contains("Saved"))
         #expect(screen.backend.created == 0)
     }
+    /// The words of a button have room up to the end of their pane, and so has what is no button.
+    @Test func whatIsNoButtonHasRoomOnItsPane() {
+        let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { Color.red.toolbar {
+            ToolbarItem(placement: .bottomBar) { HStack(spacing: 8) { Button("first") {}; Button("second") {}; Text(verbatim: "words") } }
+            ToolbarItem(placement: .topBarTrailing) { Text(verbatim: "alone at the top") }
+        } } }
+        let low = screen.panes.max { $0.minY < $1.minY }!, top = screen.panes.min { $0.minY < $1.minY }!
+        #expect(screen.text("first").minX == low.minX + 16 && screen.text("words").maxX == low.maxX - 16)
+        #expect(screen.text("alone at the top").minX == top.minX + 16 && screen.text("alone at the top").maxX == top.maxX - 16 && top.maxX == 384)
+    }
     @Test func aLargeTitleHasALineOfItsOwn() {
         let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { Color.red.navigationTitle("Title") } }
         #expect(screen.boxes(.red)[0].minY == 106)

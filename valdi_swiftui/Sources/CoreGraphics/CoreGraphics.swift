@@ -4,8 +4,27 @@ public enum CGLineCap: Int32, Sendable { case butt, round, square }
 public enum CGLineJoin: Int32, Sendable { case miter, round, bevel }
 
 /// A color in sRGB.
+/// What the numbers of a color stand for. Colors are kept in sRGB, so there is that one, and its form for colors outside of it.
+public final class CGColorSpace: Equatable, Sendable {
+    public static let sRGB = "kCGColorSpaceSRGB", extendedSRGB = "kCGColorSpaceExtendedSRGB"
+    public let name: String?
+    /// Nil for a space that is not there.
+    public init?(name: String) {
+        guard [Self.sRGB, Self.extendedSRGB].contains(name) else { return nil }
+        self.name = name
+    }
+    public var numberOfComponents: Int { 3 }
+    public static func == (a: CGColorSpace, b: CGColorSpace) -> Bool { a.name == b.name }
+}
+public func CGColorSpaceCreateDeviceRGB() -> CGColorSpace { CGColorSpace(name: CGColorSpace.sRGB)! }
+
 public final class CGColor: Equatable, @unchecked Sendable {
     private let channels: [CGFloat]
+    /// Red, green, blue and alpha.
+    public convenience init?(colorSpace space: CGColorSpace, components: UnsafePointer<CGFloat>) {
+        self.init(srgbRed: components[0], green: components[1], blue: components[2], alpha: components[3])
+    }
+    public var colorSpace: CGColorSpace? { CGColorSpaceCreateDeviceRGB() }
     public init(srgbRed red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { channels = [red, green, blue, alpha] }
     public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(srgbRed: red, green: green, blue: blue, alpha: alpha) }
     public var components: [CGFloat]? { channels }

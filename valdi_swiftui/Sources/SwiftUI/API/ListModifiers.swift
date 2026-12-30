@@ -21,13 +21,18 @@ struct ListLook: Equatable, Sendable {
     var foldsSections = false
     /// In a column of glass, which is its ground.
     var isOnGlass = false
+    /// Rows without lines between them, of which the chosen one stands on a rounded box.
+    var isOpenRows = false
+    var onGlass: ListLook { var look = self; look.isOnGlass = true; return look }
     var background: Color { isOnGlass ? .clear : hasCards ? .groupedBackground : .background }
     static let insetGrouped = ListLook(), grouped = ListLook(margin: 0, corner: 0), plain = ListLook(hasCards: false, margin: 0, corner: 0, gap: 8, headlessGap: 8, headerGap: 8, footerGap: 8, inset: 16), inset = ListLook(hasCards: false, margin: 16, corner: 0, gap: 8, headlessGap: 8, headerGap: 8, footerGap: 8, inset: 16)
     static let sidebar = ListLook(foldsSections: true)
+    static let glassSidebar = ListLook(hasCards: false, margin: 10, corner: 0, gap: 12, headlessGap: 12, inset: 16, foldsSections: true, isOnGlass: true, isOpenRows: true)
 }
 public protocol ListStyle { var _look: _ListLook { get } }
-public struct _ListLook { let look: ListLook }
-public struct DefaultListStyle: ListStyle { nonisolated public init() {}; public var _look: _ListLook { _ListLook(look: .insetGrouped) } }
+/// Nil is that of the place where the list stands.
+public struct _ListLook { let look: ListLook? }
+public struct DefaultListStyle: ListStyle { nonisolated public init() {}; public var _look: _ListLook { _ListLook(look: nil) } }
 public struct InsetGroupedListStyle: ListStyle { nonisolated public init() {}; public var _look: _ListLook { _ListLook(look: .insetGrouped) } }
 public struct GroupedListStyle: ListStyle { nonisolated public init() {}; public var _look: _ListLook { _ListLook(look: .grouped) } }
 public struct PlainListStyle: ListStyle { nonisolated public init() {}; public var _look: _ListLook { _ListLook(look: .plain) } }
@@ -61,7 +66,7 @@ struct SectionLines {
     }
 }
 
-private enum LookKey: EnvironmentKey { static let defaultValue = ListLook.insetGrouped }
+private enum LookKey: EnvironmentKey { static let defaultValue: ListLook? = nil }
 private enum IsOnGlassKey: EnvironmentKey { static let defaultValue = false }
 private enum RowSpacingKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
 private enum SectionSpacingKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
@@ -75,10 +80,13 @@ private enum IndexLabelKey: EnvironmentKey { static var defaultValue: Text? { ni
 private enum IndexVisibilityKey: EnvironmentKey { static let defaultValue = Visibility.automatic }
 private enum BadgeProminenceKey: EnvironmentKey { static let defaultValue = BadgeProminence.standard }
 extension EnvironmentValues {
+    /// A style that the app chose holds in a column of glass as well, only that the glass stays its ground.
     var listLook: ListLook {
-        get { isInGlassColumn ? ListLook(hasCards: false, margin: 10, corner: 0, gap: 12, headlessGap: 12, inset: 16, foldsSections: true, isOnGlass: true) : self[LookKey.self] }
-        set { self[LookKey.self] = newValue }
+        guard isInGlassColumn else { return ownListLook ?? .insetGrouped }
+        guard let ownListLook, ownListLook != .sidebar else { return .glassSidebar }
+        return ownListLook.onGlass
     }
+    fileprivate var ownListLook: ListLook? { get { self[LookKey.self] } set { self[LookKey.self] = newValue } }
     var isInGlassColumn: Bool { get { self[IsOnGlassKey.self] } set { self[IsOnGlassKey.self] = newValue } }
     var listRowSpacing: CGFloat? { get { self[RowSpacingKey.self] } set { self[RowSpacingKey.self] = newValue } }
     var listSectionSpacing: CGFloat? { get { self[SectionSpacingKey.self] } set { self[SectionSpacingKey.self] = newValue } }
@@ -94,7 +102,7 @@ extension EnvironmentValues {
     public var badgeProminence: BadgeProminence { get { self[BadgeProminenceKey.self] } set { self[BadgeProminenceKey.self] = newValue } }
 }
 extension View {
-    nonisolated public func listStyle<S: ListStyle>(_ style: S) -> some View { environment(\.listLook, style._look.look) }
+    nonisolated public func listStyle<S: ListStyle>(_ style: S) -> some View { environment(\.ownListLook, style._look.look) }
     /// Every row stands on a card of its own, this far from the next.
     nonisolated public func listRowSpacing(_ spacing: CGFloat?) -> some View { environment(\.listRowSpacing, spacing) }
     /// The room between sections: of a whole list, or above and below one of them.

@@ -145,6 +145,45 @@ import Testing
         three.send("onTap", toNamed: "边栏", "{}", 1)
         #expect(seen() == [false, false, true], "\(seen())")
     }
+    /// The sidebar of glass has rows without lines, unless the app says which style its list has.
+    @Test func aListInASidebarKeepsItsStyle() {
+        func lines(_ style: some ListStyle) -> Int {
+            let screen = Screen(Self.wide) { NavigationSplitView { List { Text(verbatim: "a"); Text(verbatim: "b") }.listStyle(style) } detail: { Text(verbatim: "c") } }
+            return screen.boxes(.rowSeparator).count
+        }
+        #expect(lines(.automatic) == 0 && lines(.sidebar) == 0 && lines(.plain) == 2)
+    }
+    /// As in a list of files: a folder opens where it is, a file beside it, from every depth.
+    @Test func aLinkCanStayInItsColumn() {
+        struct Folder: View {
+            let depth: Int
+            var body: some View {
+                List {
+                    NavigationLink(destination: Folder(depth: depth + 1)) { Text(verbatim: "folder \(depth)") }.isDetailLink(false)
+                    NavigationLink(destination: Text(verbatim: "text \(depth)")) { Text(verbatim: "file \(depth)") }
+                }
+            }
+        }
+        struct Files: View { var body: some View { NavigationView { Folder(depth: 0); Text(verbatim: "nothing") } } }
+        for size in [Self.wide, Self.phone] {
+            let screen = Screen(size) { Files() }, isWide = size == Self.wide
+            screen.send("onTap", to: "folder 0")
+            screen.settle()
+            #expect(screen.texts.contains("folder 1") && screen.texts.contains("nothing") == isWide, "\(screen.texts)")
+            #expect(screen.text("folder 1").minX == screen.text("folder 0").minX)
+            // In a pane of glass the page below is not covered by a ground, and so does not show.
+            #expect(screen.all.contains { $0.attributes["opacity"] as? Double == 0 && $0.all.contains { $0.attributes["value"] as? String == "folder 0" } } == isWide)
+            screen.send("onTap", to: "folder 1")
+            screen.settle()
+            screen.send("onTap", to: "file 2")
+            screen.settle()
+            #expect(screen.texts.contains("text 2") && !screen.texts.contains("nothing"), "\(screen.texts)")
+            // Every page in the column has a way back; the text has one only where it stands over its folder.
+            screen.send("onTap", toNamed: "返回", "{}", isWide ? 1 : 2)
+            screen.settle()
+            #expect(screen.texts.contains("file 1") && screen.texts.contains("file 2") != isWide && screen.texts.contains("text 2") == isWide, "\(screen.texts)")
+        }
+    }
     @Test func columnsKeepTheirStateWhileTheSidebarHides() {
         struct Counter: View { let name: String; @State var n = 0; var body: some View { Button("\(name) \(n)") { n += 1 } } }
         struct Two: View { var body: some View { NavigationSplitView { Counter(name: "side") } detail: { Counter(name: "detail") } } }
