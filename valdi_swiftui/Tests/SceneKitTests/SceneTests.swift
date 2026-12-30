@@ -297,4 +297,15 @@ private func near(_ a: SCNVector3, _ b: SCNVector3, _ by: Float = 0.001) -> Bool
         guard case .steps(let json) = image.cgImage!._source else { return #expect(Bool(false)) }
         #expect(json == #"{"height":32,"steps":[["fill","rgba(255,128,0,1.0)",0,0,64,32],["lines","rgba(0,0,0,1.0)",1,[[1,2,3,4]]],["text","rgba(0,0,0,1.0)",700,20,5,6,"前 \"FRONT\""]],"width":64}"#)
     }
+    @MainActor @Test func aViewIsDrawnIntoAPicture() {
+        let view = UIView(frame: CGRect(x: 5, y: 5, width: 20, height: 10)), inner = UIView(frame: CGRect(x: 10, y: 0, width: 10, height: 10))
+        (view.backgroundColor, inner.backgroundColor) = (UIColor(red: 1, green: 0, blue: 0, alpha: 1), UIColor(red: 0, green: 0, blue: 1, alpha: 1))
+        view.addSubview(inner)
+        // The picture is of a part of what is drawn.
+        var isWhole = false
+        let image = UIGraphicsImageRenderer(bounds: CGRect(x: 10, y: 0, width: 30, height: 20)).image { _ in isWhole = view.drawHierarchy(in: CGRect(x: 0, y: 0, width: 40, height: 20), afterScreenUpdates: true) }
+        guard case .steps(let json) = image.cgImage!._source else { return #expect(Bool(false)) }
+        #expect(isWhole && json == #"{"height":20,"steps":[["fill","rgba(255,0,0,1.0)",-10,0,40,20],["fill","rgba(0,0,255,1.0)",10,0,20,20]],"width":30}"#, "\(json)")
+        #expect(!view.drawHierarchy(in: view.bounds, afterScreenUpdates: false))
+    }
 }

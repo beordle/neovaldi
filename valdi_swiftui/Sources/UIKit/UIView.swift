@@ -143,6 +143,24 @@ open class CALayer: NSObject {
         gestureRecognizer.view = nil
     }
 
+    /// Draws the view and those in it into the picture that is being made, as large as `rect`. False where something is missing in it: of what lies in
+    /// a window or in a picture of its own only the engine knows the pixels.
+    @discardableResult open func drawHierarchy(in rect: CGRect, afterScreenUpdates afterUpdates: Bool) -> Bool {
+        guard let context = UIGraphicsImageRenderer.current.last, bounds.width > 0, bounds.height > 0 else { return false }
+        if afterUpdates { layoutIfNeeded() }
+        let (across, down) = (rect.width / bounds.width, rect.height / bounds.height)
+        if let color = backgroundColor?.cgColor {
+            context.setFillColor(CGColor(red: color.components![0], green: color.components![1], blue: color.components![2], alpha: color.alpha * alpha))
+            context.fill(rect)
+        }
+        var isWhole = _picture == nil && !(self is UIWindow) && layer.cornerRadius == 0
+        for view in subviews where !view.isHidden {
+            let place = CGRect(x: rect.minX + (view.frame.minX - bounds.minX) * across, y: rect.minY + (view.frame.minY - bounds.minY) * down, width: view.frame.width * across, height: view.frame.height * down)
+            if !view.drawHierarchy(in: place, afterScreenUpdates: false) { isWhole = false }
+        }
+        return isWhole
+    }
+
     open func setNeedsDisplay() {
         needsDisplay = true
         UIDisplay._request()
