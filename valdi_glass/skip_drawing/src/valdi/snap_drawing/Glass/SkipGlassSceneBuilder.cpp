@@ -604,13 +604,18 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
     float halfStroke = isStroke ? std::max(0.5f, paint.getStrokeWidth() * 0.5f) : 0.0f;
     b.outset(halfStroke + 1.0f, halfStroke + 1.0f);
     if (b.isEmpty()) return nullptr;
-    outLocalBoundsPts = b;
     // The rasteriser below visits every segment for every pixel, so what it draws is bounded: a
     // larger path is drawn at a lower resolution and scaled up as a sprite.
     scaleFactor = std::min(scaleFactor, kMaxPathMaskSide / std::max(b.width(), b.height()));
+    // Its pixels are those of its layer, wherever the path begins: between them, every edge would be drawn twice as soft.
+    b.fLeft = std::floor(b.fLeft * scaleFactor) / scaleFactor;
+    b.fTop = std::floor(b.fTop * scaleFactor) / scaleFactor;
 
     int pxW = std::max(1, static_cast<int>(std::ceil(b.width() * scaleFactor)));
     int pxH = std::max(1, static_cast<int>(std::ceil(b.height() * scaleFactor)));
+    // What the whole pixels cover: in a box without the last part of one, the picture would be squeezed.
+    outLocalBoundsPts =
+        SkRect::MakeXYWH(b.fLeft, b.fTop, static_cast<float>(pxW) / scaleFactor, static_cast<float>(pxH) / scaleFactor);
 
     uint64_t key = hashVectorPath(path, paint.getStrokeWidth() * scaleFactor, isStroke, pxW, pxH);
     if (const auto* cached = atlas.use(key)) {

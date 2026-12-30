@@ -1159,6 +1159,30 @@ TEST_F(SkipGlassSceneBuilderTests, AShapeIsFilledWithItsGradient) {
     EXPECT_NEAR(60.0f, g.y + g.line_y1, 0.01f);
 }
 
+// Where its layer stands on whole pixels, a pixel of the picture is one of the screen: it is neither squeezed nor drawn between two of them.
+TEST_F(SkipGlassSceneBuilderTests, aPathIsDrawnOnThePixelsOfTheScreen) {
+    auto shape = makeLayer<ShapeLayer>(_resources);
+    shape->setFrame(Rect::makeXYWH(20.5f, 32, 40, 40));
+    Path path;
+    path.moveTo(0.3f, 0.9f);
+    path.lineTo(33.3f, 0.9f);
+    path.lineTo(20, 27.7f);
+    path.close();
+    shape->setPath(std::move(path));
+    shape->setFillColor(Color::red());
+    _content->addChild(shape);
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.mono_sprites.size());
+    const auto& sprite = scene.mono_sprites[0];
+    for (const float edge : {sprite.x, sprite.y, sprite.w, sprite.h}) {
+        EXPECT_NEAR(std::round(edge * kDisplayScale), edge * kDisplayScale, 1e-3f);
+    }
+    EXPECT_LE(sprite.x, 20.5f + 0.3f - 1);
+    EXPECT_LE(sprite.y, 32 + 0.9f - 1);
+    EXPECT_GE(sprite.x + sprite.w, 20.5f + 33.3f + 1);
+    EXPECT_GE(sprite.y + sprite.h, 32 + 27.7f + 1);
+}
+
 // Two boxes, both clockwise, one in the other: all of it by the winding rule, a frame by the even-odd one.
 TEST_F(SkipGlassSceneBuilderTests, AShapeFilledEvenOddHasAHole) {
     auto shape = makeLayer<ShapeLayer>(_resources);
