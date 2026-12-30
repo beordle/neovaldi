@@ -28,6 +28,8 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
     @State private var left: Set<Int> = []
     /// What a link in a column brought into the one after it.
     @State private var shown: [Int: Shown] = [:]
+    /// The link in a column that was opened last.
+    @State private var opened: [Int: AnyHashable] = [:]
     struct Shown { let view: AnyView; let id = UUID() }
     @State private var stacks = [ColumnStack(), ColumnStack(), ColumnStack()]
     @Environment(\.horizontalSizeClass) private var width
@@ -44,8 +46,8 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
             let toggle = { withAnimation(.snappy(duration: 0.35)) { visible.wrappedValue = showsSidebar ? (hasContent ? .doubleColumn : .detailOnly) : .all } }
             HStack(spacing: 0) {
                 SplitColumn(width: 320, isGlass: true, isShown: showsSidebar) { NavigationStack { linked(sidebar, 0, column).modifier(SidebarToggle(isAtEnd: true, toggle: toggle)) } }.zIndex(1)
-                if hasContent { SplitColumn(width: 320, isGlass: false, isShown: columns != .detailOnly) { NavigationStack { linked(replaced(content, 1), 1, column) } } }
-                SplitColumn(width: nil, isGlass: false) { NavigationStack { replaced(detail, 2).modifier(SidebarToggle(isAtEnd: false, isShown: !showsSidebar, toggle: toggle)) } }
+                if hasContent { SplitColumn(width: 320, isGlass: false, isShown: columns != .detailOnly, isBehindPane: showsSidebar) { NavigationStack { linked(replaced(content, 1), 1, column) } } }
+                SplitColumn(width: nil, isGlass: false, isBehindPane: showsSidebar && !hasContent) { NavigationStack { replaced(detail, 2).modifier(SidebarToggle(isAtEnd: false, isShown: !showsSidebar, toggle: toggle)) } }
             }
         }
     }
@@ -70,7 +72,7 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
         let link = ColumnLink(isCompact: width == .compact, isOpen: column.wrappedValue.order > order, opensAtStart: compact == nil && !left.contains(order), go: go, show: show, push: { [stacks] value in
             stacks[next.order].push(value)
             go()
-        }, isSidebar: order == 0)
+        }, isSidebar: order == 0, opened: opened[order], open: { opened[order] = $0 })
         return view.modifier(EnvironmentModifier(value: link) { values, link in
             var link = link
             link.source = values.stack
@@ -118,13 +120,18 @@ struct ColumnLink {
     /// Puts the page of a value over the root of the stack in the next column.
     let push: (any Hashable) -> Void
     var isSidebar = false
+    /// The link that shows in the next column, and that says so of itself. In a narrow window it leaves with its page.
+    var opened: AnyHashable?
+    var open: (AnyHashable) -> Void = { _ in }
     /// Puts a value into the selection of the list that the link is in.
     var choose: ((AnyHashable) -> Void)?
     /// The stack that the column itself is the root of, which knows the pages that are declared in it.
     weak var source: StackModel?
     /// What a link with a value does: it chooses its row, brings the page that its own column declares for it, or leaves that to the next one.
     @MainActor func select(_ value: any Hashable) {
-        if let choose { choose(AnyHashable(value)) } else if let page = source?.item?.page(of: value) { show(AnyView(anyView: page)) } else { push(value) }
+        if let choose { return choose(AnyHashable(value)) }
+        open(AnyHashable(value))
+        if let page = source?.item?.page(of: value) { show(AnyView(anyView: page)) } else { push(value) }
     }
 }
 /// The navigation stack in a column, for the links of the column before it.
@@ -169,17 +176,19 @@ struct SplitColumn<Content: View>: View {
     let isGlass: Bool
     /// One that is hidden keeps what is in it.
     var isShown = true
+    /// It goes on behind the pane beside it, which takes room from it as the edges of the window do.
+    var isBehindPane = false
     @ViewBuilder let content: Content
     var body: some View {
         if isGlass {
             // The sidebar is a pane that floats over what is beside it.
-            content.environment(\.isInGlassColumn, true).padding(.vertical, 8).modifier(ColumnModifier(width: width, isGlass: true, isShown: isShown))
-        } else { content.modifier(ColumnModifier(width: width, isGlass: false, isShown: isShown)) }
+            content.environment(\.isInGlassColumn, true).padding(.vertical, 8).modifier(ColumnModifier(width: width, isGlass: true, isShown: isShown, isBehindPane: false))
+        } else { content.modifier(ColumnModifier(width: width, isGlass: false, isShown: isShown, isBehindPane: isBehindPane)) }
     }
 }
 private struct ColumnModifier: PrimitiveModifier {
     let width: CGFloat?
-    let isGlass, isShown: Bool
+    let isGlass, isShown, isBehindPane: Bool
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { ColumnItem(self, inner, node) }
 }
 @MainActor private final class ColumnItem: ModifierItem<ColumnModifier> {
@@ -203,10 +212,13 @@ private struct ColumnModifier: PrimitiveModifier {
         var column = CGRect(x: frame.minX, y: outer.minY, width: frame.width, height: outer.height), room = frame
         if modifier.isGlass {
             column = column.insetBy(dx: beside, dy: beside)
-            room = CGRect(x: column.minX, y: frame.minY, width: column.width, height: frame.height)
+            // What it holds keeps off its edges also where the system takes no room from the window.
+            let top = max(frame.minY, column.minY + beside)
+            room = CGRect(x: column.minX, y: top, width: column.width, height: max(0, min(frame.maxY, column.maxY) - top))
         }
         // To the edge of the window, where the column lies at it.
         if !modifier.isGlass, let around, frame.maxX >= around.inner.maxX - 0.5 { column.size.width = outer.maxX - column.minX }
+        if modifier.isBehindPane { column = CGRect(x: outer.minX, y: column.minY, width: column.maxX - outer.minX, height: column.height) }
         let glass: GlassPaint? = if modifier.isGlass, case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: node.environment).paint { glass } else { nil }
         let look = glass.map { $0.attributes.merging(["borderRadius": .number(24), "squircleN": .number(4)]) { $1 } } ?? [:]
         // It goes to the edge that it stands at, and comes back from there. The engine shifts to the right.

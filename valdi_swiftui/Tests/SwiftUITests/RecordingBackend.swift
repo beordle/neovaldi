@@ -178,7 +178,9 @@ import Testing
     func touched(at point: CGPoint) -> [RecordingBackend.Node] {
         func hit(_ node: RecordingBackend.Node) -> [RecordingBackend.Node]? {
             guard node.attributes["touchEnabled"] as? Bool != false, node.place.contains(point) else { return nil }
-            for child in node.children.reversed() { if let inside = hit(child) { return [node] + inside } }
+            // Of two with the same index the later one is in front.
+            let front = node.children.enumerated().sorted { ($0.element.number("zIndex"), $0.offset) > ($1.element.number("zIndex"), $1.offset) }
+            for (_, child) in front { if let inside = hit(child) { return [node] + inside } }
             let hears = node.attributes.keys.contains { $0.hasPrefix("on") || $0 == "onTouch" } || node.name == "scroll" || node.name == "textfield"
             let paints = (node.attributes["background"] as? String).map { !$0.hasSuffix(", 0)") && !$0.hasSuffix(", 0.0)") } ?? false
             return hears || paints ? [node] : nil

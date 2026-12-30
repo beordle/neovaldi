@@ -58,10 +58,10 @@ import Testing
         let screen = Screen { Page(count: count) }
         screen.session.resize(CGSize(width: 200, height: 400), safeArea: EdgeInsets(top: 50, leading: 0, bottom: 30, trailing: 0))
         screen.session.update()
-        #expect(count.number == 1 && screen.boxes(.red).count == 3)
+        #expect(count.number == 1 && screen.boxes(.red).count == 5)
         #expect(screen.all.filter { $0.attributes["accessibilityLabel"] as? String == "go" }.count == 1)
         screen.send("onTap", toNamed: "go")
-        #expect(screen.boxes(.red).isEmpty && screen.boxes(.green).count == 3 && screen.backend.created == 0)
+        #expect(screen.boxes(.red).isEmpty && screen.boxes(.green).count == 5 && screen.backend.created == 0)
     }
     @Test func noGlassIsNone() {
         #expect(glass(Screen { Text(verbatim: "a").glassEffect(.identity) }).isEmpty)
@@ -74,7 +74,7 @@ import Testing
         screen.session.resize(CGSize(width: 200, height: 400), safeArea: EdgeInsets(top: 50, leading: 0, bottom: 0, trailing: 0))
         screen.session.update()
         let mirrored = screen.all.first { $0.attributes["scaleY"] as? Double == -1 }!
-        #expect(mirrored.parent!.place == CGRect(x: 0, y: 0, width: 200, height: 50) && mirrored.place == CGRect(x: 0, y: -300, width: 200, height: 350))
+        #expect(mirrored.parent!.parent!.place == CGRect(x: 0, y: 0, width: 200, height: 50) && mirrored.place == CGRect(x: 0, y: -300, width: 200, height: 350))
     }
     @Test func aRedactedViewKeepsItsPlace() {
         let plain = Screen { Text(verbatim: "secret").font(.system(size: 10)).accessibilityIdentifier("t") }, hidden = Screen { Text(verbatim: "secret").font(.system(size: 10)).redacted(reason: .placeholder) }

@@ -421,6 +421,6 @@ private struct SearchCompletion: ViewModifier {
     let completion: String
     @Environment(\.completeSearch) private var complete
     func body(content: Content) -> some View {
-        content.frame(maxWidth: .infinity, alignment: .leading).modifier(RowModifier(part: .tap(complete.map { complete in { complete(completion) } }, value: nil)))
+        content.frame(maxWidth: .infinity, alignment: .leading).modifier(RowModifier(part: .tap(complete.map { complete in { complete(completion) } }, value: nil, isOpen: false)))
     }
 }

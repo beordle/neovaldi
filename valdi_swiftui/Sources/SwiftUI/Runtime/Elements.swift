@@ -100,6 +100,23 @@ struct Element {
         attributes["top"] = .number(top + way.y)
     }
 
+    private func number(_ name: String) -> CGFloat? { if case .number(let value)? = attributes[name] { CGFloat(value) } else { nil } }
+    var size: CGSize { CGSize(width: number("width") ?? 0, height: number("height") ?? 0) }
+    /// Where something in it is in the one around it, or at least what it is in there.
+    func around(_ inside: CGRect) -> CGRect {
+        var place = inside
+        let scale = (x: number("scaleX") ?? 1, y: number("scaleY") ?? 1), turn = number("rotation") ?? 0
+        if scale != (1, 1) || turn != 0 {
+            let middle = CGPoint(x: size.width / 2, y: size.height / 2)
+            let xs = [(place.minX - middle.x) * scale.x, (place.maxX - middle.x) * scale.x], ys = [(place.minY - middle.y) * scale.y, (place.maxY - middle.y) * scale.y]
+            if turn != 0 {
+                let far = hypot(max(abs(xs[0]), abs(xs[1])), max(abs(ys[0]), abs(ys[1])))
+                place = CGRect(x: middle.x - far, y: middle.y - far, width: far * 2, height: far * 2)
+            } else { place = CGRect(x: middle.x + min(xs[0], xs[1]), y: middle.y + min(ys[0], ys[1]), width: abs(xs[1] - xs[0]), height: abs(ys[1] - ys[0])) }
+        }
+        return place.offsetBy(dx: (number("left") ?? 0) + (number("translationX") ?? 0), dy: (number("top") ?? 0) + (number("translationY") ?? 0))
+    }
+
     /// What a control is called that was given no name.
     var controlName: String? { spokenText ?? firstSymbol }
     private var firstSymbol: String? { symbolName ?? children.lazy.compactMap(\.firstSymbol).first }

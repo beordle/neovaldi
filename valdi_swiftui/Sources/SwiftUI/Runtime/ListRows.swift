@@ -222,7 +222,7 @@ struct SectionID: Hashable { let element: UInt32 }
 
     private func place(_ row: Row, _ index: Int, _ rows: [Row], _ environment: EnvironmentValues, _ box: [String: AttributeValue]?, _ card: inout RenderPass) {
         let traits = row.traits, id = row.item.elementID("row"), selection = environment.listSelection, isEditing = environment.editMode?.wrappedValue.isEditing == true
-        let value = value(row), isChosen = value.map { selection?.contains($0) == true } == true
+        let value = value(row), isChosen = traits.isOpen || value.map { selection?.contains($0) == true } == true
         // A tap opens a link, or else chooses the row; of several rows only while the list is edited.
         var tap = isEditing && selection?.isMultiple == true ? nil : traits.tap
         if tap == nil, let value, let choose = selection?.choose, !traits.isSelectionDisabled, selection?.isMultiple != true || isEditing { tap = { withAnimation(.easeOut(duration: 0.2)) { choose(value) } } }
@@ -251,7 +251,7 @@ struct SectionID: Hashable { let element: UInt32 }
                 graph.moveLayout(.easeOut(duration: now == nil ? 0.25 : 0.05))
             }
             attributes["accessibilityCategory"] = .string("button")
-            if traits.value != nil || !traits.isLink { attributes["accessibilityStateSelected"] = .bool(isChosen) }
+            if traits.value != nil || !traits.isLink || isChosen { attributes["accessibilityStateSelected"] = .bool(isChosen) }
         }
         card.add(id, "view", place, attributes, handlers: handlers) { inside in
             let whole = CGRect(origin: .zero, size: row.frame.size)

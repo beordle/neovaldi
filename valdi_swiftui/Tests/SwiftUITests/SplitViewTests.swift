@@ -28,6 +28,69 @@ import Testing
         phone.send("onTap", to: "go")
         #expect(phone.texts.contains("page 5"))
     }
+    @Test func theLinkThatIsOpenBesideItsPageLooksChosen() {
+        struct Page: View {
+            var body: some View { NavigationSplitView { List { NavigationLink("value", value: 5); NavigationLink("page") { Text(verbatim: "here") } } } detail: { Text(verbatim: "root") } }
+        }
+        func chosen(_ screen: Screen) -> [String] { screen.all.filter { $0.attributes["accessibilityStateSelected"] as? Bool == true }.compactMap { $0.attributes["accessibilityLabel"] as? String } }
+        /// What stands at the end of a row.
+        func arrows(_ screen: Screen) -> Int { screen.all.filter { $0.attributes["path"] != nil && $0.frame.width < 20 }.count }
+        let screen = Screen(Self.wide) { Page() }
+        #expect(chosen(screen) == [])
+        // Beside what it opens, no arrow says that a link leads on.
+        #expect(arrows(screen) == 0)
+        screen.send("onTap", to: "page")
+        #expect(chosen(screen) == ["page"], "\(chosen(screen))")
+        screen.send("onTap", to: "value")
+        #expect(chosen(screen) == ["value"])
+        #expect(arrows(Screen(Self.phone) { Page() }) == 2)
+    }
+    @Test func theSidebarKeepsWhatIsInItOffItsEdge() throws {
+        let screen = Screen(Self.wide) { Deep() }, pane = try #require(screen.all.first { $0.name == "LiquidGlassView" && $0.frame.width == 304 })
+        let button = try #require(screen.all.first { $0.attributes["accessibilityLabel"] as? String == "边栏" })
+        #expect(button.place.minY >= pane.place.minY + 8)
+    }
+    @Test func whatIsBesideTheSidebarGoesOnBehindIt() throws {
+        let screen = Screen(Self.wide) {
+            NavigationSplitView { List { Text(verbatim: "row") } } detail: {
+                ScrollView {
+                    Color.red.frame(height: 100).backgroundExtensionEffect()
+                    ScrollView(.horizontal) { Color.green.frame(width: 2000, height: 50) }
+                    Color.blue.frame(height: 30)
+                }
+            }
+        }
+        // What stands there keeps off the sidebar.
+        #expect(screen.boxes(.blue).map { [$0.minX, $0.maxX] } == [[320, 1000]])
+        #expect(screen.boxes(.green).map(\.minX) == [320])
+        // What scrolls, and what is to go on, does so to the edge of the window.
+        #expect(screen.all.filter { $0.name == "scroll" }.map(\.place).filter { $0.maxX == 1000 }.map(\.minX) == [0, 0])
+        let red = screen.boxes(.red).filter { $0.height == 100 }
+        #expect(red.contains { $0.minX == 320 && $0.maxX == 1000 } && red.contains { $0.maxX == 320 })
+    }
+    @Test(arguments: 0..<5) func whatGoesOnBehindTheSidebarMayBeInOthers(_ kind: Int) {
+        let picture = Color.red.frame(height: 100).clipped().backgroundExtensionEffect()
+        let screen = Screen(Self.wide) {
+            NavigationSplitView { List { Text(verbatim: "row") } } detail: {
+                ScrollView {
+                    switch kind {
+                    case 0: LazyVStack { picture }
+                    case 1: Button {} label: { picture }.buttonStyle(.plain)
+                    case 2: picture.overlay(alignment: .bottom) { Text(verbatim: "over") }
+                    case 3: NavigationLink(value: 1) { picture }.buttonStyle(.plain)
+                    default: LazyVStack(alignment: .leading) { Button {} label: { picture.overlay(alignment: .bottom) { Text(verbatim: "over") } }.buttonStyle(.plain) }
+                    }
+                }.ignoresSafeArea(edges: .top)
+            }
+        }
+        #expect(screen.boxes(.red).filter { $0.height == 100 }.contains { $0.maxX == 320 })
+        // The engine is told of what goes beyond what it is in, all the way out to what clips.
+        var inner = screen.all.first { $0.attributes["scaleX"] as? Double == -1 }?.parent
+        while let there = inner, let around = there.parent, around.attributes["slowClipping"] as? Bool != true, around.name != "scroll" {
+            #expect(around.place.contains(there.place) || around.attributes["extendViewportWithChildren"] as? Bool == true)
+            inner = around
+        }
+    }
     @Test func aColumnCanDeclareThePagesOfItsOwnValues() {
         struct Page: View {
             var body: some View {

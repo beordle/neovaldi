@@ -209,7 +209,7 @@ public struct Image: View, Equatable {
         var caps = EdgeInsets()
         var mode = ResizingMode.stretch
     }
-    var isResizable: Bool { resizing != nil }
+    nonisolated var isResizable: Bool { resizing != nil }
     nonisolated private init(_ content: Content, _ said: Said) { (self.content, self.said) = (content, said) }
 
     nonisolated public init(systemName: String) { self.init(.symbol(systemName), .name) }

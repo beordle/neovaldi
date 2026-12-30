@@ -173,7 +173,7 @@ private struct BackgroundExtensionModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { BackgroundExtensionItem(self, inner, node) }
 }
 @MainActor private final class BackgroundExtensionItem: ModifierItem<BackgroundExtensionModifier> {
-    private lazy var copies = (0..<4).map { _ in ElementCopies(graph) }
+    private lazy var copies = (0..<8).map { _ in ElementCopies(graph) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         // It ends where its frame does, so that nothing of it lies on its mirror images.
         let first = pass.elements.count
@@ -188,11 +188,20 @@ private struct BackgroundExtensionModifier: PrimitiveModifier {
             for (index, place) in places.enumerated() where place.width > 0.5 && place.height > 0.5 {
                 let isVertical = index < 2
                 pass.add(elementID("side \(index)"), "view", place, ["slowClipping": .bool(true), "touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored")]) { side in
-                    // Mirrored at the edge that it goes on from.
+                    // Mirrored at the edge that it goes on from. Out of focus together with what is on the other side of that edge, or it would fade out there.
+                    let own = CGRect(x: frame.minX - place.minX, y: frame.minY - place.minY, width: frame.width, height: frame.height)
                     let mirrored = CGRect(x: index == 2 ? place.width - frame.width : 0, y: index == 0 ? place.height - frame.height : 0, width: frame.width, height: frame.height)
-                    side.add(elementID("mirrored \(index)"), "view", mirrored, ["scaleX": .number(isVertical ? 1 : -1), "scaleY": .number(isVertical ? -1 : 1), "contentBlur": .number(24)]) {
-                        copies[index].begin()
-                        $0.elements.append(copies[index].copy(shown, at: .zero))
+                    let both = own.union(mirrored)
+                    side.add(elementID("soft \(index)"), "view", both, ["contentBlur": .number(24)]) { soft in
+                        soft.add(elementID("mirrored \(index)"), "view", mirrored.offsetBy(dx: -both.minX, dy: -both.minY), ["scaleX": .number(isVertical ? 1 : -1), "scaleY": .number(isVertical ? -1 : 1)]) {
+                            copies[index].begin()
+                            $0.elements.append(copies[index].copy(shown, at: .zero))
+                        }
+                        copies[index + 4].begin()
+                        var there = copies[index + 4].copy(shown, at: CGPoint(x: own.minX - both.minX, y: own.minY - both.minY))
+                        // Nothing of it is seen itself.
+                        there.attributes["ignoreParentViewport"] = .bool(true)
+                        soft.elements.append(there)
                     }
                 }
             }

@@ -10,6 +10,8 @@ import Foundation
         var attributes: [String: AttributeValue]
         var children: [UInt32] = []
         var parent: UInt32?
+        /// Whether the engine knows that something in it goes beyond it.
+        var isExceeded = false
     }
     private var live: [UInt32: Live] = [:]
     private var handlers: [UInt32: [String: Element.Handler]] = [:]
@@ -69,7 +71,10 @@ import Foundation
         }
         visit(wanted)
 
-        func arrange(_ element: Element) {
+        // The engine only draws of an element what is in sight, and takes it for as large as its frame. A view may go beyond the one that it is in.
+        @discardableResult func arrange(_ element: Element) -> CGRect {
+            let own = element.size
+            var reach = CGRect(origin: .zero, size: own)
             for (index, child) in element.children.enumerated() {
                 let there = live[element.id]!.children
                 if index >= there.count || there[index] != child.id {
@@ -78,8 +83,15 @@ import Foundation
                     live[element.id]!.children.insert(child.id, at: index)
                     live[child.id]!.parent = element.id
                 }
-                arrange(child)
+                reach = reach.union(arrange(child))
             }
+            if element.elementClass == "scroll" || element.attributes["slowClipping"] == .bool(true) { reach = CGRect(origin: .zero, size: own) }
+            let isExceeded = reach.minX < -0.5 || reach.minY < -0.5 || reach.maxX > own.width + 0.5 || reach.maxY > own.height + 0.5
+            if live[element.id]!.isExceeded != isExceeded {
+                live[element.id]!.isExceeded = isExceeded
+                writer.attribute(element.id, "extendViewportWithChildren", isExceeded ? .bool(true) : nil)
+            }
+            return element.around(reach)
         }
         if root != wanted.id { writer.setRoot(wanted.id) }
         root = wanted.id

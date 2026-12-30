@@ -15,11 +15,15 @@ CONDITION = re.compile(r"^[ \t]*#(?:if|elseif)\b.*$", re.M)
 IS_IOS = "APP_RUNS_AS_ON_IOS"
 excluded = re.compile(os.environ["EXCLUDE"]) if os.environ.get("EXCLUDE") else None
 
-sources, files, strings = {}, {}, []
+MADE = ("GeneratedStringSymbols.swift", "GeneratedAssetSymbols.swift")
+sources, files, strings, assets = {}, {}, [], []
 for folder in folders:
     for at, directories, names in os.walk(folder):
         place = Path(at)
         directories[:] = sorted(name for name in directories if not SKIPPED.search(name))
+        catalogs = [name for name in directories if name.endswith(".xcassets")]
+        assets += [place / name for name in catalogs if not (excluded and excluded.search((place / name).as_posix()))]
+        directories[:] = [name for name in directories if name not in catalogs]
         for name in sorted(names):
             path = place / name
             if SKIPPED.search(name) or (excluded and excluded.search(path.as_posix())):
@@ -33,7 +37,7 @@ for folder in folders:
             else:
                 # Xcode puts all files into the bundle's top folder, but for those of a language or a catalog.
                 parts = path.relative_to(folder).parts
-                kept = next((i for i, part in enumerate(parts) if part.endswith((".lproj", ".xcassets", ".bundle"))), len(parts) - 1)
+                kept = next((i for i, part in enumerate(parts) if part.endswith((".lproj", ".bundle"))), len(parts) - 1)
                 files["/".join(parts[kept:])] = path
 if not sources:
     sys.exit("There are no Swift files in " + ", ".join(map(str, folders)))
@@ -69,21 +73,21 @@ for name, path in sources.items():
     if as_on_ios(text) != text:
         changed[name] = as_on_ios(text)
 for old in app.glob("*.swift"):
-    if old.is_symlink() == (old.name in changed) or old.name not in sources and old.name != "GeneratedStringSymbols.swift":
+    if old.is_symlink() == (old.name in changed) or old.name not in sources and old.name not in MADE:
         old.unlink()
 fill(app, {name: path for name, path in sources.items() if name not in changed})
 for name, text in changed.items():
     write(app / name, text)
 
-# What Xcode makes of catalogs.
-symbols = package / "Sources" / "App" / "GeneratedStringSymbols.swift"
 shutil.rmtree(package / "Files", ignore_errors=True)
 (package / "Files").mkdir(parents=True)
 fill(package / "Files", files)
-if strings:
-    subprocess.run([sys.executable, layer / "tools" / "compile_strings.py", package / "Files", *strings, "--swift", symbols], check=True)
-else:
-    symbols.unlink(missing_ok=True)
+# What Xcode makes of catalogs.
+for made, tool, catalogs in ((MADE[0], "compile_strings.py", strings), (MADE[1], "compile_assets.py", assets)):
+    if catalogs:
+        subprocess.run([sys.executable, layer / "tools" / tool, package / "Files", *catalogs, "--swift", app / made], check=True)
+    else:
+        (app / made).unlink(missing_ok=True)
 
 dependencies, products = [f".package(path: {json.dumps(str(layer))})"], []
 modules = ["SwiftUI", "NeoValdiHost", "Combine", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "CoreGraphics", "SceneKit"]

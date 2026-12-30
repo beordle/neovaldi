@@ -80,9 +80,15 @@ import Foundation
     /// So is the height of a phone that lies on its side.
     private var verticalSizeClass: UserInterfaceSizeClass { size.height < 480 ? .compact : .regular }
     private var shownSizeClass = UserInterfaceSizeClass.compact, shownVerticalClass = UserInterfaceSizeClass.compact
+    /// The scheme that the app wants to be shown in, whatever the device is set to. It is of the whole window, also of what stands around the
+    /// view that asks for it.
+    private var preferredScheme: ColorScheme?
+    /// The one that the views asked for in the last layout.
+    private var wantedScheme: ColorScheme?
+    private var shownScheme: ColorScheme { preferredScheme ?? colorScheme }
     private var environment: EnvironmentValues {
         var environment = EnvironmentValues()
-        environment.colorScheme = colorScheme
+        environment.colorScheme = shownScheme
         environment.scenePhase = scenePhase
         environment.horizontalSizeClass = sizeClass
         environment.verticalSizeClass = verticalSizeClass
@@ -104,11 +110,11 @@ import Foundation
         // These are of the window, where left is left in every language.
         let insets = UIEdgeInsets(top: safeArea.top, left: safeArea.leading, bottom: safeArea.bottom, right: safeArea.trailing)
         UIScreen.main._become(size: size, scale: scale ?? displayScale, safeArea: insets)
-        UIScreen.main._become(isDark: colorScheme == .dark, isContrasted: preferences.increasesContrast)
+        UIScreen.main._become(isDark: shownScheme == .dark, isContrasted: preferences.increasesContrast)
     }
     private var isTintDimmed = false
     private func updateEnvironment() {
-        UIScreen.main._become(isDark: colorScheme == .dark, isContrasted: preferences.increasesContrast)
+        UIScreen.main._become(isDark: shownScheme == .dark, isContrasted: preferences.increasesContrast)
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
         isEnvironmentOld = true
         graph.invalidateLayout()
@@ -132,20 +138,21 @@ import Foundation
         if !moves.isEmpty { backend.submit(moves) }
         // An `onAppear` or `onChange` may change state in turn, and a layout may evaluate views. A view that
         // never comes to rest gets its next turn with the next frame.
-        func dim() {
-            guard isTintDimmed != graph.isWindowCovered else { return }
-            isTintDimmed.toggle()
+        // So may what it wants of the window.
+        func heed() {
+            guard isTintDimmed != graph.isWindowCovered || preferredScheme != wantedScheme else { return }
+            (isTintDimmed, preferredScheme) = (graph.isWindowCovered, wantedScheme)
             updateEnvironment()
         }
         for _ in 0..<8 {
             // Whether something covers the window may have come out in the last layout.
-            dim()
+            heed()
             guard graph.isDirty else { break }
             for _ in 0..<graph.pendingSteps + 8 {
                 guard graph.beginStep() else { break }
                 bringEnvironment()
                 graph.evaluateDirty()
-                dim()
+                heed()
                 bringEnvironment()
                 if graph.needsLayout {
                     layout()
@@ -193,7 +200,8 @@ import Foundation
                           height: max(0, size.height - safeArea.top - safeArea.bottom))
         graph.window.size = area.size
         let proposal = ProposedViewSize(area.size), content = item.measure(proposal)
-        let background: Color = (item.presentationTraits.colorScheme ?? colorScheme) == .dark ? .black : .white
+        wantedScheme = item.presentationTraits.colorScheme
+        let background: Color = shownScheme == .dark ? .black : .white
         var pass = RenderPass()
         graph.ghosts.mayLeave = [:]
         (pass.ghosts, pass.transaction) = (graph.ghosts, graph.transaction)

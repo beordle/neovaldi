@@ -27,6 +27,8 @@ struct RowEdit {
     var tap: (() -> Void)?
     var value: AnyHashable?
     var isLink = false
+    /// It is a link whose page shows beside it.
+    var isOpen = false
     var edit: RowEdit?
     /// The way to delete that every row of such a collection has, unless it has actions of its own or may not go.
     var deletion: (() -> Actions?)?
@@ -39,14 +41,14 @@ struct RowEdit {
     init(of parts: [LayoutItem] = []) {
         for part in parts {
             let traits = part.rowTraits
-            if traits.isLink, !isLink { (tap, value, isLink, arrow) = (traits.tap, traits.value, true, traits.arrow) }
+            if traits.isLink, !isLink { (tap, value, isLink, isOpen, arrow) = (traits.tap, traits.value, true, traits.isOpen, traits.arrow) }
             badge = badge ?? traits.badge
         }
     }
 }
 struct RowModifier: PrimitiveModifier {
     enum Part {
-        case insets(RowTraits.Insets), background(any View), badge(any View), arrow(any View), actions(any View, HorizontalEdge, allowsFullSwipe: Bool), tap((() -> Void)?, value: AnyHashable?), edit(RowEdit), indent(CGFloat)
+        case insets(RowTraits.Insets), background(any View), badge(any View), arrow(any View), actions(any View, HorizontalEdge, allowsFullSwipe: Bool), tap((() -> Void)?, value: AnyHashable?, isOpen: Bool), edit(RowEdit), indent(CGFloat)
         case deleteDisabled(Bool), moveDisabled(Bool), selectionDisabled(Bool)
         case line(Visibility, VerticalEdge.Set, ofSection: Bool), lineTint(Color?, VerticalEdge.Set, ofSection: Bool)
     }
@@ -69,7 +71,7 @@ struct RowModifier: PrimitiveModifier {
         case .arrow(let view): traits.arrow = side.item(view, .center, node)
         case .actions(let view, .leading, let isFull): let own = actions(view, isFull); traits.leading = traits.leading?.and(own) ?? own
         case .actions(let view, .trailing, let isFull): let own = actions(view, isFull); traits.trailing = traits.trailing?.and(own) ?? own
-        case .tap(let tap, let value): (traits.tap, traits.value, traits.isLink) = (tap, value, true)
+        case .tap(let tap, let value, let isOpen): (traits.tap, traits.value, traits.isLink, traits.isOpen) = (tap, value, true, isOpen)
         case .indent(let indent): traits.indent += indent
         case .edit(let edit):
             traits.edit = edit

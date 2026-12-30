@@ -93,11 +93,10 @@ private struct Scroller<Content: View>: ContainerView {
                 // A title does not scroll away from above a bar of the app's that stays.
                 if let bar = pass.underBar, !bar.isTaken, above == 0 { under = bar }
             }
-            if axes.contains(.horizontal) {
-                let left = frame.minX <= safe.inner.minX + 0.5 ? min(frame.minX, safe.outer.minX) : frame.minX
-                let right = frame.maxX >= safe.inner.maxX - 0.5 ? max(frame.maxX, safe.outer.maxX) : frame.maxX
-                (whole.origin.x, whole.size.width) = (left, right - left)
-            }
+            // To the sides also what only scrolls up and down: something in it may reach there.
+            let left = frame.minX <= safe.inner.minX + 0.5 ? min(frame.minX, safe.outer.minX) : frame.minX
+            let right = frame.maxX >= safe.inner.maxX - 0.5 ? max(frame.maxX, safe.outer.maxX) : frame.maxX
+            (whole.origin.x, whole.size.width) = (left, right - left)
         }
         under?.isTaken = true
         let covered = frame.minY - whole.minY - (under?.title ?? 0) - above, waiting: CGFloat = isRefreshing && !isPulled ? 60 : 0
@@ -120,14 +119,16 @@ private struct Scroller<Content: View>: ContainerView {
         // In the flow, not absolute: the engine takes the size of what scrolls from it.
         let document = CGSize(width: max(size.width, axes.contains(.horizontal) ? 0 : room.width) + start.x + trail.width, height: size.height + start.y + trail.height)
         var flow = pass.within(CGPoint(x: whole.minX - offset.x, y: whole.minY - offset.y))
-        flow.safeArea = nil
+        // Along the way that it scrolls no edge of the window is near what is in it, but across it is.
+        flow.safeArea = axes.contains(.horizontal) || whole.width <= frame.width + 0.5 ? nil
+            : SafeArea(inner: CGRect(x: frame.minX - whole.minX, y: 0, width: frame.width, height: document.height), outer: CGRect(x: 0, y: 0, width: whole.width, height: document.height))
         flow.scroll = (places, Coordinates())
         flow.scrolls.append(places)
         isMirrored = flow.window.isMirrored
         for space in [ScrollSpace.nearest] + Axis.allCases.filter({ axes.contains($0 == .vertical ? .vertical : .horizontal) }).map({ .along($0) }) { flow.spaces[AnyHashable(space)] = pass.place(of: frame) }
         flow.add(elementID("document"), "view", CGRect(origin: .zero, size: document)) { inside in
             inside.underBar = nil
-            if let under, under.title > 0 { under.drawTitle(CGRect(x: 0, y: covered + waiting, width: frame.width, height: under.title), &inside) }
+            if let under, under.title > 0 { under.drawTitle(CGRect(x: frame.minX - whole.minX, y: covered + waiting, width: frame.width, height: under.title), &inside) }
             content.render(CGRect(origin: start, size: size), offered, &inside)
             if isPulled || isRefreshing {
                 let place = CGRect(x: lead.x + frame.width / 2 - 14, y: covered + waiting - 44, width: 28, height: 28)
