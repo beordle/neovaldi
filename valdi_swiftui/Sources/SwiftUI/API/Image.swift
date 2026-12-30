@@ -32,7 +32,7 @@ extension SymbolDrawing {
         }
         icon = Self.icons[parts.joined(separator: ".")]!
         // Here it is part of the name, not a variant of it.
-        (isFilled, isSlashed, self.plate) = (filled || name == "square.2.layers.3d.top.filled", slashed, plate)
+        (isFilled, isSlashed, self.plate) = (filled || name.hasSuffix(".filled") && Self.filledIcons[icon] != nil || name == "square.2.layers.3d.top.filled", slashed, plate)
     }
 
     /// What a filled symbol is made of: closed parts are filled, what lies inside of one is left out of it, and the rest are lines.
