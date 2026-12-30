@@ -295,7 +295,8 @@ TEST_F(EditableTextLayoutTests, textWithoutSpacesBreaksBetweenCharactersAndKeeps
             glyphs[i].offsetY = 0;
             glyphs[i].advanceX = 10;
             glyphs[i].glyphID = 1;
-            glyphs[i].setCharacter(characters[i], false);
+            // A capital stands for a letter that was set for the one before it
+            glyphs[i].setCharacter(characters[i], characters[i] >= 'A' && characters[i] <= 'Z');
         }
         std::vector<size_t> lengths;
         const auto* it = glyphs.data();
@@ -311,7 +312,7 @@ TEST_F(EditableTextLayoutTests, textWithoutSpacesBreaksBetweenCharactersAndKeeps
         return lengths;
     };
 
-    // The same in a label, which breaks by word, as in a field
+    // The same whether a word may be cut or not
     for (const auto strategy : {LineBreakStrategy::ByWord, LineBreakStrategy::ByWordOrCharacter}) {
         ASSERT_EQ(std::vector<size_t>({3, 3, 1}), lineLengths("一二三四五六七", 35, strategy));
         // A full stop doesn't start a line, and an opening quote doesn't end one
@@ -320,10 +321,13 @@ TEST_F(EditableTextLayoutTests, textWithoutSpacesBreaksBetweenCharactersAndKeeps
         // A word among them stays whole
         ASSERT_EQ(std::vector<size_t>({2, 4, 1}), lineLengths("一二word三", 45, strategy));
     }
-    // A label still has no place to break in a word longer than its line; a field cuts it
+    // A word longer than its line is cut, where that is wanted
     ASSERT_EQ(std::vector<size_t>(), lineLengths("words", 30, LineBreakStrategy::ByWord));
     ASSERT_EQ(std::vector<size_t>({3, 2}), lineLengths("words", 30, LineBreakStrategy::ByWordOrCharacter));
-    // Where there is nothing but closing punctuation, a field breaks all the same
+    ASSERT_EQ(std::vector<size_t>({2, 3}), lineLengths("worDs", 30, LineBreakStrategy::ByWordOrCharacter)) << "3 fit, but not without the next";
+    ASSERT_EQ(std::vector<size_t>({3, 2}), lineLengths("wORDs", 30, LineBreakStrategy::ByWordOrCharacter));
+    ASSERT_EQ(std::vector<size_t>({1, 1}), lineLengths("wO", 5, LineBreakStrategy::ByWordOrCharacter));
+    // Where there is nothing but closing punctuation, a line ends all the same
     ASSERT_EQ(std::vector<size_t>({3, 1}), lineLengths("。。。。", 30, LineBreakStrategy::ByWordOrCharacter));
 }
 

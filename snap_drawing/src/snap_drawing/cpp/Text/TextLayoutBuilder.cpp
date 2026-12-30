@@ -569,19 +569,6 @@ void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
             continue;
         }
 
-        // A word that is wider than a whole line goes on in the next one.
-        if (result.reachedEndLine && result.next == shapedGlyphIt && _position.x == 0 &&
-            _lineBreakStrategy != LineBreakStrategy::ByCharacter) {
-            auto part = breakLine(shapedGlyphIt,
-                                  shapeResult.glyphsEnd,
-                                  LineBreakStrategy::ByCharacter,
-                                  _maxSize.width,
-                                  backgroundHorizontalPadding);
-            if (part.end != shapedGlyphIt) {
-                result = part;
-            }
-        }
-
         auto shouldProcessEllipsis = false;
         if (result.reachedEndLine && shouldProcessEllipsisAfterLineBreak(shapedGlyphIt, result.end, result.next)) {
             // We reached en end of our container and we need to append an ellipsis.

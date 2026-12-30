@@ -292,7 +292,7 @@ private:
     std::vector<std::optional<Color>> _colors;
     std::vector<TextBackgroundStyle> _backgroundStyles;
     Ref<TextShaper> _shaper;
-    LineBreakStrategy _lineBreakStrategy = LineBreakStrategy::ByWord;
+    LineBreakStrategy _lineBreakStrategy = LineBreakStrategy::ByWordOrCharacter;
 
     struct ShapeResult {
         const ShapedGlyph* glyphsStart;
