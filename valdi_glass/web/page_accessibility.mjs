@@ -13,7 +13,9 @@
 //     date; the frame loop calls it after each step. It costs two calls into the engine unless
 //     the tree's revision or the focused element changed, and then touches only the elements
 //     that differ. `textInput` (page_text_input.mjs) knows the control behind the text field
-//     being edited, whose focus the mirror never takes.
+//     being edited, whose focus the mirror never takes. An app of its own (page_native_app.mjs,
+//     `mod.nativeApp`) says more of its elements than the engine's tree has words for, and does
+//     things to them by name: a press, named actions, each a button after its element, and steps.
 
 // The values of host::AccessibilityRole.
 const ROLE_VIEW = 1, ROLE_TEXT = 2, ROLE_BUTTON = 3, ROLE_IMAGE = 4, ROLE_IMAGE_BUTTON = 5, ROLE_INPUT = 6,
@@ -95,9 +97,15 @@ const setAttribute = (el, name, value) => {
   }
 };
 
-// Brings `el` to what `node` says, changing only what differs from the node it last showed.
-function updateElement(el, node, previous) {
-  const role = node[ROLE];
+// An element that has nothing more to say.
+const NOTHING = {};
+const POINTER_DOWN = 0, POINTER_UP = 1;
+const UNSEEN = { button: ROLE_BUTTON, link: ROLE_LINK, checkbox: ROLE_CHECKBOX, radio: ROLE_RADIO, slider: ROLE_SLIDER };
+
+// Brings `el` to what `node` and `details` say, changing only what differs from what it last showed.
+function updateElement(el, node, previous, details, previousDetails) {
+  // What the app says is a control where the engine only has a view: no finger gets to it.
+  const role = UNSEEN[details.role] ?? node[ROLE];
   const flags = node[FLAGS];
   for (const field of [X, Y, WIDTH, HEIGHT]) {
     if (!previous || previous[field] !== node[field]) {
@@ -107,7 +115,7 @@ function updateElement(el, node, previous) {
       break;
     }
   }
-  if (previous && previous[FLAGS] === flags && previous[LABEL] === node[LABEL] && previous[VALUE] === node[VALUE] &&
+  if (previous && previousDetails === details && previous[FLAGS] === flags && previous[LABEL] === node[LABEL] && previous[VALUE] === node[VALUE] &&
       previous[HINT] === node[HINT] && previous[IDENTIFIER] === node[IDENTIFIER] && previous[CONTAINER] === node[CONTAINER]) {
     return;
   }
@@ -117,18 +125,24 @@ function updateElement(el, node, previous) {
   setAttribute(el, 'data-value', node[VALUE]);
   setAttribute(el, 'data-container', node[CONTAINER] ? String(node[CONTAINER]) : null);
   setAttribute(el, 'data-hittable', (flags & FLAG_HITTABLE) !== 0 ? 'true' : null);
-  const interactive = el.tagName === 'BUTTON' || el.tagName === 'INPUT' || role === ROLE_SLIDER;
+  const interactive = el.tagName === 'BUTTON' || el.tagName === 'INPUT' || role === ROLE_SLIDER || role !== node[ROLE];
   const selected = (flags & FLAG_SELECTED) !== 0;
   if (role === ROLE_TEXT || role === ROLE_HEADER) {
     if (el.textContent !== node[LABEL]) el.textContent = node[LABEL];
   } else {
     setAttribute(el, 'aria-label', node[LABEL]);
   }
+  if (role === ROLE_HEADER) setAttribute(el, 'aria-level', String(details.level ?? 2));
+  if (role === ROLE_SLIDER) setAttribute(el, 'role', details.hearsKeys && !details.adjusts ? 'application' : 'slider');
+  else if (role !== node[ROLE]) setAttribute(el, 'role', details.role);
+  // What the app holds important is read with the view.
+  const important = (details.important ?? []).map(([label, value]) => `${label}: ${value}`);
+  const description = (parts) => [...parts, ...important].filter((text) => text !== '').join('，');
   if (role === ROLE_INPUT) {
     // An <input> drops newlines, which would run the words around one together.
     const value = node[VALUE].replace(/\r\n|\r|\n/g, ' ');
     if (el.value !== value) el.value = value;
-    setAttribute(el, 'aria-description', node[HINT]);
+    setAttribute(el, 'aria-description', description([node[HINT]]));
   } else if (role === ROLE_SLIDER) {
     // What the control says its value is, and as a number where it says a percentage.
     const percent = /^(\d+(?:\.\d+)?)%$/.exec(node[VALUE]);
@@ -136,11 +150,16 @@ function updateElement(el, node, previous) {
     setAttribute(el, 'aria-valuenow', percent ? percent[1] : null);
     setAttribute(el, 'aria-valuemin', percent ? '0' : null);
     setAttribute(el, 'aria-valuemax', percent ? '100' : null);
-    setAttribute(el, 'aria-description', node[HINT]);
+    setAttribute(el, 'aria-description', description([node[HINT]]));
   } else if (role !== ROLE_TEXT) {
     // What a control holds, then what it does: there is no better place for either on a button.
-    setAttribute(el, 'aria-description', [node[VALUE], node[HINT]].filter((text) => text !== '').join('，'));
+    setAttribute(el, 'aria-description', description([node[VALUE] === node[LABEL] ? '' : node[VALUE], node[HINT]]));
+  } else {
+    setAttribute(el, 'aria-description', description([]));
   }
+  // Other names that a voice may call it by.
+  setAttribute(el, 'title', (details.inputLabels ?? []).filter((label) => label !== node[LABEL]).join('，'));
+  setAttribute(el, 'aria-keyshortcuts', details.shortcut);
   if (role === ROLE_CHECKBOX || role === ROLE_RADIO) {
     setAttribute(el, 'aria-checked', selected ? 'true' : 'false');
   } else if (isPressed(role)) {
@@ -149,16 +168,46 @@ function updateElement(el, node, previous) {
   setAttribute(el, 'aria-disabled', (flags & FLAG_DISABLED) !== 0 ? 'true' : null);
   setAttribute(el, 'aria-live', (flags & FLAG_LIVE) !== 0 ? 'polite' : null);
   if (interactive) {
-    const tabIndex = (flags & FLAG_FOCUSABLE) !== 0 ? 0 : -1;
+    const tabIndex = (flags & FLAG_FOCUSABLE) !== 0 && details.responds !== false ? 0 : -1;
     if (el.tabIndex !== tabIndex) el.tabIndex = tabIndex;
+  } else if (details.tellsFocus && !el.hasAttribute('tabindex')) {
+    // A screen reader can take the focus here, and Tab goes past it.
+    el.tabIndex = -1;
   }
 }
 
+// What stands after an element of the mirror: its actions, and what there is to know of it for who asks.
+function makeExtras(el, details) {
+  const extras = (details.actions ?? []).map((name, index) => {
+    const button = document.createElement('button');
+    button.textContent = name;
+    button.tabIndex = -1;
+    button.setAttribute('data-action', String(index));
+    button.setAttribute('aria-describedby', el.id);
+    return button;
+  });
+  if (details.notes) {
+    const note = document.createElement('div');
+    note.id = `${el.id}-notes`;
+    note.setAttribute('role', 'note');
+    note.textContent = details.notes.map(([label, value]) => `${label}: ${value}`).join('，');
+    extras.push(note);
+  }
+  setAttribute(el, 'aria-details', details.notes ? `${el.id}-notes` : null);
+  return extras;
+}
+
 export function createAccessibilityMirror({ mod, root, textInput }) {
-  // Node id -> { el, node }, for the nodes of the tree last read.
+  // Node id -> { el, node, details, extras }, for the nodes of the tree last read.
   const shown = new Map();
   let shownRevision = -1;
   let shownFocus = -1;
+  let shownDetails = -1;
+  // The element with the browser's focus that the engine cannot focus: a text that a screen reader is at.
+  let ownFocus = null;
+  // The element that the app last asked to have the focus.
+  let wantedFocus = null;
+  const app = mod.nativeApp;
   // Set while the mirror moves the browser's focus to follow the engine's, so that the focus
   // event this causes is not sent back as a request.
   let followingFocus = false;
@@ -180,6 +229,7 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
     const target = ev.target;
     const id = idOf(target);
     if (id === null || followingFocus) return;
+    if ((shown.get(id)?.node[FLAGS] & FLAG_FOCUSABLE) === 0) ownFocus = target;
     // Once the browser is done moving its focus: focus on a text field begins editing, which
     // moves the browser's focus on to the <input> behind the field, and a focus moved from
     // inside the event that reports one is taken back.
@@ -188,12 +238,55 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       mod._neovaldi_accessibility_focus(id, 1);
     }, 0);
   });
+  const activate = (id) => {
+    const point = app?.details(id)?.point;
+    const node = shown.get(id)?.node;
+    if (app?.details(id)?.activates && app.activate(id)) return;
+    if (point && node && (node[FLAGS] & FLAG_HITTABLE) !== 0) {
+      const now = performance.now();
+      mod._neovaldi_pointer_event(POINTER_DOWN, node[X] + point[0], node[Y] + point[1], now - 50);
+      mod._neovaldi_pointer_event(POINTER_UP, node[X] + point[0], node[Y] + point[1], now);
+      return;
+    }
+    mod._neovaldi_accessibility_activate(id);
+  };
   root.addEventListener('click', (ev) => {
-    const id = idOf(ev.target);
+    if (!(ev.target instanceof Element)) return;
+    const action = ev.target.getAttribute('data-action');
+    const id = action === null ? idOf(ev.target) : Number(ev.target.getAttribute('data-of'));
     if (id === null) return;
     ev.preventDefault();
-    mod._neovaldi_accessibility_activate(id);
+    app?.noticeClick(ev);
+    if (action === null) activate(id);
+    else app.act(id, Number(action));
   });
+
+  // Tells the app where the focus is: on an element here, or on the field that is being edited.
+  const tellFocus = () => {
+    if (!app) return;
+    const active = document.activeElement;
+    const id = textInput.owns(active) ? mod._neovaldi_focused_node() : root.contains(active) ? idOf(active) : null;
+    app.focus(id !== null && id > 0 ? id : 0);
+  };
+  root.addEventListener('focusin', () => setTimeout(tellFocus, 0));
+  root.addEventListener('focusout', () => setTimeout(tellFocus, 0));
+
+  // Takes the focus to where the app wants it, once for each time that it says so. Whether the browser has it now and the engine not.
+  const sendFocus = () => {
+    const wanted = [...shown].find(([, entry]) => entry.details.focused && entry.el !== document.activeElement)?.[0] ?? null;
+    if (wanted === wantedFocus) return false;
+    wantedFocus = wanted;
+    if (wanted === null) return false;
+    const entry = shown.get(wanted);
+    if ((entry.node[FLAGS] & FLAG_FOCUSABLE) !== 0) {
+      mod._neovaldi_accessibility_focus(wanted, 1);
+      return false;
+    }
+    ownFocus = entry.el;
+    followingFocus = true;
+    try { entry.el.focus({ preventScroll: true }); } finally { followingFocus = false; }
+    return true;
+  };
 
   const applyTree = (nodes) => {
     const seen = new Set();
@@ -205,21 +298,30 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       seen.add(id);
       let entry = shown.get(id);
       if (entry && entry.node[ROLE] !== node[ROLE]) {
-        entry.el.remove();
+        for (const el of [entry.el, ...entry.extras]) el.remove();
         entry = undefined;
       }
       if (!entry) {
         const el = createElement(node[ROLE]);
         el.setAttribute('data-node', String(id));
         el.id = `accessibility-${id}`;
-        entry = { el, node: null };
+        entry = { el, node: null, details: NOTHING, extras: [] };
         shown.set(id, entry);
       }
-      updateElement(entry.el, node, entry.node);
-      entry.node = node;
+      const details = app?.details(id) ?? NOTHING;
+      updateElement(entry.el, node, entry.node, details, entry.details);
+      if (details !== entry.details) {
+        for (const el of entry.extras) el.remove();
+        entry.extras = makeExtras(entry.el, details);
+        for (const el of entry.extras) if (el.hasAttribute('data-action')) el.setAttribute('data-of', String(id));
+      }
+      [entry.node, entry.details] = [node, details];
       // Reading order is document order.
-      if (root.children[position] !== entry.el) root.insertBefore(entry.el, root.children[position] || null);
-      position++;
+      for (const el of [entry.el, ...entry.extras]) {
+        for (const side of ['transform', 'width', 'height']) if (el.style[side] !== entry.el.style[side]) el.style[side] = entry.el.style[side];
+        if (root.children[position] !== el) root.insertBefore(el, root.children[position] || null);
+        position++;
+      }
     }
     // The mirror is flat; a container says which elements are in it.
     const inside = new Map();
@@ -229,7 +331,7 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
     for (const [id, entry] of shown) setAttribute(entry.el, 'aria-owns', inside.get(id)?.join(' '));
     for (const [id, entry] of shown) {
       if (!seen.has(id)) {
-        entry.el.remove();
+        for (const el of [entry.el, ...entry.extras]) el.remove();
         shown.delete(id);
       }
     }
@@ -256,19 +358,25 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
   return {
     sync() {
       const revision = mod._neovaldi_accessibility_revision();
-      const treeChanged = revision !== shownRevision;
+      const detailsRevision = app?.detailsRevision() ?? 0;
+      const treeChanged = revision !== shownRevision || detailsRevision !== shownDetails;
       if (treeChanged) {
-        shownRevision = revision;
+        [shownRevision, shownDetails] = [revision, detailsRevision];
         applyTree(readTree());
+        // The control that was pressed for it has the engine's focus since then, and does not take it back.
+        if (sendFocus()) shownFocus = mod._neovaldi_focused_node();
       }
       const focused = mod._neovaldi_focused_node();
       // Also when the browser's focus fell back to the page, as it does when the field being
       // edited gives it up: the focused element is still the engine's.
       const dropped = focused >= 0 && document.activeElement === document.body && shown.has(focused);
-      if (focused !== shownFocus || dropped || (treeChanged && focused >= 0 && document.activeElement !== shown.get(focused)?.el)) {
+      if (ownFocus !== document.activeElement) ownFocus = null;
+      if (focused !== shownFocus || dropped || (treeChanged && focused >= 0 && ownFocus === null && document.activeElement !== shown.get(focused)?.el)) {
         shownFocus = focused;
-        followFocus(focused);
+        // That the engine has no focus does not take it from what only the browser can focus.
+        if (focused >= 0 || ownFocus === null) followFocus(focused);
       }
+      tellFocus();
     },
   };
 }

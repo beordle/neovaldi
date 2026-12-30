@@ -46,6 +46,21 @@ import Testing
     }
     /// The text of a control's label, made in a body.
     struct OwnLabel: View { let model: Model; var body: some View { Text(verbatim: "own \(model.choice)"); if model.isOpen { Text(verbatim: model.title) } } }
+    /// What a screen reader, a voice and the keys get at.
+    struct Assisted: View {
+        @Bindable var model: Model
+        @AccessibilityFocusState private var isRead: Bool
+        @FocusState private var hearsKeys: Bool
+        private var level: AccessibilityHeadingLevel { model.look == 0 ? .h2 : .unspecified }
+        var body: some View {
+            Text(verbatim: "acts").accessibilityActions { ForEach(model.rows) { Button($0.name) {} } }.accessibilityHeading(level).accessibilityCustomContent("rows", "\(model.rows.count)", importance: model.isWide ? .high : .default)
+                .accessibilityInputLabels(model.isOpen ? ["act", model.title] : []).accessibilityFocused($isRead)
+            HStack { Text(verbatim: "\(model.choice)"); if model.isWide { Text(verbatim: "wide") } }.accessibilityElement(children: model.isOpen ? .combine : .ignore).accessibilityLabel("steps").accessibilityAdjustableAction { _ in }
+            Text(verbatim: "seen").accessibilityRepresentation { Toggle(model.title, isOn: $model.isOpen); if model.isWide { Button("wide") {}.disabled(model.look == 1) } }
+            Text(verbatim: "keys").focusable(model.look != 1).focused($hearsKeys).onKeyPress(.space) { .handled }.onContinuousHover { _ in }.accessibilityRespondsToUserInteraction(model.isOpen).accessibilityActivationPoint(model.isWide ? .top : .center)
+            Button("save") {}.keyboardShortcut(model.isOpen ? KeyboardShortcut("s") : nil).help(model.title)
+        }
+    }
     /// Every control, in looks that change.
     struct Controls: View {
         @Bindable var model: Model
@@ -61,6 +76,7 @@ import Testing
         var body: some View {
             picker
             gauge
+            Section { Assisted(model: model) }.accentColor(model.isWide ? .red : nil)
             Section(model.title) {
                 DatePicker("due", selection: .constant(Date(timeIntervalSince1970: Double(model.choice) * 100_000))).environment(\.timeZone, TimeZone(identifier: "UTC")!)
                 Stepper("of \(model.choice)", value: $model.choice, in: 0...3)
@@ -245,7 +261,7 @@ import Testing
             // A place that is asked for once more differs by a hundredth, or the engine would not hear of it.
             key == "externalTextureId" ? key : key == "contentOffsetY" ? "\(key)=\(node.number(key).rounded())" : "\(key)=\(value)"
         }.joined(separator: " ")
-        return ["\(String(repeating: " ", count: depth))\(node.name) \(attributes)"] + node.children.flatMap { describe($0, depth + 1) }
+        return ["\(String(repeating: " ", count: depth))\(node.name) \(attributes) \(node.details ?? "")"] + node.children.flatMap { describe($0, depth + 1) }
     }
 
     /// Tests of an App find each thing by its identifier, once, with the value and the state that it has now.

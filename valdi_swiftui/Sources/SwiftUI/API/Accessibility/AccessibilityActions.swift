@@ -66,9 +66,11 @@ struct SpokenDetails {
     /// Whether it takes the focus only to hear the keys.
     var isKeyTarget = false
     var shortcut: (keys: KeyboardShortcut, perform: () -> Void)?
+    /// What it is on the page, where the engine does not know it for a control.
+    var role: String?
 
     var isEmpty: Bool {
-        level == nil && inputLabels.isEmpty && notes.isEmpty && responds == nil && point == nil && activate == nil && escape == nil && actions.isEmpty && adjust == nil && focus.isEmpty && !isKeyTarget && shortcut == nil
+        level == nil && inputLabels.isEmpty && notes.isEmpty && responds == nil && point == nil && activate == nil && escape == nil && actions.isEmpty && adjust == nil && focus.isEmpty && !isKeyTarget && shortcut == nil && role == nil
     }
     /// What cannot be used can still be read.
     mutating func goOutOfUse() { (activate, escape, actions, adjust, shortcut) = (nil, nil, [], nil, nil) }
@@ -82,7 +84,7 @@ struct SpokenDetails {
         actions += other.actions
         focus += other.focus
         isKeyTarget = isKeyTarget || other.isKeyTarget
-        shortcut = shortcut ?? other.shortcut
+        (shortcut, role) = (shortcut ?? other.shortcut, role ?? other.role)
     }
     /// As the page reads it (`valdi_glass/web/page_accessibility.mjs`); nil where there is nothing to say.
     var json: String? {
@@ -100,6 +102,7 @@ struct SpokenDetails {
         for (name, isThere) in [("activates", activate != nil), ("adjusts", adjust != nil), ("tellsFocus", !focus.isEmpty), ("focused", focus.contains(where: \.isFocused)), ("hearsKeys", isKeyTarget)] where isThere {
             parts[name] = true
         }
+        if let role { parts["role"] = role }
         if let shortcut { parts["shortcut"] = shortcut.keys.ariaName }
         guard !parts.isEmpty, let data = try? JSONSerialization.data(withJSONObject: parts, options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
         return String(decoding: data, as: UTF8.self)

@@ -109,7 +109,8 @@ import Testing
             var body: some View { Text("seen \(isOn ? 1 : 0)").accessibilityRepresentation { Toggle("knob", isOn: $isOn); Button("reset") { isOn = false } } }
         }
         let screen = Screen { Knob() }, knob = element(screen, "knob")
-        #expect(screen.backend.nodes[knob]!.attributes["accessibilityCategory"] as? String == "checkbox" && screen.texts.first == "seen 0")
+        // The engine has no control that a touch does not get to: the page is told what it is.
+        #expect(screen.backend.nodes[knob]!.attributes["accessibilityCategory"] as? String == "view" && screen.backend.details[knob] == #"{"activates":true,"role":"checkbox"}"# && screen.texts.first == "seen 0")
         #expect(screen.session.perform(.activate, on: knob))
         screen.session.update()
         #expect(screen.texts.first == "seen 1" && screen.backend.nodes[knob]!.attributes["accessibilityStateSelected"] as? Bool == true)
@@ -252,5 +253,51 @@ import Testing
         screen.send("onTap", to: "select")
         #expect(press(screen, "n", .command) && press(screen, "Backspace") && screen.texts == ["select", "a"])
         #expect(log.lines == ["new ", "up", "new a", "remove"])
+    }
+
+    // MARK: Pointers
+
+    @Test func aPointerIsFollowedWhileItIsOverAView() {
+        var phases: [HoverPhase] = []
+        let screen = Screen(CGSize(width: 200, height: 200)) { ScrollView { Color.red.frame(width: 100, height: 40).padding(.top, 20).onContinuousHover { phases.append($0) }.onContinuousHover(coordinateSpace: .global) { if case .active(let at) = $0 { phases.append(.active(at)) } } } }
+        screen.session.hover(at: CGPoint(x: 60, y: 30))
+        #expect(phases.isEmpty)
+        func tell(_ isOver: Bool) {
+            // The engine tells the innermost.
+            for node in screen.all.filter({ $0.attributes["onHoverChange"] != nil }).suffix(1) { screen.session.event(element: node.id, name: "onHoverChange", arguments: "[{\"hovered\": \(isOver)}]") }
+        }
+        tell(true)
+        #expect(Set(phases.map { "\($0)" }) == ["\(HoverPhase.active(CGPoint(x: 10, y: 30)))", "\(HoverPhase.active(CGPoint(x: 60, y: 30)))"])
+        phases = []
+        screen.session.hover(at: CGPoint(x: 61, y: 35))
+        #expect(phases.contains(.active(CGPoint(x: 11, y: 35))) && phases.contains(.active(CGPoint(x: 61, y: 35))) && phases.count == 2)
+        phases = []
+        tell(false)
+        screen.session.update()
+        screen.session.hover(at: CGPoint(x: 150, y: 150))
+        #expect(phases == [.ended])
+    }
+    @Test func aPointerIsOverAViewAndWhatIsAroundIt() {
+        let log = Log(), screen = Screen { VStack { Text("a").onHover { log("a \($0)") }; Text("b").onHover { log("b \($0)") } }.onHover { log("all \($0)") } }
+        func tell(_ index: Int, _ isOver: Bool) {
+            let hearers = screen.all.filter { $0.attributes["onHoverChange"] != nil }.map(\.id).sorted()
+            screen.session.event(element: hearers[index], name: "onHoverChange", arguments: "[{\"hovered\": \(isOver)}]")
+        }
+        tell(1, true)
+        #expect(log.lines == ["a true", "all true"])
+        log.lines = []
+        // From one to the other the one around both is not left.
+        tell(1, false)
+        tell(2, true)
+        screen.session.update()
+        #expect(log.lines == ["a false", "b true"])
+        log.lines = []
+        tell(2, false)
+        screen.session.update()
+        #expect(Set(log.lines) == ["b false", "all false"])
+    }
+    @Test func helpIsWhatAScreenReaderSaysLast() {
+        let screen = Screen { Button("a") {}.help("does a").help(Text(verbatim: "does more")) }
+        #expect(screen.backend.nodes[element(screen, "a")]!.attributes["accessibilityHint"] as? String == "does more")
     }
 }

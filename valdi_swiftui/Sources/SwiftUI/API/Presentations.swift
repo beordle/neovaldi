@@ -29,6 +29,10 @@ public enum PopoverAttachmentAnchor {
     }
 }
 
+/// What it is that a `containerBackground` lies in.
+public struct ContainerBackgroundPlacement: Hashable, Sendable {
+    public static let navigation = ContainerBackgroundPlacement()
+}
 extension View {
     nonisolated public func sheet<Content: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View {
         modifier(PresentationModifier(isPresented: isPresented, onDismiss: onDismiss, kind: .sheet, view: content))
@@ -73,7 +77,16 @@ extension View {
     nonisolated public func presentationBackground<S: ShapeStyle>(_ style: S) -> some View { presentation(PresentationTraits(background: (Rectangle().fill(style), nil))) }
     nonisolated public func presentationBackground<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
         let content = content()
-        return presentation(PresentationTraits(background: (ZStack(alignment: alignment) { content }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment), nil)))
+        return presentation(PresentationTraits(background: (filling(alignment, content), nil)))
+    }
+    nonisolated private func filling(_ alignment: Alignment, _ content: some View) -> some View {
+        ZStack(alignment: alignment) { content }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+    }
+    /// What the page of a navigation stack that the view is on stands on, to the edges of the window. A list on it has a ground
+    /// of its own, unless `scrollContentBackground` hides that.
+    nonisolated public func containerBackground<S: ShapeStyle>(_ style: S, for container: ContainerBackgroundPlacement) -> some View { modifier(BarModifier(ground: Rectangle().fill(style))) }
+    nonisolated public func containerBackground<V: View>(for container: ContainerBackgroundPlacement, alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
+        modifier(BarModifier(ground: filling(alignment, content())))
     }
     nonisolated public func presentationCornerRadius(_ cornerRadius: CGFloat?) -> some View { presentation(PresentationTraits(corner: cornerRadius)) }
     nonisolated public func presentationBackgroundInteraction(_ interaction: PresentationBackgroundInteraction) -> some View { presentation(PresentationTraits(interaction: interaction)) }

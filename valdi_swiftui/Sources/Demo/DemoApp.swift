@@ -13,6 +13,7 @@ import UIKit
                 SpecimenView(specimen) { print("places \($0)") }
             } else { DemoTabs() }
         }
+        .commands { AssistedCommands() }
     }
 }
 

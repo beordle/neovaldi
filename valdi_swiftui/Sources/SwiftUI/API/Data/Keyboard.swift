@@ -112,7 +112,7 @@ private struct FocusTarget: PrimitiveModifier {
             if let node, focused || node.graph.focusedContents.focused === node { node.graph.focusedContents.focused = focused ? node : nil }
             link.report(focused)
         }]
-        pass.elements[pass.elements.count - 1].describe([:], details)
+        pass.elements[pass.elements.count - 1].takeKeys(details)
     }
 }
 extension View {

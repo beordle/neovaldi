@@ -38,6 +38,8 @@ import Foundation
     private func around(_ element: UInt32) -> [UInt32] { Array(sequence(first: element) { [live] in live[$0]?.parent }) }
     func escape(from element: UInt32) -> (() -> Void)? { around(element).lazy.compactMap { self.details[$0]?.escape }.first }
     func hears(_ press: KeyPress, in element: UInt32) -> Bool { around(element).contains { keyHearers[$0]?(press) == .handled } }
+    /// Those of them that hear of a pointer.
+    func hoverers(around element: UInt32) -> [UInt32] { around(element).filter { handlers[$0]?["onHoverChange"] != nil } }
     func isPressed(_ element: UInt32) -> Bool {
         let category = live[element]?.attributes["accessibilityCategory"]
         return category == .string("button") || category == .string("link") || category == .string("checkbox")

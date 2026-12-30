@@ -453,6 +453,9 @@ final class CompositeNode<V: View>: _TypedNode<V> {
 
     /// What the keys do in all of the app, whatever it shows.
     var commands: [(keys: KeyboardShortcut, perform: () -> Void)] = []
+    /// Where the pointer was last seen in the window, and who is told while it moves over them.
+    var pointer = CGPoint.zero
+    var hovering: [ObjectIdentifier: (CGPoint) -> Void] = [:]
     /// What the views around the field with the focus say to the rest of the app.
     let focusedContents = FocusedContents()
     func setEditingText(_ isEditing: Bool, in field: _ViewNode) {

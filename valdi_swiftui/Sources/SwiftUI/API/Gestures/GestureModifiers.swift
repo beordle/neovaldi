@@ -187,6 +187,46 @@ extension View {
         modifier(GestureModifier { ["onHoverChange": { action(($0.fields["hovered"] as? NSNumber)?.boolValue ?? false) }] })
     }
 }
+/// Whether a pointer is over a view, and where.
+@frozen public enum HoverPhase: Equatable, Sendable { case active(CGPoint), ended }
+private struct HoverModifier: PrimitiveModifier {
+    let space: CoordinateSpace
+    nonisolated(unsafe) let action: (HoverPhase) -> Void
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { HoverItem(self, inner, node) }
+}
+/// The engine says when a pointer comes and goes, and the window where it is.
+@MainActor private final class HoverItem: ModifierItem<HoverModifier> {
+    private var isOver = false
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        let isEnabled = node.environment.isEnabled, place = pass.place(of: frame), spaces = pass.spaces
+        let tell = { [weak self] (point: CGPoint) in
+            guard let self else { return }
+            let at = switch modifier.space { case .local: place.now.coordinates.inside(point); case .global: point; case .named(let name): spaces[name]?.now.coordinates.inside(point) ?? point }
+            modifier.action(.active(at))
+        }
+        graph.hovering[ObjectIdentifier(self)] = isOver && isEnabled ? tell : nil
+        wrap(frame, proposal, &pass, [:], handlers: isEnabled || isOver ? ["onHoverChange": { [weak self] event in
+            guard let self else { return }
+            isOver = (event.fields["hovered"] as? NSNumber)?.boolValue ?? false
+            graph.hovering[ObjectIdentifier(self)] = isOver ? tell : nil
+            if isOver { tell(graph.pointer) } else { modifier.action(.ended) }
+        }] : [:])
+    }
+    override func unmount() {
+        super.unmount()
+        graph.hovering[ObjectIdentifier(self)] = nil
+    }
+}
+extension View {
+    /// Told where a pointer is as it moves over the view, and when it leaves it.
+    nonisolated public func onContinuousHover(coordinateSpace: some CoordinateSpaceProtocol = .local, perform action: @escaping (HoverPhase) -> Void) -> some View {
+        modifier(HoverModifier(space: coordinateSpace.coordinateSpace, action: action))
+    }
+    @_disfavoredOverload
+    nonisolated public func onContinuousHover(coordinateSpace: CoordinateSpace = .local, perform action: @escaping (HoverPhase) -> Void) -> some View {
+        modifier(HoverModifier(space: coordinateSpace, action: action))
+    }
+}
 private struct TapModifier: ViewModifier {
     let count: Int
     nonisolated(unsafe) let action: () -> Void

@@ -189,6 +189,10 @@ public func swiftuiEvent(_ element: UInt32, _ name: UnsafePointer<UInt8>, _ name
 @_expose(wasm, "swiftui_focus") @_cdecl("swiftui_focus")
 public func swiftuiFocus(_ element: UInt32) { MainActor.assumeIsolated { Host.session?.focus(on: element == 0 ? nil : element) } }
 
+/// A pointer that touches nothing is at this point of the window.
+@_expose(wasm, "swiftui_hover") @_cdecl("swiftui_hover")
+public func swiftuiHover(_ x: Double, _ y: Double) { MainActor.assumeIsolated { Host.session?.hover(at: CGPoint(x: x, y: y)) } }
+
 /// Something is done to an element by its name: pressed 0, left 1, raised 2, lowered 3, or its action number `index` 4. 1 if the app has done it.
 @_expose(wasm, "swiftui_perform") @_cdecl("swiftui_perform")
 public func swiftuiPerform(_ element: UInt32, _ request: Int32, _ index: Int32) -> Int32 {

@@ -137,6 +137,12 @@ struct Element {
             takeRole()
         }
     }
+    /// Takes the focus as a whole, unless there is one control in it: then that does.
+    mutating func takeKeys(_ details: SpokenDetails) {
+        if controlCount == 1 { return describe([:], details) }
+        self.details.add(details)
+        takeRole()
+    }
     /// Is something that a screen reader stops at, and does with it what can be done.
     mutating func takeRole(isDisabled: Bool = false) {
         guard !details.isEmpty else { return }
@@ -148,12 +154,22 @@ struct Element {
             attributes["accessibilityNavigation"] = .string(controlCount + textCount > 1 ? "group" : "leaf")
         }
         guard attributes["accessibilityCategory"] != category else { return }
+        // The engine takes a control for one only where a touch gets to it, and a touch goes past what listens to nothing.
+        if handlers.isEmpty { (handlers["onHoverChange"], attributes["onHoverChange"]) = ({ _ in }, .event) }
         if attributes["accessibilityLabel"] == nil, let name = controlName { attributes["accessibilityLabel"] = .string(name) }
         if isDisabled { attributes["accessibilityStateDisabled"] = .bool(true) }
     }
-    /// Has the controls in here pressed by a screen reader without a touch, which does not reach them.
+    /// Has the controls in here used by a screen reader without a touch, which does not reach them. The engine has no such
+    /// controls: to it they are views, and the page is told what they are.
     mutating func actWithoutTouch() {
-        if isControl, details.activate == nil, let tap = handlerInside("onTap") { details.activate = { tap(ElementEvent(json: "[{}]")) } }
+        if isIgnored { return }
+        if isControl, case .string(let category)? = attributes["accessibilityCategory"], let role = Self.roles[category] {
+            details.role = role
+            if attributes["accessibilityStateDisabled"] != .bool(true), details.activate == nil, let tap = handlerInside("onTap") { details.activate = { tap(ElementEvent(json: "[{}]")) } }
+            if attributes["accessibilityLabel"] == nil, let name = controlName { attributes["accessibilityLabel"] = .string(name) }
+            attributes["accessibilityCategory"] = .string("view")
+            attributes["accessibilityNavigation"] = attributes["accessibilityNavigation"] ?? .string("leaf")
+        }
         for index in children.indices { children[index].actWithoutTouch() }
     }
     /// What in here can be pressed.
@@ -182,11 +198,13 @@ struct Element {
     private var isIgnored: Bool { attributes["accessibilityNavigation"] == .string("ignored") }
     /// A text, whether the engine laid it out as one label or it is several.
     private var isText: Bool { attributes["accessibilityCategory"] == .string("text") || elementClass == "label" && !Self.used.contains(attributes["accessibilityCategory"]) }
+    /// What the page calls each kind of control.
+    private static let roles = ["button": "button", "link": "link", "checkbox": "checkbox", "radio": "radio", "input": "slider"]
     /// What can be done something with, which a text may be as well.
     private static let used: [AttributeValue?] = [.string("button"), .string("link"), .string("checkbox"), .string("input")]
     private var textCount: Int { isIgnored ? 0 : isText ? 1 : children.reduce(0) { $0 + $1.textCount } }
     /// Also what is read as one: `accessibilityElement(children:)`.
-    private var isControl: Bool { !isText && (attributes["accessibilityCategory"] != nil || attributes["accessibilityNavigation"] != nil || elementClass == "textfield") }
+    private var isControl: Bool { !isText && (attributes["accessibilityCategory"] != nil || attributes["accessibilityNavigation"] != nil && attributes["accessibilityNavigation"] != .string("passthrough") || elementClass == "textfield") }
     private var controlCount: Int { isIgnored || isText ? 0 : isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
 
     /// Whether it is a box that shows: it fills or cuts to its outline, so a shadow is that outline's.

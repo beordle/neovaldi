@@ -47,6 +47,7 @@ import Testing
                     .navigationTitle("rows \(model.rows.count)").navigationSubtitle(model.look == 1 ? "below" : "")
                     .toolbarTitleDisplayMode(model.look == 2 ? .inline : .automatic)
                     .toolbarBackground(model.look == 1 ? .visible : .automatic, for: .navigationBar, .bottomBar).toolbarBackground(model.look == 1 ? AnyShapeStyle(Color.red) : AnyShapeStyle(.bar), for: .tabBar)
+                    .containerBackground(model.look == 2 ? .red : .blue, for: .navigation)
                     .toolbarColorScheme(model.badge == 1 ? .dark : nil, for: .navigationBar, .tabBar)
                     .overlay(alignment: .bottom) { if !model.search.isEmpty { ContentUnavailableView.search.fixedSize() } }
                     .toolbar {

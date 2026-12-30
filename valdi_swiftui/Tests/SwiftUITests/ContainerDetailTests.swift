@@ -244,4 +244,21 @@ import Testing
         let sheet = Screen(Self.wide) { Text(verbatim: "x").sheet(isPresented: .constant(true)) { Color.red.presentationSizing(Square()) } }
         #expect(sheet.boxes(.red).first?.size == CGSize(width: 300, height: 300))
     }
+    @Test func aPageStandsOnWhatItsViewSays() {
+        struct Page: View {
+            @State var isBlue = false
+            var body: some View {
+                NavigationStack {
+                    VStack { Button("turn") { isBlue.toggle() }; NavigationLink("go") { Text(verbatim: "next").containerBackground(for: .navigation, alignment: .bottom) { Color.yellow.frame(height: 30) } } }
+                        .navigationTitle("T").containerBackground(isBlue ? .blue : .red, for: .navigation)
+                }
+            }
+        }
+        let screen = Screen(Self.phone) { Page() }
+        #expect(screen.boxes(.red).map(\.size) == [Self.phone])
+        screen.send("onTap", to: "turn")
+        #expect(screen.boxes(.red).isEmpty && screen.boxes(.blue).map(\.size) == [Self.phone])
+        screen.send("onTap", to: "go")
+        #expect(screen.boxes(.yellow) == [CGRect(x: 0, y: Self.phone.height - 30, width: Self.phone.width, height: 30)])
+    }
 }

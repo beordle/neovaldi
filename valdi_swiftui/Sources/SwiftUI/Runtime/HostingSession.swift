@@ -116,6 +116,7 @@ import Foundation
     /// Brings the elements up to date with the state.
     public func update() {
         undoManager.endEvent()
+        endHover()
         StoredEntry.refreshAll()
         graph.touches.update()
         graph.clock.tick()
@@ -203,6 +204,14 @@ import Foundation
         return pass
     }
 
+    /// A mouse or a pen is at this point of the window and touches nothing. Before the engine says what it came over or left.
+    public func hover(at point: CGPoint) {
+        guard graph.pointer != point else { return }
+        graph.pointer = point
+        graph.hovering.values.forEach { $0(point) }
+        if !graph.hovering.isEmpty { StoredEntry.refreshAll() }
+    }
+
     /// The element that has the focus of the keys or of a screen reader, and whom to tell when it goes on.
     private var focused: (element: UInt32, links: [FocusLink])?
     /// The keys, or a screen reader, came to an element, or to none.
@@ -249,11 +258,32 @@ import Foundation
         return action != nil
     }
 
+    /// The elements that the pointer is over. The engine tells only the innermost that hears of it, and first that it has left the
+    /// one before: which of those around it has left too is known when nothing else came.
+    private var hovered: Set<UInt32> = []
+    private var exit: ElementEvent?
+    private func hover(_ element: UInt32, _ event: ElementEvent) {
+        guard (event.fields["hovered"] as? NSNumber)?.boolValue == true else {
+            exit = event
+            return backend.requestUpdate()
+        }
+        exit = nil
+        let now = tree.hoverers(around: element)
+        for gone in hovered.subtracting(now) { tree.handler(gone, "onHoverChange")?(ElementEvent(json: #"[{"hovered":false}]"#)) }
+        for new in now where !hovered.contains(new) { tree.handler(new, "onHoverChange")?(event) }
+        hovered = Set(now)
+    }
+    private func endHover() {
+        guard let exit else { return }
+        for gone in hovered { tree.handler(gone, "onHoverChange")?(exit) }
+        (hovered, self.exit) = ([], nil)
+    }
+
     /// An element's callback was called, with its arguments as a JSON array.
     public func event(element: UInt32, name: String, arguments: String) {
         let event = ElementEvent(json: arguments)
         if name == "onTap", event.fields["absoluteX"] != nil { graph.lastTouch = (element, event.place) }
-        tree.handler(element, name)?(event)
+        if name == "onHoverChange" { hover(element, event) } else { tree.handler(element, name)?(event) }
         StoredEntry.refreshAll()
     }
 }

@@ -258,7 +258,8 @@ private struct AccessibilityChildrenModifier: PrimitiveModifier {
         let area = CGRect(origin: .zero, size: frame.size), room = ProposedViewSize(frame.size), item = side.item(modifier.children, .center, node)
         pass.add(elementID("view"), "view", frame, modifier.isInstead ? [:] : ["accessibilityNavigation": .string("group")]) { inside in
             inside.add(elementID("seen"), "view", area, ["accessibilityNavigation": .string("ignored")]) { inner.render(area, proposal, &$0) }
-            inside.add(elementID("read"), "view", area, ["opacity": .number(0), "touchEnabled": .bool(false)]) { unseen in
+            // The engine would leave out what is transparent.
+            inside.add(elementID("read"), "view", area, ["opacity": .number(0), "touchEnabled": .bool(false), "accessibilityNavigation": .string("passthrough")]) { unseen in
                 let size = item.measure(room)
                 item.render(CGRect(x: (area.width - size.width) / 2, y: (area.height - size.height) / 2, width: size.width, height: size.height), room, &unseen)
             }
@@ -280,4 +281,13 @@ extension View {
     nonisolated public func accessibilityChildren<V: View>(@ViewBuilder children: () -> V) -> some View { modifier(AccessibilityChildrenModifier(children: children(), isInstead: false)) }
     /// These views are read and used in place of the view, and nobody sees them.
     nonisolated public func accessibilityRepresentation<V: View>(@ViewBuilder representation: () -> V) -> some View { modifier(AccessibilityChildrenModifier(children: representation(), isInstead: true)) }
+}
+// What a view is for. Only a screen reader says it: where there are fingers nothing is shown beside a view.
+extension View {
+    nonisolated public func help(_ text: Text) -> some View { accessibilityHint(text) }
+    nonisolated public func help(_ textKey: LocalizedStringKey) -> some View { help(Text(textKey)) }
+    @_disfavoredOverload
+    nonisolated public func help(_ textKey: LocalizedStringResource) -> some View { help(Text(textKey)) }
+    @_disfavoredOverload
+    nonisolated public func help<S: StringProtocol>(_ text: S) -> some View { help(Text(text)) }
 }
