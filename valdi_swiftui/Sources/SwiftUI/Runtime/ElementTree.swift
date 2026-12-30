@@ -22,6 +22,8 @@ import Foundation
         var isEngines: Bool
         /// What kind of value the numbers are.
         var form: AttributeValue
+        /// The largest number that it comes from or goes to on its way.
+        var most = 0.0
     }
     private var moves: [UInt32: [String: Move]] = [:]
     /// How fast attributes change under a finger, for the animation that follows.
@@ -163,6 +165,7 @@ import Foundation
         let isEngines = form != nil && there?.isEngines != false && velocity == nil && AttributeValue.engines.contains(name)
         var move = there ?? Move(motion: Motion(ends.from), isEngines: true, form: ends.form)
         move.form = ends.form
+        move.most = max(move.most, abs(ends.from.values.first ?? 0), abs(ends.to.values.first ?? 0))
         if !isEngines, there?.isEngines == true { writer.attribute(id, name, ends.form.with(move.motion.value(at: now))) }
         move.isEngines = isEngines
         move.motion.move(to: ends.to, transaction, animation, environment, at: now, velocity: velocity)
@@ -182,6 +185,23 @@ import Foundation
         let speed = (ends.to - last!.numbers).scaled(by: 1 / passed)
         let velocity = passed > 0.1 ? speed : speed.scaled(by: 0.7) + last!.velocity.scaled(by: 0.3)
         tracks[change.id]![change.name] = Track(numbers: ends.to, time: now, velocity: velocity)
+    }
+
+    /// How many times larger than laid out each picture is seen, by its number, once `edits(to:)` brought `wanted` here: on its way to
+    /// another size, as in the largest of the two. A picture that several elements show is as large as in the largest of them.
+    func magnifications(in wanted: Element) -> [UInt32: Double] {
+        var made: [UInt32: Double] = [:]
+        func visit(_ element: Element, _ around: Double) {
+            let times = around * (["scaleX", "scaleY"].map { name in
+                if let move = moves[element.id]?[name] { return move.most }
+                if case .number(let value)? = element.attributes[name] { return abs(value) }
+                return 1
+            }.max()!)
+            if case .number(let picture)? = element.attributes["externalTextureId"] { made[UInt32(picture)] = max(made[UInt32(picture)] ?? 1, times) }
+            element.children.forEach { visit($0, times) }
+        }
+        visit(wanted, 1)
+        return made
     }
 
     // MARK: From frame to frame

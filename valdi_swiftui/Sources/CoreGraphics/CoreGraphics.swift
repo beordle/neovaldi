@@ -57,33 +57,65 @@ public final class CGContext {
     public func makeImage() -> CGImage? { CGImage(width: Int(size.width), height: Int(size.height), steps) }
 }
 
-/// A picture: the steps that draw it, the file it is in, or one that the host holds. Its pixels are nowhere here.
+/// A picture: the steps that draw it, the file it is in, where that file is, or one that the host holds. Its pixels are nowhere here.
 public final class CGImage: @unchecked Sendable {
     public let width, height: Int
     private let content: Content
-    private enum Content { case steps([CGContext.Step]), file(Data), held(_HeldPicture) }
+    private enum Content { case steps([CGContext.Step]), file(Data), path(String, isVector: Bool), held(_HeldPicture) }
     private init(_ width: Int, _ height: Int, _ content: Content) {
         self.width = width
         self.height = height
         self.content = content
     }
     convenience init(width: Int, height: Int, _ steps: [CGContext.Step]) { self.init(width, height, .steps(steps)) }
-    /// The picture in a JPEG or PNG file, which is decoded when it is shown. Nil if it is neither.
+    /// The picture in a JPEG, PNG, GIF or WebP file, which is decoded when it is shown. Nil if it is none of them.
     public convenience init?(_file data: Data) {
         guard let size = PictureFile.size(of: data) else { return nil }
         self.init(size.width, size.height, .file(data))
     }
+    /// The picture in a file of the app's, which the host reads itself. A vector has `width` and `height` in points, and is drawn as large as it is shown.
+    public convenience init(_path path: String, width: Int, height: Int, isVector: Bool = false) { self.init(width, height, .path(path, isVector: isVector)) }
     public convenience init(_held picture: _HeldPicture, width: Int, height: Int) { self.init(width, height, .held(picture)) }
 
     /// What the host is handed to show it.
-    public enum _Source { case steps(json: String), file(Data), held(UInt32) }
+    public enum _Source { case steps(json: String), file(Data), path(String), held(UInt32) }
     public var _source: _Source {
         switch content {
         case .steps(let steps): .steps(json: json(steps))
         case .file(let data): .file(data)
+        case .path(let path, _): .path(path)
         case .held(let picture): .held(picture.number)
         }
     }
+
+    /// How many pixels to decode it into, where it is shown on so many: a picture may have far more, and those that are not seen take memory and
+    /// flicker. Nil for as many as it has.
+    public func _fit(_ shown: CGSize, _ smoothing: _Smoothing) -> _Fit? {
+        guard width > 0, height > 0, shown.width >= 1, shown.height >= 1 else { return nil }
+        var size = (width: width, height: height)
+        /// How many times as wide and high a picture can be made and still be one that a device has room for.
+        let most = (Double(16 << 20) / (Double(width) * Double(height))).squareRoot()
+        switch content {
+        case .steps, .held: return nil
+        case .path(_, isVector: true):
+            // In steps, so that one that grows is not drawn anew for each frame.
+            let part = max(shown.width / CGFloat(width), shown.height / CGFloat(height)), step = CGFloat(min(pow(2, (log2(Double(part)) * 2).rounded(.up) / 2), most))
+            return _Fit(width: max(1, Int((CGFloat(width) * step).rounded(.up))), height: max(1, Int((CGFloat(height) * step).rounded(.up))), smoothing: .high)
+        case .file, .path:
+            if smoothing == .none {
+                // Each of its pixels becomes a square of several, whose edges are all that is smoothed then.
+                let part = Double(max(shown.width / CGFloat(width), shown.height / CGFloat(height)))
+                let times = max(1, Int(min(part.rounded(.up), most)))
+                return times == 1 ? nil : _Fit(width: width * times, height: height * times, smoothing: .none)
+            }
+            func isLarge() -> Bool { size.width * size.height > 1 << 20 }
+            while CGFloat(size.width) >= 2 * shown.width, CGFloat(size.height) >= 2 * shown.height, smoothing != .low || isLarge() { size = (size.width / 2, size.height / 2) }
+            return size.width == width ? nil : _Fit(width: size.width, height: size.height, smoothing: smoothing)
+        }
+    }
+    /// How pixels become others.
+    public enum _Smoothing: Int32, Sendable { case none, low, medium, high }
+    public struct _Fit: Equatable, Sendable { public var width, height: Int, smoothing: _Smoothing }
 
     /// `{"width", "height", "steps"}`; a step is `["fill", css, x, y, w, h]`, `["lines", css, width, [[x, y, …], …]]`
     /// or `["text", css, weight, size, x, y, text]`.
@@ -118,18 +150,30 @@ public final class _HeldPicture: Sendable {
 /// What the beginning of a file says about the picture in it.
 enum PictureFile {
     static func size(of data: Data) -> (width: Int, height: Int)? {
-        let bytes = [UInt8](data.prefix(24))
+        let bytes = [UInt8](data.prefix(30))
         let size: (Int, Int)?
-        if bytes.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), bytes.count == 24 {
+        if bytes.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), bytes.count >= 24 {
             func number(_ at: Int) -> Int? { Int(exactly: bytes[at..<at + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }) }
             size = number(16).flatMap { width in number(20).map { (width, $0) } }
-        } else if bytes.starts(with: [0xFF, 0xD8]) { size = data.withUnsafeBytes(jpegSize) } else { size = nil }
+        } else if bytes.starts(with: "GIF87a".utf8) || bytes.starts(with: "GIF89a".utf8), bytes.count >= 10 {
+            size = (Int(bytes[6]) | Int(bytes[7]) << 8, Int(bytes[8]) | Int(bytes[9]) << 8)
+        } else if bytes.starts(with: "RIFF".utf8), bytes.count == 30, bytes[8..<12].elementsEqual("WEBP".utf8) { size = webpSize(bytes) }
+        else if bytes.starts(with: [0xFF, 0xD8]) { size = data.withUnsafeBytes(jpegSize) } else { size = nil }
         guard let size, size.0 > 0, size.1 > 0 else { return nil }
         return size
     }
-    /// A JPEG is a list of segments; the one of the frame has the size.
+    private static func webpSize(_ bytes: [UInt8]) -> (Int, Int)? {
+        func number(_ at: Int, _ count: Int) -> Int { (0..<count).reduce(0) { $0 | Int(bytes[at + $1]) << (8 * $1) } }
+        return switch String(decoding: bytes[12..<16], as: UTF8.self) {
+        case "VP8X": (1 + number(24, 3), 1 + number(27, 3))
+        case "VP8L": (1 + (number(21, 3) & 0x3FFF), 1 + (number(22, 3) >> 6 & 0x3FFF))
+        case "VP8 ": (number(26, 2) & 0x3FFF, number(28, 2) & 0x3FFF)
+        default: nil
+        }
+    }
+    /// A JPEG is a list of segments; the one of the frame has the size, and one before it says whether the camera was held on its side.
     private static func jpegSize(_ bytes: UnsafeRawBufferPointer) -> (Int, Int)? {
-        var at = 2
+        var at = 2, isTurned = false
         func number(_ at: Int) -> Int { Int(bytes[at]) << 8 | Int(bytes[at + 1]) }
         while at + 9 <= bytes.count, bytes[at] == 0xFF {
             let kind = bytes[at + 1]
@@ -138,12 +182,32 @@ enum PictureFile {
             case 0xFF: at += 1
             // These have no length.
             case 0x01, 0xD0...0xD8: at += 2
-            case 0xC0...0xCF where ![0xC4, 0xC8, 0xCC].contains(kind): return (number(at + 7), number(at + 5))
+            case 0xC0...0xCF where ![0xC4, 0xC8, 0xCC].contains(kind): return isTurned ? (number(at + 5), number(at + 7)) : (number(at + 7), number(at + 5))
             // The picture itself, or the end: too late for its size.
             case 0xD9, 0xDA: return nil
-            default: at += 2 + number(at + 2)
+            default:
+                let end = at + 2 + number(at + 2)
+                if kind == 0xE1, end <= bytes.count, at + 4 < end { isTurned = Self.isTurned(UnsafeRawBufferPointer(rebasing: bytes[(at + 4)..<end])) }
+                at = end
             }
         }
         return nil
+    }
+    /// What the segment of the camera says: a table, whose entry 0x0112 is from 5 on for a picture that lies on its side.
+    private static func isTurned(_ bytes: UnsafeRawBufferPointer) -> Bool {
+        guard bytes.count >= 16, bytes.starts(with: [0x45, 0x78, 0x69, 0x66, 0, 0]) else { return false }
+        let isLittle = bytes[6] == 0x49
+        func number(_ at: Int, _ count: Int) -> Int? {
+            guard at >= 0, at + count <= bytes.count else { return nil }
+            return (0..<count).reduce(0) { $0 << 8 | Int(bytes[at + (isLittle ? count - 1 - $1 : $1)]) }
+        }
+        // More than a segment can hold is no place in it.
+        guard let table = number(12, 2).flatMap({ high in number(10, 2).map { isLittle ? (high, $0) : ($0, high) } }), table.0 == 0, let count = number(6 + table.1, 2) else { return false }
+        for entry in 0..<count {
+            let at = 8 + table.1 + entry * 12
+            guard let tag = number(at, 2) else { return false }
+            if tag == 0x0112 { return (5...8).contains(number(at + 8, 2) ?? 0) }
+        }
+        return false
     }
 }

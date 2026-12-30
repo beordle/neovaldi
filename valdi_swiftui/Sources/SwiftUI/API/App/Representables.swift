@@ -176,7 +176,7 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where 
     private func show(_ view: UIView, _ frame: CGRect, _ pass: inout RenderPass, handlers: [String: Element.Handler] = [:]) {
         guard !view.isHidden else { return }
         var attributes: [String: AttributeValue] = ["opacity": .number(Double(view.alpha))]
-        if let color = view.backgroundColor { attributes["background"] = .string(Color(uiColor: color).resolved(in: EnvironmentValues()).css) }
+        if let color = view.backgroundColor { attributes["background"] = .string(Color(uiColor: color).resolved(in: node.environment).css) }
         if view.layer.cornerRadius > 0 { attributes["borderRadius"] = .number(Double(view.layer.cornerRadius)) }
         pass.add(elementID("view \(ObjectIdentifier(view))"), "view", frame, attributes, handlers: handlers) { inside in
             if let picture = view._picture {

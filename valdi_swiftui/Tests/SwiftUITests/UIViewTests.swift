@@ -58,6 +58,27 @@ private struct Plate: UIViewRepresentable {
         #expect(log.made == 2)
     }
 
+    @Test func itsBackgroundGoesWithTheDarkUnlessTheLayerHasItsOwn() {
+        func white(_ view: UIView, _ style: UIUserInterfaceStyle) -> CGFloat {
+            var white: CGFloat = -1
+            view.backgroundColor?.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&white, green: nil, blue: nil, alpha: nil)
+            return white
+        }
+        let view = UIView()
+        var changes = 0
+        view._onChange = { changes += 1 }
+        view.backgroundColor = .systemBackground
+        view.layer.cornerRadius = 8
+        #expect(white(view, .light) == 1 && white(view, .dark) == 0 && changes == 2)
+        view.backgroundColor = .systemBackground
+        #expect(changes == 2)
+        // A `CGColor` is one color.
+        view.layer.backgroundColor = UIColor.white.cgColor
+        #expect(white(view, .light) == 1 && white(view, .dark) == 1 && changes == 3)
+        view.backgroundColor = nil
+        #expect(view.layer.backgroundColor == nil)
+    }
+
     @Test func itsRecognizersHearFingers() {
         let log = Plate.Log(), screen = Screen { Plate(log: log, value: 0) }
         let plate = screen.all.first { $0.attributes["onTouch"] != nil }!

@@ -10,25 +10,25 @@ import Foundation
     private let tree = ElementTree()
     private let rootElement: UInt32
     private var size: CGSize
-    private var safeArea = EdgeInsets()
+    private var safeArea: EdgeInsets
     private var displayScale: CGFloat
-    private var colorScheme = ColorScheme.light
+    private var colorScheme: ColorScheme
     private var scenePhase = ScenePhase.active
-    private var preferences = HostPreferences()
+    private var preferences: HostPreferences
     private let openedURLs = OpenedURLs()
     private let undoManager = UndoManager()
     private let makeRoot: () -> any View
 
-    /// `now` counts seconds that only go forward; the views move by it.
-    public init<V: View>(size: CGSize, displayScale: CGFloat = 1, backend: any ElementBackend, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
-                         @ViewBuilder root: @escaping () -> V) {
+    /// `now` counts seconds that only go forward; the views move by it. `root` is first asked for when `UIScreen` knows what is around it.
+    public init<V: View>(size: CGSize, safeArea: EdgeInsets = EdgeInsets(), displayScale: CGFloat = 1, colorScheme: ColorScheme = .light, preferences: HostPreferences = HostPreferences(),
+                         backend: any ElementBackend, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, @ViewBuilder root: @escaping () -> V) {
         self.backend = backend
-        self.size = size
-        self.displayScale = displayScale
+        (self.size, self.safeArea, self.displayScale, self.colorScheme, self.preferences) = (size, safeArea, displayScale, colorScheme, preferences)
         graph = ViewGraph(backend: backend, now: now)
         rootElement = graph.makeElementID()
         makeRoot = { root().modifier(PageScope()) }
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
+        tellScreen()
         UIApplication.shared._open = { [weak backend] in backend?.openURL($0) }
         self.root = makeNode(makeRoot(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
@@ -39,6 +39,7 @@ import Foundation
         guard size != self.size || safeArea != self.safeArea || displayScale != self.displayScale else { return }
         self.size = size
         self.safeArea = safeArea
+        tellScreen(scale: displayScale)
         if sizeClass != shownSizeClass || verticalSizeClass != shownVerticalClass || displayScale != self.displayScale {
             self.displayScale = displayScale
             updateEnvironment()
@@ -98,8 +99,16 @@ import Foundation
         }
         return environment
     }
+    /// What an app finds in `UIScreen` and in its window.
+    private func tellScreen(scale: CGFloat? = nil) {
+        // These are of the window, where left is left in every language.
+        let insets = UIEdgeInsets(top: safeArea.top, left: safeArea.leading, bottom: safeArea.bottom, right: safeArea.trailing)
+        UIScreen.main._become(size: size, scale: scale ?? displayScale, safeArea: insets)
+        UIScreen.main._become(isDark: colorScheme == .dark, isContrasted: preferences.increasesContrast)
+    }
     private var isTintDimmed = false
     private func updateEnvironment() {
+        UIScreen.main._become(isDark: colorScheme == .dark, isContrasted: preferences.increasesContrast)
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
         isEnvironmentOld = true
         graph.invalidateLayout()
@@ -171,6 +180,7 @@ import Foundation
         graph.didLayout()
         let edits = tree.edits(to: pass.elements[0], environment, at: graph.clock.time)
         if !edits.isEmpty { backend.submit(edits) }
+        UIDisplay._magnify(tree.magnifications(in: pass.elements[0]))
         graph.ghosts.forgetUnseen(number)
         // What came with a transition is there now as it looks before it, and goes to its place from there.
         let arrivals = graph.ghosts.takeArrivals().filter { $0.node.isMounted }

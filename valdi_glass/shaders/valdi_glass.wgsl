@@ -1989,7 +1989,12 @@ fn poly_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 }
 
 @fragment
-fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
+fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> { return poly_color(in, false); }
+// Of a picture that something else drew, which has its opacity in its colors (page_mesh_renderer.mjs).
+@fragment
+fn poly_premultiplied_fs(in: PolyOut) -> @location(0) vec4<f32> { return poly_color(in, true); }
+
+fn poly_color(in: PolyOut, is_premultiplied: bool) -> vec4<f32> {
     color_model = u_frame.color_model;
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
@@ -2004,7 +2009,7 @@ fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
         let texel = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0);
         let a = texel.a * in.params.x * cov;
         if (a <= 0.002) { discard; }
-        return to_layer(vec4<f32>(texel.rgb * a, a));
+        return to_layer(select(vec4<f32>(texel.rgb * a, a), texel * (in.params.x * cov), is_premultiplied));
     }
     let uv_lo = min(in.uv_bounds.xy, in.uv_bounds.zw);
     let uv_hi = max(in.uv_bounds.xy, in.uv_bounds.zw);
@@ -2020,7 +2025,7 @@ fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
     let base_tex = textureSampleLevel(t_tex0, s_linear, sample_uv, 0.0);
     let a = base_tex.a * in.params.x * cov;
     if (a <= 0.002) { discard; }
-    var rgb = base_tex.rgb;
+    var rgb = select(base_tex.rgb, base_tex.rgb / max(base_tex.a, 1e-4), is_premultiplied);
     let uv_span_p = max(uv_hi - uv_lo, vec2<f32>(1e-5));
     // Unsharp Mask edge sharpening (5-tap cross kernel clamped inside sprite UV rect)
     if ((in.flags & POLY_FLAG_SHARPEN_BIT) != 0u) {

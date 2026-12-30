@@ -33,6 +33,11 @@ import SwiftUI
         text.withUTF8 { neovaldi_app_open_url($0.baseAddress, Int32($0.count)) }
     }
 
+    func describeField(_ purpose: String) {
+        var purpose = purpose
+        purpose.withUTF8 { neovaldi_app_describe_field($0.baseAddress, Int32($0.count)) }
+    }
+
     private var requests: [Int32: ([URL]) -> Void] = [:]
     private var lastRequest: Int32 = 0
     func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) {
@@ -60,13 +65,16 @@ import SwiftUI
     func setPicture(_ id: UInt32, _ image: CGImage) {
         hand(image) { neovaldi_app_set_picture(id, $0, $1, $2) }
     }
-    func show(_ id: UInt32, _ image: CGImage) { hand(image) { neovaldi_app_show_picture(id, $0, $1, $2) } }
+    func show(_ id: UInt32, _ image: CGImage, _ fit: CGImage._Fit?) {
+        hand(image) { neovaldi_app_show_picture(id, $0, $1, $2, Int32(fit?.width ?? 0), Int32(fit?.height ?? 0), fit?.smoothing.rawValue ?? 0) }
+    }
     /// A picture as the C functions take it.
     private func hand(_ image: CGImage, to use: (_ kind: Int32, _ content: UnsafeRawPointer?, _ size: Int32) -> Void) {
         switch image._source {
         case .steps(var json): json.withUTF8 { use(0, $0.baseAddress, Int32($0.count)) }
         case .file(let data): data.withUnsafeBytes { use(1, $0.baseAddress, Int32($0.count)) }
         case .held(let number): use(2, nil, Int32(bitPattern: number))
+        case .path(var path): path.withUTF8 { use(3, $0.baseAddress, Int32($0.count)) }
         }
     }
     func draw(_ id: UInt32, _ size: CGSize, background: SIMD4<Float>, _ draws: [_MeshDraw], uniforms: [UInt8]) {
@@ -116,19 +124,30 @@ public func swiftuiVideoPicture(_ decoder: Int32, _ picture: UInt32, _ width: In
 
 // What the engine's host calls, all on the one thread that the app has.
 
+/// Everything that is around the app is said here, where it may ask for it while it starts. `preferences` are those of `swiftui_set_preferences`.
 @_expose(wasm, "swiftui_start") @_cdecl("swiftui_start")
-public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ dark: Int32) -> Int32 {
+public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float, _ dark: Int32, _ preferences: UInt32) -> Int32 {
     MainActor.assumeIsolated {
         guard let root = AppRoot.current else { return 0 }
         UIDisplay._request = { Host.backend.requestUpdate() }
         if neovaldi_app_draws_meshes() != 0 { UIDisplay._renderer = NeoValdiMeshRenderer() }
         UIDisplay._makeVideoDecoder = { NeoValdiVideoDecoder($0, $1, $2) }
-        let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), displayScale: CGFloat(scale), backend: Host.backend) { root.view }
-        session.setColorScheme(dark != 0 ? .dark : .light)
+        UIFeedbackGenerator._vibrate = { neovaldi_app_vibrate($0.map(Int32.init), Int32($0.count)) }
+        UIWindow._endEditing = { neovaldi_app_end_editing() }
+        UIPasteboard._copy = { text in
+            var text = text
+            text.withUTF8 { neovaldi_app_copy($0.baseAddress, Int32($0.count)) }
+        }
+        let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), displayScale: CGFloat(scale),
+                                     colorScheme: dark != 0 ? .dark : .light, preferences: wishes(preferences), backend: Host.backend) { root.view }
         Host.session = session
         session.update()
         return 1
     }
+}
+
+private func insets(_ top: Float, _ right: Float, _ bottom: Float, _ left: Float) -> EdgeInsets {
+    EdgeInsets(top: CGFloat(top), leading: CGFloat(left), bottom: CGFloat(bottom), trailing: CGFloat(right))
 }
 
 @_expose(wasm, "swiftui_update") @_cdecl("swiftui_update")
@@ -152,8 +171,7 @@ public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top
     MainActor.assumeIsolated {
         Host.backend.forgetMeasures()
         UIDisplay._redraw()
-        Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)),
-                             safeArea: EdgeInsets(top: CGFloat(top), leading: CGFloat(left), bottom: CGFloat(bottom), trailing: CGFloat(right)), displayScale: CGFloat(scale))
+        Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), displayScale: CGFloat(scale))
     }
 }
 
@@ -162,16 +180,21 @@ public func swiftuiSetDarkMode(_ dark: Int32) { MainActor.assumeIsolated { Host.
 
 /// What the user asked of the whole system: less motion 1, less transparency 2, more contrast 4, inverted colors 8.
 @_expose(wasm, "swiftui_set_preferences") @_cdecl("swiftui_set_preferences")
-public func swiftuiSetPreferences(_ preferences: UInt32) {
+public func swiftuiSetPreferences(_ preferences: UInt32) { MainActor.assumeIsolated { Host.session?.setPreferences(wishes(preferences)) } }
+private func wishes(_ preferences: UInt32) -> HostPreferences {
     var wishes = HostPreferences()
     (wishes.reducesMotion, wishes.reducesTransparency) = (preferences & 1 != 0, preferences & 2 != 0)
     (wishes.increasesContrast, wishes.invertsColors) = (preferences & 4 != 0, preferences & 8 != 0)
-    MainActor.assumeIsolated { Host.session?.setPreferences(wishes) }
+    return wishes
 }
 
 /// Whether the app is in front of the user.
 @_expose(wasm, "swiftui_set_active") @_cdecl("swiftui_set_active")
 public func swiftuiSetActive(_ active: Int32) { MainActor.assumeIsolated { Host.session?.setActive(active != 0) } }
+
+/// Something else than what the app copied may be on the clipboard.
+@_expose(wasm, "swiftui_clipboard_was_left") @_cdecl("swiftui_clipboard_was_left")
+public func swiftuiClipboardWasLeft() { MainActor.assumeIsolated { UIPasteboard.general._wasLeft() } }
 
 @_expose(wasm, "swiftui_event") @_cdecl("swiftui_event")
 public func swiftuiEvent(_ element: UInt32, _ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ arguments: UnsafePointer<UInt8>, _ argumentsSize: Int32) {

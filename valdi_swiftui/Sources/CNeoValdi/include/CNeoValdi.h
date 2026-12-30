@@ -32,6 +32,22 @@ void neovaldi_app_request_update(void);
 NEOVALDI_IMPORT("open_url")
 void neovaldi_app_open_url(const char* url, int32_t size);
 
+/// The text field that is typed in is for this, by a name that HTML has for it (`autocomplete`).
+NEOVALDI_IMPORT("describe_field")
+void neovaldi_app_describe_field(const char* purpose, int32_t size);
+
+/// Has the user type no more, wherever that was.
+NEOVALDI_IMPORT("end_editing")
+void neovaldi_app_end_editing(void);
+
+/// Has the device vibrate, be still, vibrate and so on, for so many milliseconds each, if it can.
+NEOVALDI_IMPORT("vibrate")
+void neovaldi_app_vibrate(const int32_t* milliseconds, int32_t count);
+
+/// Puts a text on the clipboard. The host calls `swiftui_clipboard_was_left` when something else may be there.
+NEOVALDI_IMPORT("copy")
+void neovaldi_app_copy(const char* text, int32_t size);
+
 /// Lets the user choose files with one of the extensions (".a,.b"; none for any). They come with `swiftui_files_chosen`.
 NEOVALDI_IMPORT("choose_files")
 void neovaldi_app_choose_files(int32_t request, const char* extensions, int32_t size, int32_t allows_multiple);
@@ -54,13 +70,15 @@ void neovaldi_app_set_mesh(
     uint32_t id, const void* corners, int32_t corners_size, const void* indices, int32_t indices_size);
 
 /// A picture's content is, by `kind`: 0 a JSON object of drawing steps (CGImage._source), 1 an image file, 2 none,
-/// and `size` is the number of a picture that the host holds.
+/// and `size` is the number of a picture that the host holds, 3 the path of an image file.
 NEOVALDI_IMPORT("set_picture")
 void neovaldi_app_set_picture(uint32_t id, int32_t kind, const void* content, int32_t size);
 
-/// Makes the picture `id`, for an ExternalTextureView, one with this content.
+/// Makes the picture `id`, for an ExternalTextureView, one with this content and so many pixels; 0 for those that it has.
+/// `smoothing` says how they become others: 0 not at all, 1 low, 2 medium, 3 high.
 NEOVALDI_IMPORT("show_picture")
-void neovaldi_app_show_picture(uint32_t id, int32_t kind, const void* content, int32_t size);
+void neovaldi_app_show_picture(
+    uint32_t id, int32_t kind, const void* content, int32_t size, int32_t width, int32_t height, int32_t smoothing);
 
 NEOVALDI_IMPORT("drop")
 void neovaldi_app_drop(uint32_t id);

@@ -254,6 +254,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   // A picture as the app hands it over; the numbers are those of `CNeoValdi.h`.
   function picture(kind, at, size) {
     if (kind === 2) return videos.picture(size >>> 0);
+    if (kind === 3) return files.read(text(at, size)) ?? new Uint8Array();
     return kind === 1 ? bytes(at, size).slice() : JSON.parse(text(at, size));
   }
   let updateAsked = true;
@@ -277,6 +278,15 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
       // `noopener`: what is opened has no hold on the app.
       window.open(text(at, size), '_blank', 'noopener');
     },
+    describe_field: (at, size) => mod.textInput?.describe(text(at, size)),
+    // Later: the engine is in the middle of what the app does this in.
+    end_editing: () => queueMicrotask(() => mod.textInput?.leave()),
+    // Not every browser has it, and not every device can.
+    vibrate: (at, count) => navigator.vibrate?.([...new Int32Array(app.memory.buffer, at, count)]),
+    copy(at, size) {
+      // A browser that does not let the page do it, as it may without a touch before, leaves what was there.
+      navigator.clipboard?.writeText(text(at, size)).catch(() => app.swiftui_clipboard_was_left());
+    },
     // The browser lets a page do this shortly after a touch, which is when an app asks for it.
     choose_files(request, extensions, extensionsSize, allowsMultiple) {
       const answer = async (chosen) => give(JSON.stringify(await takeIn(chosen)), (at, size) => app.swiftui_files_chosen(request, at, size));
@@ -296,7 +306,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     set_program: (id, at, size) => meshes.setProgram(id, text(at, size)),
     set_mesh: (id, corners, cornersSize, indices, indicesSize) => meshes.setMesh(id, bytes(corners, cornersSize), bytes(indices, indicesSize)),
     set_picture: (id, kind, at, size) => meshes.setPicture(id, picture(kind, at, size)),
-    show_picture: (id, kind, at, size) => meshes.show(id, picture(kind, at, size)),
+    show_picture: (id, kind, at, size, width, height, smoothing) => meshes.show(id, picture(kind, at, size), width > 0 ? { width, height, smoothing } : null),
     start_video: (decoder, codec, codecSize, description, size) => videos.start(decoder, text(codec, codecSize), bytes(description, size).slice()),
     decode_video: (decoder, at, size, isKey) => videos.decode(decoder, bytes(at, size).slice(), isKey !== 0),
     stop_video: (decoder) => videos.stop(decoder),
@@ -353,26 +363,28 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   let shown = '';
   // Pixels to a point.
   let density = 1;
-  function resize(viewport) {
+  /** The window as the app is told of it, or nothing if it is as it was. */
+  function changed(viewport) {
     const safe = viewport.readSafeArea();
     const next = [viewport.w, viewport.h, viewport.dpr, safe.top, safe.right, safe.bottom, safe.left];
-    const key = `${next}`;
-    if (key === shown) return;
-    shown = key;
+    if (`${next}` === shown) return undefined;
+    shown = `${next}`;
     density = viewport.dpr;
-    app.swiftui_resize(...next);
+    return next;
   }
   return {
     start(viewport) {
       if (!mod._neovaldi_init_native(viewport.w, viewport.h, viewport.dpr)) throw new Error('neovaldi_init_native returned 0');
-      app.__main_argc_argv(0, 0);
-      if (!app.swiftui_start(viewport.w, viewport.h, viewport.dpr, dark.matches ? 1 : 0)) throw new Error('The app shows nothing');
-      dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
       // What the user asked the system for, in the order of the bits that the app reads.
       const wishes = ['(prefers-reduced-motion: reduce)', '(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)', '(inverted-colors: inverted)'].map((query) => matchMedia(query));
-      const tellWishes = () => app.swiftui_set_preferences(wishes.reduce((bits, wish, bit) => bits | (wish.matches ? 1 << bit : 0), 0));
-      for (const wish of wishes) wish.addEventListener('change', tellWishes);
-      tellWishes();
+      const wished = () => wishes.reduce((bits, wish, bit) => bits | (wish.matches ? 1 << bit : 0), 0);
+      app.__main_argc_argv(0, 0);
+      if (!app.swiftui_start(...changed(viewport), dark.matches ? 1 : 0, wished())) throw new Error('The app shows nothing');
+      dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
+      for (const wish of wishes) wish.addEventListener('change', () => app.swiftui_set_preferences(wished()));
+      // The user may copy something else here, and anywhere else.
+      for (const event of ['copy', 'cut']) document.addEventListener(event, () => app.swiftui_clipboard_was_left());
+      window.addEventListener('blur', () => app.swiftui_clipboard_was_left());
       document.addEventListener('visibilitychange', () => app.swiftui_set_active(document.hidden ? 0 : 1));
       // A file dropped on the page is opened by the app, as one that it is started with.
       document.addEventListener('dragover', (event) => event.preventDefault());
@@ -380,10 +392,10 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
         event.preventDefault();
         for (const path of await takeIn([...event.dataTransfer.files])) give(path, (at, size) => app.swiftui_open_file(at, size));
       });
-      resize(viewport);
     },
     beforeFrame(viewport) {
-      resize(viewport);
+      const next = changed(viewport);
+      if (next) app.swiftui_resize(...next);
       if (meshes.wasReset()) app.swiftui_renderer_was_reset();
       if (!updateAsked) return;
       updateAsked = false;

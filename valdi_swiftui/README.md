@@ -29,7 +29,7 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `HostPreferences`：系统里的「减弱动态效果」「降低透明度」「增强对比度」「反转颜色」，由宿主用 `swiftui_set_preferences` 告诉。
 - **`Sources/SwiftUIMacros`**：`@Entry`、`#Preview` 的编译器插件，自己说编译器的 JSON 协议，不依赖 swift-syntax。预览在 App 里不留下东西。
 - **`Sources/CoreTransferable`**：`Transferable`、各种表示和 `NSItemProvider`，分享和拖放共用。
-- **`Sources/CoreGraphics`**、**`Sources/UIKit`**：SwiftUI 的 App 直接用到的那部分：颜色、画图（记成步骤，由页面画出来）、JPEG 和 PNG 图片（显示时由页面解码）、`UIView`、点按和拖动手势。`UIViewRepresentable` 把它们放进 SwiftUI。
+- **`Sources/CoreGraphics`**、**`Sources/UIKit`**：SwiftUI 的 App 直接用到的那部分：颜色、画图（记成步骤，由页面画出来）、图片文件（PNG、JPEG、GIF 的第一帧、WebP、SVG；显示时由页面解码，按看到的大小（算上 `scaleEffect` 这类放大）缩小，不占原图那么多内存）、资源目录（`Assets.swift`）、`UIView`、屏幕和窗口、触感、剪贴板、点按和拖动手势。`UIViewRepresentable` 把它们放进 SwiftUI。剪贴板读不到别的 App 复制的东西：网页只许在用户粘贴时看。
 - **`Sources/SceneKit`**：三维场景：节点、几何体、材质（含着色器片段）、灯、点选、动画、手指转动镜头。它只算出「画哪些网格、用什么参数」，交给 `UIKit/MeshRenderer.swift` 的 `_MeshRenderer`；网页上由 `valdi_glass/web/page_mesh_renderer.mjs` 用 WebGPU 画成一张图，引擎把这张图放在视图的位置。浏览器没有 WebGPU 时三维部分和图片不画。`Image(decorative:scale:)` 走同一条路：换一张图只换纹理，不重新布局，所以可以放实时画面。
 - **视频**：`UIKit/Video.swift` 的 `_VideoDecoder`，网页上由 `valdi_glass/web/page_video.mjs` 用浏览器的解码器做。解出来的画面留在页面，App 里只有它的编号（`_HeldPicture`），没人用了就还回去。
 - **`Sources/NeoValdiHost`**、**`Sources/CNeoValdi`**：和引擎之间的 C 接口。网页上由 `valdi_glass/web/page_native_app.mjs` 接起来。
@@ -56,6 +56,14 @@ SWIFT_WASM_SDK=<swift sdk list 里的名字> valdi_swiftui/tools/run_app.sh <输
 - 缺的框架（地图、内购这类）编不过，不会悄悄变成空的画面。想先看别的部分时，自己写一个替身包，用 `PACKAGES` 给进去。
 - 输出目录里的 `licenses/` 要和网页一起发布：里面是 Swift、Foundation 和 ICU 的许可证。
 
+### 图片和颜色的资源目录
+
+```sh
+python3 valdi_swiftui/tools/compile_assets.py <App 文件夹> <目录.xcassets>... [--swift <Assets.swift>] [--module]
+```
+
+它把目录变成 App 文件夹里的 `Assets.catalog`：普通的图片文件和一个 `index.json`，`Image("名字")`、`Color("名字")`、`UIImage(named:)` 等从这里找，按倍数、深浅、对比度和手机平板挑最合适的一份；`AccentColor` 就是 App 的强调色。`--swift` 另写一份 Xcode 会生成的名字（`Image(.logo)`、`Color.paper`）；Swift 包里的目录加 `--module`，放进这个目标的资源（`.copy("Assets.catalog")`），由 `Bundle.module` 找到。网页显示不了的（PDF、自定义符号）会在编译时说出来，不会放进去。找不到的名字在日志里说一次，什么也不画。
+
 ### 在网页上跑 App 现有的界面测试
 
 测试目标依赖 `XCUITest`，照常 `import XCTest` 和 `XCUITest`。`UI_TEST_PAGE` 是 App 网页的地址，`NODE_PATH` 要能找到 Playwright；App 用到共享内存时，用 `valdi_glass/tools/serve_webgpu.py --isolated` 提供网页。
@@ -68,7 +76,7 @@ UI_TEST_PAGE=http://localhost:8794 swift test --filter MyUITests/testOne   # 一
 - 每次操作前后都等画面停下来：滚动中的列表停下时才报新的位置。
 - 画面只在截图时真画，所以测试不受软件渲染的速度拖累。
 
-App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` 指出清单，App 里从 `Bundle.main` 读。读者的语言在 `UserDefaults` 的 `AppleLanguages` 里。wasm 版的 Foundation 有三处不同：`Bundle.main` 的文字总取英文，要自己选 `.lproj`；列目录时会丢掉 `Localizable.strings` 的最后一个字母，要另放一份 `Localizable.string`；往 `UserDefaults` 里存数组会停下。
+App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` 指出清单，App 里从 `Bundle.main` 读；Swift 包的资源是其中的 `<包>_<目标>.bundle` 文件夹。读者的语言在 `UserDefaults` 的 `AppleLanguages` 里。wasm 版的 Foundation 有三处不同：`Bundle.main` 的文字总取英文，要自己选 `.lproj`；列目录时会丢掉 `Localizable.strings` 的最后一个字母，要另放一份 `Localizable.string`；往 `UserDefaults` 里存数组会停下。
 
 ## 约定
 

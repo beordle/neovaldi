@@ -8,13 +8,23 @@ open class UIImageView: UIView {
         super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero))
     }
     open var image: UIImage? { didSet { if image?.cgImage !== oldValue?.cgImage { setNeedsDisplay() } } }
+    public var _smoothing = CGImage._Smoothing.medium { didSet { if _smoothing != oldValue { setNeedsDisplay() } } }
+    /// How many times larger than its bounds it is seen, by what is done to it and to the views around.
+    var magnification: CGFloat = 1 { didSet { if magnification != oldValue { setNeedsDisplay() } } }
+    /// What the renderer has.
+    private var shown: (image: CGImage, fit: CGImage._Fit?)?
 
     public override var _picture: UInt32? { picture.id }
     public override func _draw(at time: Double) {
         guard let image = image?.cgImage else {
+            shown = nil
             UIDisplay._renderer?.drop(picture.id)
             return
         }
-        UIDisplay._renderer?.show(picture.id, image)
+        guard let renderer = UIDisplay._renderer else { return }
+        let scale = UIScreen.main.scale * magnification, fit = image._fit(CGSize(width: bounds.width * scale, height: bounds.height * scale), _smoothing)
+        if !picture.isMissing(), let shown, shown.image === image, shown.fit == fit { return }
+        shown = (image, fit)
+        renderer.show(picture.id, image, fit)
     }
 }

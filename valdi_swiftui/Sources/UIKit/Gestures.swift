@@ -35,7 +35,7 @@ public struct _Touches {
     }
 }
 
-@MainActor open class UIGestureRecognizer: NSObject {
+@preconcurrency @MainActor open class UIGestureRecognizer: NSObject {
     public enum State: Int, Sendable {
         case possible, began, changed, ended, cancelled, failed
         public static let recognized: State = .ended
@@ -200,7 +200,7 @@ open class UIPanGestureRecognizer: UIGestureRecognizer {
 }
 
 /// Hands the touches on a view to its recognizers, and to those of the views above it.
-@MainActor public final class _TouchDispatcher {
+@preconcurrency @MainActor public final class _TouchDispatcher {
     private var recognizers: [UIGestureRecognizer] = []
     /// The recognizers with where their view lies in the one that the touches are in.
     private var offsets: [ObjectIdentifier: CGPoint] = [:]

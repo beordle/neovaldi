@@ -20,7 +20,7 @@ import Testing
         }
         #expect(uniforms.count >= draws.count * 256 && uniforms.count % 256 == 0)
     }
-    func show(_ id: UInt32, _ image: CGImage) { pictures[id] = image }
+    func show(_ id: UInt32, _ image: CGImage, _ fit: CGImage._Fit?) { pictures[id] = image }
     func drop(_ id: UInt32) { meshes[id] = nil; pictures[id] = nil; programs[id] = nil }
 }
 

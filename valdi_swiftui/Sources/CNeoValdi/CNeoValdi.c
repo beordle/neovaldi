@@ -20,6 +20,19 @@ NEOVALDI_ABSENT void neovaldi_app_open_url(const char* url, int32_t size) {
     (void)url, (void)size;
     abort();
 }
+NEOVALDI_ABSENT void neovaldi_app_describe_field(const char* purpose, int32_t size) {
+    (void)purpose, (void)size;
+    abort();
+}
+NEOVALDI_ABSENT void neovaldi_app_end_editing(void) { abort(); }
+NEOVALDI_ABSENT void neovaldi_app_vibrate(const int32_t* milliseconds, int32_t count) {
+    (void)milliseconds, (void)count;
+    abort();
+}
+NEOVALDI_ABSENT void neovaldi_app_copy(const char* text, int32_t size) {
+    (void)text, (void)size;
+    abort();
+}
 NEOVALDI_ABSENT void neovaldi_app_choose_files(int32_t request, const char* extensions, int32_t size, int32_t allows_multiple) {
     (void)request, (void)extensions, (void)size, (void)allows_multiple;
     abort();
@@ -58,8 +71,8 @@ NEOVALDI_ABSENT void neovaldi_app_set_picture(uint32_t id, int32_t kind, const v
     (void)id, (void)kind, (void)content, (void)size;
     abort();
 }
-NEOVALDI_ABSENT void neovaldi_app_show_picture(uint32_t id, int32_t kind, const void* content, int32_t size) {
-    (void)id, (void)kind, (void)content, (void)size;
+NEOVALDI_ABSENT void neovaldi_app_show_picture(uint32_t id, int32_t kind, const void* content, int32_t size, int32_t width, int32_t height, int32_t smoothing) {
+    (void)id, (void)kind, (void)content, (void)size, (void)width, (void)height, (void)smoothing;
     abort();
 }
 NEOVALDI_ABSENT void neovaldi_app_drop(uint32_t id) {

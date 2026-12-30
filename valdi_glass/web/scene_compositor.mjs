@@ -147,7 +147,7 @@ export class SceneCompositor {
     this._frameCounter = 0;
   }
 
-  // What an ExternalTextureView with this id shows, a texture of this compositor's device; null
+  // What an ExternalTextureView with this id shows, a texture of this compositor's device with its opacity in its colors; null
   // for nothing. The engine is told of a new picture with neovaldi_external_picture_changed.
   setExternalTexture(id, texture) {
     if (texture) this._externalTextures.set(id, texture);
@@ -481,7 +481,7 @@ export class SceneCompositor {
         const picture = externalId !== 0 ? this._externalTextures.get(externalId)
           : (imageId !== 0 ? this._imageTextures.get(imageId) : this._colorAtlas);
         if (!picture) return;
-        drawInstances('poly', { instances: polys, tex0: picture });
+        drawInstances(externalId !== 0 ? 'polyPremultiplied' : 'poly', { instances: polys, tex0: picture });
       } else if (kind === BatchKind.GlassBg || kind === BatchKind.GlassFg) {
         // Disjoint glasses drawn as instances, or one merged group drawn as a single shape.
         const merged = hu[step + P.MERGED] !== 0;

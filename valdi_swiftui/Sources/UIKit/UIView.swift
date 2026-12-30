@@ -1,19 +1,25 @@
 import CoreGraphics
 
-@MainActor open class UIResponder: NSObject {
+@preconcurrency @MainActor open class UIResponder: NSObject {
     nonisolated public override init() {}
 }
 
 /// What shows a view.
 open class CALayer: NSObject {
     var changed: () -> Void = {}
-    open var backgroundColor: CGColor? { didSet { if backgroundColor != oldValue { changed() } } }
+    /// The view's own, which goes with the light and the dark; one that the layer is given stays as it is.
+    var color: UIColor? { didSet { if color != oldValue { changed() } } }
+    open var backgroundColor: CGColor? {
+        get { color?.cgColor }
+        set { color = newValue.map(UIColor.init(cgColor:)) }
+    }
     open var cornerRadius: CGFloat = 0 { didSet { if cornerRadius != oldValue { changed() } } }
 }
 
 /// A view that a `UIViewRepresentable` brings in. It takes touches and shows its color, its subviews, and
 /// what a subclass draws into a picture of its own.
-@MainActor open class UIView: UIResponder {
+@preconcurrency @MainActor open class UIView: UIResponder {
+    public convenience override init() { self.init(frame: .zero) }
     public init(frame: CGRect) {
         self.frame = frame
         bounds = CGRect(origin: .zero, size: frame.size)
@@ -32,8 +38,8 @@ open class CALayer: NSObject {
     open var isHidden = false { didSet { if isHidden != oldValue { changed() } } }
     open var isOpaque = true
     open var backgroundColor: UIColor? {
-        get { layer.backgroundColor.map(UIColor.init(cgColor:)) }
-        set { layer.backgroundColor = newValue?.cgColor }
+        get { layer.color }
+        set { layer.color = newValue }
     }
     public private(set) lazy var layer: CALayer = {
         let layer = CALayer()
@@ -123,6 +129,9 @@ open class CALayer: NSObject {
         above.changed()
     }
 
+    /// Puts the keyboard away. Only a window has text fields in it, those of SwiftUI: false for any other view.
+    @discardableResult open func endEditing(_ force: Bool) -> Bool { false }
+
     open var gestureRecognizers: [UIGestureRecognizer]? = []
     open func addGestureRecognizer(_ gestureRecognizer: UIGestureRecognizer) {
         gestureRecognizer.view?.removeGestureRecognizer(gestureRecognizer)
@@ -174,6 +183,14 @@ open class CALayer: NSObject {
     public static func _frame(at time: Double) {
         if let _renderer { _RendererThing.takeDropped().forEach(_renderer.drop) }
         shown.values.forEach { $0.view._display(at: time) }
+    }
+    /// Tells the pictures that are on the screen how many times larger than laid out they are seen, each by its number.
+    public static func _magnify(_ pictures: [UInt32: Double]) {
+        func tell(_ view: UIView) {
+            if let view = view as? UIImageView, let times = view._picture.flatMap({ pictures[$0] }) { view.magnification = CGFloat(times) }
+            view.subviews.forEach(tell)
+        }
+        shown.values.forEach { tell($0.view) }
     }
     /// Counts how often the renderer lost what it had been given.
     public private(set) static var _generation = 1

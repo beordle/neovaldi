@@ -1,7 +1,7 @@
 import CoreGraphics
 
 /// Looks after a view and what happens to it. One is shown by a `UIViewControllerRepresentable`.
-@MainActor open class UIViewController: UIResponder {
+@preconcurrency @MainActor open class UIViewController: UIResponder {
     nonisolated public override init() { super.init() }
     open var title: String?
     /// The size that it would like to have where it is shown.

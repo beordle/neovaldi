@@ -6,10 +6,13 @@ import Foundation
     @MainActor @preconcurrency init()
 }
 extension App {
-    /// Says what the app shows. The engine's host, which has the screen, starts it.
+    /// Says which app there is. The engine's host, which has the screen, starts it: an app may ask for that as soon as it is made.
     @MainActor @preconcurrency public static func main() {
-        AppRoot.current = AppRoot(view: AnyView(AppContent(app: Self())))
-        UIApplication.shared._launch()
+        AppRoot.current = AppRoot {
+            let view = AnyView(AppContent(app: Self()))
+            UIApplication.shared._launch()
+            return view
+        }
     }
 }
 
@@ -41,9 +44,12 @@ private final class AppNode<A: App>: _TypedNode<AppContent<A>> {
     }
 }
 
-/// What the app that was started shows.
-@MainActor public struct AppRoot {
-    public let view: AnyView
+/// The app that there is.
+@MainActor public final class AppRoot {
+    private let start: () -> AnyView
+    fileprivate init(_ start: @escaping () -> AnyView) { self.start = start }
+    /// What it shows. The app is made and launched when this is first asked for.
+    public private(set) lazy var view = start()
     public internal(set) static var current: AppRoot?
 }
 

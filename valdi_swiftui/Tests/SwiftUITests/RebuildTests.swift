@@ -148,6 +148,22 @@ import Testing
             .fullScreenCover(isPresented: $model.showsCover) { Circle().stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [CGFloat(4 + model.rows.count), 3])) }
         }
     }
+    /// Pictures in every way to show them.
+    struct Pictures: View {
+        let model: Model
+        var body: some View {
+            let level = CGFloat(model.rows.last?.level ?? 0), picture = UIImage(cgImage: CGImage(width: 20 + model.rows.count, height: 9, []))
+            let image = Image(uiImage: model.isPlain ? picture.withRenderingMode(.alwaysTemplate) : picture).interpolation(model.isLarge ? .none : .high).antialiased(model.isOpen)
+            HStack {
+                image.resizable(capInsets: model.isWide ? EdgeInsets(top: 2, leading: 4, bottom: 3, trailing: level * 4) : EdgeInsets(), resizingMode: model.isOpen ? .tile : .stretch)
+                    .frame(width: 40 + level * 10, height: 20)
+                image.renderingMode(model.isOpen ? .original : nil).foregroundStyle(model.isWide ? AnyShapeStyle(.red) : AnyShapeStyle(LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)))
+                Image(CGImage(width: 8, height: 4, []), scale: 1, orientation: model.isWide ? .right : .upMirrored, label: Text(verbatim: model.title))
+                    .resizable(capInsets: model.isPlain ? EdgeInsets(top: 1, leading: 1, bottom: 1, trailing: 1) : EdgeInsets(), resizingMode: model.isLarge ? .tile : .stretch).frame(width: 12, height: 16)
+                Label("own", image: "none of this name \(model.choice)")
+            }
+        }
+    }
     /// What is painted, cut and moved, and glass that flows together.
     struct Drawn: View {
         let model: Model
@@ -183,6 +199,7 @@ import Testing
         @Bindable var model: Model
         @ViewBuilder private var rows: some View {
             Drawn(model: model)
+            Pictures(model: model)
             ForEach($model.rows) { RowView(row: $0) }
             DisclosureGroup("more", isExpanded: $model.isOpen) { Text(verbatim: "inside \(model.title)"); Slider(value: .constant(0.3)) }
             Picker("choice", selection: $model.choice) { ForEach(0..<3) { Text(verbatim: "choice \($0)") } }
