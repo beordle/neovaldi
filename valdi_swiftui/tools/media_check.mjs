@@ -3,6 +3,7 @@
 //   node valdi_swiftui/tools/media_check.mjs <baseUrl> [folder for pictures]
 //
 //   baseUrl   where a folder made by stage_web.sh is served (valdi_glass/tools/serve_webgpu.py)
+import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { sleep } from '../../valdi_glass/tools/visual/smoke_lib.mjs';
 import { Checks } from './gallery_checks.mjs';
@@ -123,7 +124,7 @@ await step('files are looked at', async () => {
   const page = await (await frame().elementHandle()).contentFrame();
   if ((await page.locator('h1').innerText()) !== 'A page') throw new Error('the page is not there');
   // What is written in a file does not run.
-  if ((await frame().getAttribute('sandbox')) !== '') throw new Error('its scripts would run');
+  if ((await frame().getAttribute('sandbox')).includes('allow-scripts')) throw new Error('its scripts would run');
   await sleep(500);
   await shot('6 page');
   await tap('Next');
@@ -137,6 +138,82 @@ await step('files are looked at', async () => {
   await shows('This kind of file cannot be shown here.');
   await tap('Done');
   await shows('looks at nothing');
+});
+await step('a page from anyone reaches nobody', async () => {
+  const { page } = checks.session;
+  const asked = [];
+  // The site of whoever wrote it.
+  const site = createServer((request, response) => {
+    asked.push(request.url);
+    response.end();
+  });
+  await new Promise((ready) => { site.listen(0, '127.0.0.1', ready); });
+  const from = `http://127.0.0.1:${site.address().port}`;
+  await page.evaluate((address) => fetch(`${address}/hears`, { mode: 'no-cors' }).catch(() => {}), from);
+  await page.evaluate(async (from) => {
+    const { Documents } = await import(new URL('page_documents.mjs', document.baseURI).href);
+    const text = `<!DOCTYPE html><html><head><meta charset="windows-1252"><meta http-equiv="refresh" content="0;url=${from}/refresh"><base href="${from}/">
+      <link rel="stylesheet" href="${from}/style.css"><link rel="preload" as="image" href="${from}/early.png"><style>@import url(${from}/import.css); body { background: url(${from}/back.png); color: rgb(1, 2, 3) }</style></head>
+      <body onload="fetch('${from}/run')"><h1>Gr\u00fc\u00dfe</h1><img src="${from}/seen.png"><img id="own" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+      <video src="${from}/film.mp4" poster="${from}/poster.png"></video><iframe src="${from}/frame"></iframe><object data="${from}/object"></object><script>fetch('${from}/script')</scr` + `ipt>
+      <a id="out" href="${from}/link" ping="${from}/ping">out</a><a id="in" href="#own">in</a><form action="${from}/form"><button>send</button></form></body></html>`;
+    const bytes = Uint8Array.from(text, (letter) => letter.charCodeAt(0));
+    globalThis.reading = new AbortController();
+    new Documents({ read: () => bytes }).show({ path: '/mail.html', type: 'text/html', title: 'From anyone', place: [0, 0, 300, 300] }, { signal: globalThis.reading.signal });
+  }, from);
+  const frame = await (await page.locator('iframe[title="From anyone"]').elementHandle()).contentFrame();
+  await frame.waitForSelector('h1');
+  await sleep(1500);
+  const seen = await frame.evaluate(() => ({ text: document.querySelector('h1').innerText, color: getComputedStyle(document.body).color, own: document.querySelector('#own').naturalWidth, mode: document.compatMode,
+    links: ['#out', '#in'].map((name) => document.querySelector(name).target), url: location.protocol }));
+  await page.evaluate(() => globalThis.reading.abort());
+  site.close();
+  if (asked.join() !== '/hears') throw new Error(`it asked for ${asked}`);
+  if (JSON.stringify(seen) !== JSON.stringify({ text: 'Gr\u00fc\u00dfe', color: 'rgb(1, 2, 3)', own: 1, mode: 'CSS1Compat', links: ['_blank', ''], url: 'blob:' })) throw new Error(`it is ${JSON.stringify(seen)}`);
+  // This one is the check's own. The browser says in the log what it kept the page from.
+  checks.session.logs = checks.session.logs.filter(({ text }) => !text.includes(from) && !/Content Security Policy|sandboxed/.test(text));
+});
+await step('a browser says whether a video has a sound', async () => {
+  const known = await checks.session.page.evaluate(async () => {
+    const at = (name) => import(new URL(name, document.baseURI).href);
+    const [{ Players }, { Sound }, { Pictures }] = await Promise.all([at('page_player.mjs'), at('page_sound.mjs'), at('page_pictures.mjs')]);
+    const film = async (hasSound) => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 48 });
+      const drawing = canvas.getContext('2d');
+      const stream = canvas.captureStream(20);
+      const context = new AudioContext();
+      if (hasSound) {
+        const sound = context.createMediaStreamDestination();
+        const tone = context.createOscillator();
+        tone.connect(sound);
+        tone.start();
+        stream.addTrack(sound.stream.getAudioTracks()[0]);
+      }
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      const parts = [];
+      recorder.ondataavailable = ({ data }) => parts.push(data);
+      recorder.start(100);
+      // A slow machine takes a while to give anything.
+      const size = () => parts.reduce((sum, part) => sum + part.size, 0);
+      for (let i = 0; i < 10 || (size() < 1000 && i < 400); i += 1) {
+        drawing.fillStyle = i % 2 ? 'red' : 'blue';
+        drawing.fillRect(0, 0, 64, 48);
+        await new Promise((next) => { setTimeout(next, 50); });
+      }
+      await new Promise((over) => { recorder.onstop = over; recorder.stop(); });
+      context.close();
+      return new Uint8Array(await new Blob(parts).arrayBuffer());
+    };
+    const all = [];
+    for (const hasSound of [true, false]) {
+      const bytes = await film(hasSound);
+      const players = new Players({ read: () => bytes }, new Pictures(), new Sound());
+      const { width, height, hasSound: said } = await players.look({ path: '/a.webm' }, { signal: new AbortController().signal, tell() {} });
+      all.push([width, height, said]);
+    }
+    return all;
+  });
+  if (JSON.stringify(known) !== '[[64,48,true],[64,48,false]]') throw new Error(`it says ${JSON.stringify(known)}`);
 });
 
 await open(['--use-fake-device-for-media-stream'], []);

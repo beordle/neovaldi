@@ -24,30 +24,32 @@ import SwiftUI
     /// Goes up when the app changed something of the picker, for what is shown to follow.
     private(set) var changes = 0
     @ObservationIgnored private(set) weak var picker: UIImagePickerController?
-    @ObservationIgnored let screen: UIViewController
     @ObservationIgnored private(set) var shooting: Shooting?
     @ObservationIgnored private let library = LibraryListener()
-    /// Where the photo is, for a chosen one.
+    /// Where the photo is, for a chosen one. It is the app's once it was told of it, as on a device: it may play or read it at any time after that.
     @ObservationIgnored private var file: URL?
 
     init(_ picker: UIImagePickerController) {
         self.picker = picker
-        let root = UIHostingController(rootView: AnyView(EmptyView()))
-        screen = root
-        if picker.sourceType == .camera {
-            step = .looking
-            shooting = Shooting { [weak self] in self?.took($0) } failed: { [weak self] in self?.step = .failed }
-            root.rootView = AnyView(CameraScreen(system: self))
-        } else {
-            var configuration = PHPickerConfiguration()
-            let filters = [("public.image", PHPickerFilter.images), ("public.movie", .videos)].filter { kind, _ in picker.mediaTypes.contains { UTType(kind)!.conforms(to: UTType($0) ?? .data) || $0 == kind } }
-            configuration.filter = .any(of: filters.map(\.1))
-            configuration.preferredAssetRepresentationMode = .compatible
-            let chooser = PHPickerViewController(configuration: configuration)
-            chooser.delegate = library
-            library.chosen = { [weak self] in self?.chose($0) }
-            root.rootView = AnyView(LibraryScreen(system: self, chooser: chooser))
-        }
+        guard picker.sourceType == .camera else { return }
+        step = .looking
+        shooting = Shooting { [weak self] in self?.took($0) } failed: { [weak self] in self?.step = .failed }
+    }
+    isolated deinit { forget() }
+    func makeScreen() -> UIViewController {
+        guard let picker, picker.sourceType != .camera else { return UIHostingController(rootView: CameraScreen(system: self)) }
+        var configuration = PHPickerConfiguration()
+        configuration.filter = .any(of: picker._kinds.map { $0 == "public.movie" ? .videos : .images })
+        configuration.preferredAssetRepresentationMode = .compatible
+        let chooser = PHPickerViewController(configuration: configuration)
+        chooser.delegate = library
+        library.chosen = { [weak self] in self?.chose($0) }
+        return UIHostingController(rootView: LibraryScreen(system: self, chooser: chooser))
+    }
+    /// Takes away a photo that the app never hears of.
+    private func forget() {
+        if let file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        file = nil
     }
     func changed() {
         changes += 1
@@ -56,6 +58,7 @@ import SwiftUI
     func takePicture() { if let picker { shooting?.shoot(picker.cameraFlashMode) } }
 
     func cancel() {
+        forget()
         guard let picker else { return }
         if let delegate = picker.delegate { delegate.imagePickerControllerDidCancel(picker) } else { picker.dismiss(animated: true) }
     }
@@ -83,8 +86,8 @@ import SwiftUI
         }
     }
     private func loaded(_ file: URL?, _ isVideo: Bool) {
-        guard let picker, let file else { return cancel() }
         self.file = file
+        guard let picker, let file else { return cancel() }
         if isVideo { return tell([.mediaType: "public.movie", .mediaURL: file]) }
         guard let photo = (try? Data(contentsOf: file)).flatMap({ UIImage(data: $0) }) else {
             print("\(file.lastPathComponent) is a kind of picture that cannot be read here")
@@ -103,6 +106,7 @@ import SwiftUI
     }
     private func tell(_ info: [UIImagePickerController.InfoKey: Any]) {
         guard let picker else { return }
+        file = nil
         if let delegate = picker.delegate { delegate.imagePickerController(picker, didFinishPickingMediaWithInfo: info) } else { picker.dismiss(animated: true) }
     }
 }
@@ -202,19 +206,20 @@ private struct CameraScreen: View {
     }
 
     @ViewBuilder private var camera: some View {
-        let _ = system.changes, picker = system.picker
+        // Whoever is shown here does not hold the picker, which holds this.
+        let _ = system.changes, overlay = system.picker?.cameraOverlayView, showsControls = system.picker?.showsCameraControls != false
         ZStack {
             if let shooting = system.shooting {
                 Preview(session: shooting.session)
                     .onAppear {
-                        shooting.use(picker?.cameraDevice ?? .rear)
+                        shooting.use(system.picker?.cameraDevice ?? .rear)
                         shooting.session.startRunning()
                     }
                     .onDisappear { shooting.session.stopRunning() }
                     .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.runtimeErrorNotification)) { if $0.object as? AVCaptureSession === shooting.session { system.step = .failed } }
             }
-            if let overlay = picker?.cameraOverlayView { Overlay(view: overlay) }
-            if picker?.showsCameraControls != false {
+            if let overlay { Overlay(view: overlay) }
+            if showsControls {
                 VStack {
                     Spacer()
                     ZStack {
@@ -222,7 +227,7 @@ private struct CameraScreen: View {
                             Button(isChinese ? "取消" : "Cancel") { system.cancel() }
                             Spacer()
                             if ImagePicker.camera(.front) != nil, ImagePicker.camera(.rear) != nil {
-                                Button { picker?.cameraDevice = picker?.cameraDevice == .front ? .rear : .front } label: { Image(systemName: "arrow.triangle.2.circlepath.camera").font(.title2) }
+                                Button { system.picker.map { $0.cameraDevice = $0.cameraDevice == .front ? .rear : .front } } label: { Image(systemName: "arrow.triangle.2.circlepath.camera").font(.title2) }
                                     .accessibilityLabel(isChinese ? "切换相机" : "Switch Camera")
                             }
                         }

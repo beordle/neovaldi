@@ -3,6 +3,7 @@
 public typealias CMTimeValue = Int64
 public typealias CMTimeScale = Int32
 public typealias CMTimeEpoch = Int64
+public typealias CMPersistentTrackID = Int32
 /// The greatest scale; one for sums that need more than they can have.
 public let kCMTimeMaxTimescale: CMTimeScale = .max
 

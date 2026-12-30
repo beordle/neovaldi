@@ -75,8 +75,9 @@ public struct UTType: Hashable, Sendable {
     public static let heif = UTType("public.heif", ["public.image"], ["heif"]), webP = UTType("org.webmproject.webp", ["public.image"], ["webp"])
     public static let tiff = UTType("public.tiff", ["public.image"], ["tiff", "tif"]), bmp = UTType("com.microsoft.bmp", ["public.image"], ["bmp", "dib"])
     public static let pdf = UTType("com.adobe.pdf", ["public.data", "public.content"], ["pdf"])
-    public static let movie = UTType("public.movie", ["public.data", "public.content"]), mpeg4Movie = UTType("public.mpeg-4", ["public.movie"], ["mp4", "mpg4"])
-    public static let quickTimeMovie = UTType("com.apple.quicktime-movie", ["public.movie"], ["mov", "qt"]), audio = UTType("public.audio", ["public.data", "public.content"])
+    public static let audiovisualContent = UTType("public.audiovisual-content", ["public.data", "public.content"])
+    public static let movie = UTType("public.movie", ["public.audiovisual-content"]), mpeg4Movie = UTType("public.mpeg-4", ["public.movie"], ["mp4", "mpg4"])
+    public static let quickTimeMovie = UTType("com.apple.quicktime-movie", ["public.movie"], ["mov", "qt"]), audio = UTType("public.audio", ["public.audiovisual-content"])
     public static let mp3 = UTType("public.mp3", ["public.audio"], ["mp3"]), wav = UTType("com.microsoft.waveform-audio", ["public.audio"], ["wav", "wave"]), aiff = UTType("public.aiff-audio", ["public.audio"], ["aiff", "aif"])
     public static let mpeg4Audio = UTType("public.mpeg-4-audio", ["public.audio"], ["m4a", "mp4a"]), midi = UTType("public.midi-audio", ["public.audio"], ["midi", "mid"])
     private static let caf = UTType("com.apple.coreaudio-format", ["public.audio"], ["caf"]), aac = UTType("public.aac-audio", ["public.audio"], ["aac", "adts"]), flac = UTType("org.xiph.flac", ["public.audio"], ["flac"])
@@ -92,6 +93,6 @@ public struct UTType: Hashable, Sendable {
     private static let obj = UTType("public.geometry-definition-format", ["public.data", "public.3d-content"], ["obj"])
     private static let known = [
         item, content, data, directory, folder, archive, zip, text, plainText, utf8PlainText, commaSeparatedText, json, xml, html, image, png, jpeg, gif, svg, heic, heif, webP, tiff, bmp, pdf,
-        movie, mpeg4Movie, quickTimeMovie, webm, audio, mp3, wav, aiff, mpeg4Audio, midi, caf, aac, flac, ogg, sourceCode, swiftSource, javaScript, css, yaml, tabSeparatedText, log, markdown, url, fileURL, threeDContent, usdz, stl, obj,
+        audiovisualContent, movie, mpeg4Movie, quickTimeMovie, webm, audio, mp3, wav, aiff, mpeg4Audio, midi, caf, aac, flac, ogg, sourceCode, swiftSource, javaScript, css, yaml, tabSeparatedText, log, markdown, url, fileURL, threeDContent, usdz, stl, obj,
     ]
 }

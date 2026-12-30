@@ -8,41 +8,45 @@ public class AVPartialAsyncProperty<Root>: @unchecked Sendable {
 }
 public class AVAsyncProperty<Root, Value>: AVPartialAsyncProperty<Root>, @unchecked Sendable {
     public enum Status { case notYetLoaded, loading, loaded(Value), failed(NSError) }
-    fileprivate let read: @Sendable (AVAsset.Looked) -> Value
-    fileprivate init(_ read: @escaping @Sendable (AVAsset.Looked) -> Value) { self.read = read }
+    fileprivate let read: @Sendable (Root, AVAsset.Looked) throws -> Value
+    init(_ read: @escaping @Sendable (Root, AVAsset.Looked) throws -> Value) { self.read = read }
 }
 /// What has such things.
-public protocol AVAsynchronousKeyValueLoading: AnyObject {}
-extension AVAsynchronousKeyValueLoading where Self: AVAsset {
-    public func load<A>(_ propertyA: AVAsyncProperty<Self, A>) async throws -> A { propertyA.read(try await look()) }
+public protocol AVAsynchronousKeyValueLoading: AnyObject {
+    /// What the browser is asked about for it.
+    var _whole: AVAsset { get }
+}
+extension AVAsynchronousKeyValueLoading {
+    public func load<A>(_ propertyA: AVAsyncProperty<Self, A>) async throws -> A { try propertyA.read(self, await _whole.look()) }
     public func load<A, B>(_ propertyA: AVAsyncProperty<Self, A>, _ propertyB: AVAsyncProperty<Self, B>) async throws -> (A, B) {
-        let looked = try await look()
-        return (propertyA.read(looked), propertyB.read(looked))
+        let looked = try await _whole.look()
+        return try (propertyA.read(self, looked), propertyB.read(self, looked))
     }
     public func load<A, B, C>(_ propertyA: AVAsyncProperty<Self, A>, _ propertyB: AVAsyncProperty<Self, B>, _ propertyC: AVAsyncProperty<Self, C>) async throws -> (A, B, C) {
-        let looked = try await look()
-        return (propertyA.read(looked), propertyB.read(looked), propertyC.read(looked))
+        let looked = try await _whole.look()
+        return try (propertyA.read(self, looked), propertyB.read(self, looked), propertyC.read(self, looked))
     }
     public func load<A, B, C, D>(_ propertyA: AVAsyncProperty<Self, A>, _ propertyB: AVAsyncProperty<Self, B>, _ propertyC: AVAsyncProperty<Self, C>, _ propertyD: AVAsyncProperty<Self, D>) async throws -> (A, B, C, D) {
-        let looked = try await look()
-        return (propertyA.read(looked), propertyB.read(looked), propertyC.read(looked), propertyD.read(looked))
+        let looked = try await _whole.look()
+        return try (propertyA.read(self, looked), propertyB.read(self, looked), propertyC.read(self, looked), propertyD.read(self, looked))
     }
     public func status<A>(of property: AVAsyncProperty<Self, A>) -> AVAsyncProperty<Self, A>.Status {
         onMainNow {
-            switch looked {
-            case .success(let looked): .loaded(property.read(looked))
-            case .failure(let error): .failed(error as NSError)
-            case nil: looking == nil ? .notYetLoaded : .loading
+            switch _whole.looked {
+            case .success(let looked): do { return .loaded(try property.read(self, looked)) } catch { return .failed(error as NSError) }
+            case .failure(let error): return .failed(error as NSError)
+            case nil: return _whole.looking == nil ? .notYetLoaded : .loading
             }
         }
     }
 }
 extension AVPartialAsyncProperty where Root: AVAsset {
     /// Indefinite for what goes on for ever.
-    public static var duration: AVAsyncProperty<Root, CMTime> { AVAsyncProperty { $0.length } }
-    public static var isPlayable: AVAsyncProperty<Root, Bool> { AVAsyncProperty { $0.isPlayable } }
+    public static var duration: AVAsyncProperty<Root, CMTime> { AVAsyncProperty { $1.length } }
+    public static var tracks: AVAsyncProperty<Root, [AVAssetTrack]> { AVAsyncProperty { try $0.tracks($1) } }
+    public static var isPlayable: AVAsyncProperty<Root, Bool> { AVAsyncProperty { $1.isPlayable } }
     /// A browser knows both exactly, as soon as it knows them.
-    public static var providesPreciseDurationAndTiming: AVAsyncProperty<Root, Bool> { AVAsyncProperty { $0.isPlayable } }
+    public static var providesPreciseDurationAndTiming: AVAsyncProperty<Root, Bool> { AVAsyncProperty { $1.isPlayable } }
 }
 public let AVURLAssetPreferPreciseDurationAndTimingKey = "AVURLAssetPreferPreciseDurationAndTimingKey"
 
@@ -51,21 +55,25 @@ open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, _MadeByAddress, @un
     /// What the browser says of it.
     struct Looked: Decodable {
         var duration: Double?, width = 0.0, height = 0.0, isPlayable = true
-        enum CodingKeys: CodingKey { case duration, width, height }
+        /// Nil where the browser does not say.
+        var hasSound: Bool?
+        enum CodingKeys: CodingKey { case duration, width, height, hasSound }
         var length: CMTime { isPlayable ? duration.map { CMTime(seconds: $0) } ?? .indefinite : .zero }
         static var nothing: Self { Self(duration: 0, isPlayable: false) }
         init(duration: Double?, isPlayable: Bool) { (self.duration, self.isPlayable) = (duration, isPlayable) }
         init(from decoder: any Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             duration = try values.decodeIfPresent(Double.self, forKey: .duration)
+            hasSound = try values.decodeIfPresent(Bool.self, forKey: .hasSound)
             (width, height) = (try values.decode(Double.self, forKey: .width), try values.decode(Double.self, forKey: .height))
         }
     }
     let source: _Playback.Source
+    public var _whole: AVAsset { self }
     @MainActor fileprivate var looked: Result<Looked, any Error>?, looking: Task<Looked, any Error>?
     init(_ source: _Playback.Source) { self.source = source }
 
-    @MainActor fileprivate func look() async throws -> Looked {
+    @MainActor func look() async throws -> Looked {
         if let looked { return try looked.get() }
         let looking = looking ?? Task { [source] in
             do { return try await HostServices.ask("player.look", source.values).read() } catch let failure as HostFailure where failure.name == "NotSupportedError" || failure.name == "EncodingError" {
@@ -118,8 +126,8 @@ open class AVAssetImageGenerator: NSObject, @unchecked Sendable {
     /// The browser gives the picture that is seen at the time itself, whatever is allowed.
     open var requestedTimeToleranceBefore = CMTime.positiveInfinity
     open var requestedTimeToleranceAfter = CMTime.positiveInfinity
-    /// The browser turns each picture upright.
-    open var appliesPreferredTrackTransform: Bool { get { true } set {} }
+    /// The browser gives each picture upright, and so its track has nothing to be turned by (`preferredTransform`): it is the same picture either way.
+    open var appliesPreferredTrackTransform = false
     @MainActor private var tasks: [Int: Task<Void, Never>] = [:], last = 0
 
     open func image(at time: CMTime) async throws -> (image: CGImage, actualTime: CMTime) {

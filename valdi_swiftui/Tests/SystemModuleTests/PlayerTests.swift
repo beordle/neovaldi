@@ -284,9 +284,40 @@ extension SystemModules {
             page.refused["player.look"] = "SecurityError"
             await #expect(throws: AVError(.serverIncorrectlyConfigured)) { try await AVURLAsset(url: film).load(.duration) }
         }
+        @Test func anAssetHasTracks() async throws {
+            let page = FakePage()
+            /// As the browser says it of a file.
+            func asset(_ looked: [String: Any]) -> AVURLAsset {
+                page.known["player.look"] = { looked }
+                return AVURLAsset(url: film)
+            }
+            let video = asset(["duration": 12.5, "width": 640, "height": 360, "hasSound": true]), tracks = try await video.load(.tracks)
+            #expect(tracks.map(\.mediaType) == [.video, .audio] && tracks.map(\.trackID) == [1, 2] && tracks[0].asset === video)
+            let (size, transform, range) = try await tracks[0].load(.naturalSize, .preferredTransform, .timeRange)
+            #expect(size == CGSize(width: 640, height: 360) && transform == .identity && range.duration == seconds(12.5))
+            #expect(try await tracks[1].load(.naturalSize) == .zero)
+            #expect(try await video.loadTracks(withMediaType: .audio) == [tracks[1]])
+            #expect(try await video.loadTracks(withMediaCharacteristic: .visual) == [tracks[0]])
+            #expect(try await video.loadTrack(withTrackID: 2) == tracks[1])
+            #expect(try await video.loadTrack(withTrackID: 3) == nil)
+            #expect(try await video.loadTracks(withMediaType: AVMediaType("text")).isEmpty && page.asked("player.look").count == 1)
+            #expect(try await asset(["duration": 3, "width": 0, "height": 0]).load(.tracks).map(\.mediaType) == [.audio])
+            #expect(try await asset(["duration": 3, "width": 4, "height": 3, "hasSound": false]).load(.tracks).map(\.mediaType) == [.video])
+            // A browser that does not say whether there is a sound still says how large the pictures are.
+            let silent = asset(["duration": 3, "width": 4, "height": 3])
+            #expect(try await silent.loadTracks(withMediaType: .video).first?.load(.naturalSize) == CGSize(width: 4, height: 3))
+            await #expect(throws: AVError(.unknown)) { try await silent.loadTracks(withMediaType: .audio) }
+            if case .failed = silent.status(of: .tracks) {} else { #expect(Bool(false)) }
+            page.known = [:]
+            page.refused["player.look"] = "NotSupportedError"
+            await #expect(throws: AVError(.fileFormatNotRecognized)) { try await AVURLAsset(url: film).load(.tracks) }
+        }
         @Test func picturesAtTimes() async throws {
             let page = FakePage(), generator = AVAssetImageGenerator(asset: AVURLAsset(url: film))
             generator.maximumSize = CGSize(width: 100, height: 0)
+            #expect(!generator.appliesPreferredTrackTransform)
+            generator.appliesPreferredTrackTransform = true
+            #expect(generator.appliesPreferredTrackTransform)
             async let made = generator.image(at: seconds(2))
             await soon { !page.asked("player.picture").isEmpty }
             #expect(page.asked("player.picture")[0].values["size"] as? [Double] == [100, 0])

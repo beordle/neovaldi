@@ -23,6 +23,16 @@ const pictures = (sizes) => checks.session.page.evaluate((wanted) => Promise.all
 await open(['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']);
 await step('the user is asked when the app asks', async () => {
   await shows('camera notDetermined stopped');
+  await checks.session.page.evaluate(() => {
+    const { mediaDevices } = navigator;
+    const ask = mediaDevices.getUserMedia.bind(mediaDevices);
+    globalThis.cameras = [];
+    mediaDevices.getUserMedia = async (wanted) => {
+      const stream = await ask(wanted);
+      globalThis.cameras.push(...stream.getVideoTracks());
+      return stream;
+    };
+  });
   await checks.session.tap('Start camera');
   await shows('camera authorized running');
 });
@@ -39,6 +49,21 @@ await step('a photo is taken', async () => {
   await shows('Taken photo');
   await sleep(500);
   await shot('2 photo');
+});
+await step('the camera is closed while nobody sees the page', async () => {
+  // A browser without a window has no page in the background, so the page is told what it would be told.
+  const see = (state) => checks.session.page.evaluate((now) => {
+    Object.defineProperty(document, 'visibilityState', { value: now, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  const live = () => checks.session.page.evaluate(() => globalThis.cameras.map((track) => track.readyState === 'live'));
+  await see('hidden');
+  await checks.session.waitFor(async () => !(await live()).includes(true), 5000, 100, 'the camera to be closed');
+  await see('visible');
+  await checks.session.waitFor(async () => (await live()).filter(Boolean).length === 1, 10000, 100, 'the camera to be opened again');
+  await sleep(1500);
+  const [red, green, blue] = await middle('Preview');
+  if (green < 100 || red > green || blue > green) throw new Error(`it is ${[red, green, blue]}`);
 });
 await step('the camera is closed', async () => {
   await checks.session.tap('Stop camera');
@@ -100,5 +125,19 @@ await step('a device without a camera has none', async () => {
   await checks.session.tap('Start camera');
   await sleep(500);
   if (!(await names()).some((name) => name.includes('camera authorized stopped'))) throw new Error('it has one');
+});
+
+// The same page as another device would open it from a computer in the same network: over plain http.
+const address = new URL(checks.baseUrl);
+const name = address.hostname;
+address.hostname = 'another.test';
+await open([`--host-resolver-rules=MAP another.test ${name}`], undefined, undefined, address.href);
+await step('a page that is not safe starts, and has no camera', async () => {
+  if (await checks.session.page.evaluate(() => isSecureContext)) throw new Error('it is safe');
+  await shows('camera restricted stopped');
+  // The browser says of the server's header that it does nothing here.
+  checks.session.logs = checks.session.logs.filter(({ text }) => !text.includes('Cross-Origin-Opener-Policy'));
+  await give('Pick one', await pictures([[30, 20, 'image/png', 'teal']]));
+  await shows('photos png 30x20');
 });
 await checks.end();

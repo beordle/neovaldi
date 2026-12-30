@@ -9,6 +9,13 @@ public struct AVMediaType: RawRepresentable, Hashable, Sendable {
     public init(_ rawValue: String) { self.rawValue = rawValue }
     public static let video = Self("vide"), audio = Self("soun"), metadataObject = Self("mobj")
 }
+/// What a track is for.
+public struct AVMediaCharacteristic: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public static let visual = Self("AVMediaCharacteristicVisual"), audible = Self("AVMediaCharacteristicAudible")
+}
 public struct AVFileType: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }

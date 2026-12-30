@@ -1,4 +1,5 @@
 import CoreGraphics
+import UniformTypeIdentifiers
 
 /// Here it is what a `UIImagePickerController` is one of.
 open class UINavigationController: UIViewController {
@@ -40,7 +41,14 @@ open class UINavigationController: UIViewController {
     open var sourceType = SourceType.photoLibrary {
         didSet { if !Self.isSourceTypeAvailable(sourceType) { preconditionFailure("Source type \(sourceType.rawValue) not available; ask isSourceTypeAvailable(_:)") } }
     }
-    open var mediaTypes = ["public.image"]
+    /// Ask `availableMediaTypes(for:)` first: nothing is shown for a picker that could give none of them.
+    open var mediaTypes = ["public.image"] { didSet { _ = _kinds } }
+    /// What the user is offered: what there is of the types that the app wants, or of the kinds that these are.
+    public var _kinds: [String] {
+        let kinds = (Self.availableMediaTypes(for: sourceType) ?? mediaTypes).filter { kind in mediaTypes.contains { $0 == kind || UTType($0).map { UTType(kind)!.conforms(to: $0) } == true } }
+        guard !kinds.isEmpty else { preconditionFailure("No available types for source \(sourceType.rawValue) in \(mediaTypes); ask availableMediaTypes(for:)") }
+        return kinds
+    }
     /// Whether the user cuts a square out of the photo.
     open var allowsEditing = false
     open var cameraDevice = CameraDevice.rear { didSet { if cameraDevice != oldValue { system?.changed() } } }
@@ -52,10 +60,12 @@ open class UINavigationController: UIViewController {
 
     private var system: (any _ImagePickerSystem)?
     open override func loadView() {
-        guard let made = Self._system?.init(self) else { return super.loadView() }
+        // The source may have been changed after the types.
+        guard !_kinds.isEmpty, let made = Self._system?.init(self) else { return super.loadView() }
         system = made
-        addChild(made.screen)
-        view = made.screen.view
+        let screen = made.makeScreen()
+        addChild(screen)
+        view = screen.view
     }
 }
 @preconcurrency @MainActor public protocol UIImagePickerControllerDelegate: NSObjectProtocol {
@@ -73,7 +83,8 @@ extension UIImagePickerControllerDelegate {
     static func hasCamera(_ device: UIImagePickerController.CameraDevice?) -> Bool
     static func hasFlash(_ device: UIImagePickerController.CameraDevice) -> Bool
     init(_ picker: UIImagePickerController)
-    var screen: UIViewController { get }
+    /// What the picker holds and shows. Whoever makes it does not hold it: what is in it holds them.
+    func makeScreen() -> UIViewController
     func changed()
     func takePicture()
 }

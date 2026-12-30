@@ -191,17 +191,19 @@ extension SystemModules {
             let (page, _) = start(), session = try session(.back)
             var told: [String] = []
             let names = [AVCaptureSession.didStartRunningNotification, AVCaptureSession.didStopRunningNotification, AVCaptureSession.wasInterruptedNotification, AVCaptureSession.interruptionEndedNotification, AVCaptureSession.runtimeErrorNotification]
-            let listeners = names.map { NotificationCenter.default.addObserver(forName: $0, object: session, queue: nil) { note in told.append(note.name.rawValue + ((note.userInfo?[AVCaptureSessionErrorKey] as? AVError).map { "\($0.code)" } ?? "")) } }
+            let listeners = names.map { NotificationCenter.default.addObserver(forName: $0, object: session, queue: nil) { note in told.append(note.name.rawValue + ((note.userInfo?[AVCaptureSessionErrorKey] as? AVError).map { "\($0.code)" } ?? (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int).flatMap(AVCaptureSession.InterruptionReason.init).map { "\($0)" } ?? "")) } }
             defer { listeners.forEach(NotificationCenter.default.removeObserver) }
             session.startRunning()
             #expect(told.isEmpty)
             opened(page)
-            page.tell("camera.open", ["isInterrupted": true])
+            page.tell("camera.open", ["isInterrupted": true, "why": "taken"])
             #expect(session.isInterrupted)
+            page.tell("camera.open", ["isInterrupted": false])
+            page.tell("camera.open", ["isInterrupted": true, "why": "hidden"])
             page.tell("camera.open", ["isInterrupted": false])
             page.fail("camera.open", "NotReadableError")
             #expect(!session.isRunning)
-            #expect(told == ["AVCaptureSessionDidStartRunningNotification", "AVCaptureSessionWasInterruptedNotification", "AVCaptureSessionInterruptionEndedNotification", "AVCaptureSessionRuntimeErrorNotificationdeviceInUseByAnotherApplication"])
+            #expect(told == ["AVCaptureSessionDidStartRunningNotification", "AVCaptureSessionWasInterruptedNotificationvideoDeviceInUseByAnotherClient", "AVCaptureSessionInterruptionEndedNotification", "AVCaptureSessionWasInterruptedNotificationvideoDeviceNotAvailableInBackground", "AVCaptureSessionInterruptionEndedNotification", "AVCaptureSessionRuntimeErrorNotificationdeviceInUseByAnotherApplication"])
         }
         @Test func aSessionThatNobodyHoldsClosesItsCamera() throws {
             let (page, _) = start()
@@ -318,9 +320,11 @@ extension SystemModules {
         }
         private struct Picker: UIViewControllerRepresentable {
             let listener: PickerListener, source: UIImagePickerController.SourceType, edits: Bool
+            var made: (UIImagePickerController) -> Void = { _ in }
             func makeUIViewController(context: Context) -> UIImagePickerController {
                 let picker = UIImagePickerController()
                 (picker.sourceType, picker.delegate, picker.allowsEditing) = (source, listener, edits)
+                made(picker)
                 return picker
             }
             func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
@@ -338,6 +342,51 @@ extension SystemModules {
             #expect(!UIImagePickerController.isSourceTypeAvailable(.camera))
             _ = start("granted", ["user"])
             #expect(!UIImagePickerController.isCameraDeviceAvailable(.rear) && UIImagePickerController.isCameraDeviceAvailable(.front))
+        }
+        @Test func aPickerOffersWhatThereIsOfWhatIsWanted() async {
+            _ = start()
+            SystemScreens.install()
+            let picker = UIImagePickerController()
+            picker.mediaTypes = ["public.movie", "public.image"]
+            #expect(picker._kinds == ["public.image", "public.movie"])
+            picker.sourceType = .camera
+            #expect(picker._kinds == ["public.image"])
+            picker.sourceType = .photoLibrary
+            picker.mediaTypes = ["public.audiovisual-content"]
+            #expect(picker._kinds == ["public.movie"])
+            await #expect(processExitsWith: .failure) { await MainActor.run { UIImagePickerController().mediaTypes = [] } }
+            await #expect(processExitsWith: .failure) {
+                await MainActor.run {
+                    let picker = UIImagePickerController()
+                    picker.mediaTypes = ["public.movie"]
+                    picker.sourceType = .camera
+                    picker.loadViewIfNeeded()
+                }
+            }
+        }
+        /// Each would keep its photo, and the camera's its session.
+        @Test func aPickerIsGoneOnceItWasClosed() async {
+            for source in [UIImagePickerController.SourceType.camera, .photoLibrary] {
+                let (page, _) = start(), shown = Shown(), listener = PickerListener()
+                SystemScreens.install()
+                weak var picker: UIImagePickerController?
+                let screen = Screen(CGSize(width: 400, height: 800)) { Text(verbatim: "page").sheet(isPresented: Bindable(shown).picker) { Picker(listener: listener, source: source, edits: false) { picker = $0 } } }
+                shown.picker = true
+                _ = screen.all
+                #expect(picker != nil)
+                if source == .camera { opened(page) }
+                shown.picker = false
+                await soon { _ = screen.all; return picker == nil }
+                #expect(picker == nil, "\(source)")
+                if source == .camera {
+                    #expect(page.cancelled.contains(page.asked("camera.open").last!.number))
+                } else {
+                    // Nothing closes a browser's own chooser. What the user chooses there after all is not kept.
+                    page.end("photos.choose", [["number": 1, "name": "a.png", "type": "image/png", "size": 1, "modified": 1, "converts": false]])
+                    await soon { !page.asked("photos.release").isEmpty }
+                    #expect(page.asked("photos.release").map { $0.values["number"] as? Int } == [1])
+                }
+            }
         }
         @Test func aPhotoIsTakenSeenAndUsed() async {
             let (page, _) = start(), listener = PickerListener(), shown = Shown()

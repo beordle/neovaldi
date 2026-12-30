@@ -3,8 +3,8 @@
 //
 //   const checks = new Checks('system_check.mjs', 'system')     the script's name and the page's; it is started with the address of a folder made
 //                                                    by stage_web.sh and served (valdi_glass/tools/serve_webgpu.py), and a folder for pictures
-//   await checks.open(flags, permissions, channel)   another browser with the page; `permissions` are those that are given before the app asks, and
-//                                                    `channel` is that of `launchBrowser`
+//   await checks.open(flags, permissions, channel, baseUrl)   another browser with the page; `permissions` are those that are given before the app asks, and
+//                                                    `channel` is that of `launchBrowser`, and the page may have another address than the script's
 //   await checks.step(name, run)                     tells whether it went well, and that the page logged nothing bad
 //   await checks.end()                               ends the script
 import { mkdirSync } from 'node:fs';
@@ -22,10 +22,10 @@ export class Checks {
     for (const name of ['open', 'step', 'shot', 'shows', 'names', 'give', 'middle']) this[name] = this[name].bind(this);
   }
 
-  async open(flags, permissions, channel) {
+  async open(flags, permissions, channel, baseUrl = this.baseUrl) {
     await this.browser?.close();
     this.browser = await launchBrowser(flags, channel);
-    this.session = await Session.open(this.browser, this.baseUrl, { ...PHONE, locale: 'en-US' }, {
+    this.session = await Session.open(this.browser, baseUrl, { ...PHONE, locale: 'en-US' }, {
       appLaunch: { options: ['--gallery', this.gallery], contents: {} }, prepare: async (page) => {
         // A machine without a graphics card takes its time.
         page.setDefaultTimeout(120000);
