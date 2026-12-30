@@ -108,9 +108,18 @@ import Testing
         let screen = Screen(CGSize(width: 400, height: 800)) { Parent() }
         screen.send("onTap", to: "menu", tap(100, 100))
         #expect(screen.texts == ["menu", "a", "b", "title", "c", "one", "two", "d"])
-        let top = screen.panes[0].minY, lines = screen.boxes(.separator).map { $0.midY - top }
+        let top = screen.panes[0].minY, lines = screen.boxes(.rowSeparator).map { $0.midY - top }
         #expect(lines.count == 3 && lines[0] == 10 + 2 * 42 + 10.5)
-        #expect(screen.boxes(.separator).allSatisfy { $0.minX == screen.panes[0].minX + 24 })
+        #expect(screen.boxes(.rowSeparator).allSatisfy { $0.minX == screen.panes[0].minX + 24 })
+    }
+
+    /// Out of a button of a bar a menu opens where that begins, and its glass is that of the button.
+    @Test func aMenuTakesThePlaceOfAButtonInABar() {
+        let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { Color.red.toolbar { ToolbarItem { Menu("more", systemImage: "ellipsis") { Button("a") {} } } } } }
+        let button = screen.panes[0], control = screen.all.last { $0.attributes["onTap"] != nil }!
+        screen.session.event(element: control.id, name: "onTap", arguments: "[\(tap(Int(button.minX), Int(button.minY)))]")
+        screen.session.update()
+        #expect(screen.texts == ["a"] && screen.panes.count == 1 && screen.panes[0].width == 250 && screen.panes[0].minY == button.minY)
     }
 
     @Test func theButtonsOfAnAlertThatAreLongStandBelowEachOther() {

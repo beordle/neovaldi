@@ -113,8 +113,12 @@ struct SafeArea {
     var place: WindowPlace?
     /// Whether something goes by each step of a scroll.
     var isWatched = false
-    /// Whether the header of a section stays at the top.
-    var pinsHeaders = false
+    /// Whether the header of a section stays at the top, and whether one stays there now, with things going on behind it.
+    var pinsHeaders = false, holdsHeader = false
+    /// How far down from the top of what shows a bar takes what goes on behind it out of sight. None where no bar does.
+    var edge: CGFloat?
+    /// The offsets, along the way that it scrolls, at which something is laid out in another way.
+    var turns: [CGFloat] = []
     /// Those that it comes to rest at, where some view says so.
     var targets: [AnyHashable] = []
     /// How many views with an identity the one being drawn lies in, within the layout whose views are targets.

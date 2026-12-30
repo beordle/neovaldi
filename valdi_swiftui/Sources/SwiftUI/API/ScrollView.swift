@@ -112,7 +112,9 @@ private struct Scroller<Content: View>: ContainerView {
         if let under, under.title > 0, node.view.isList, let sections = content.bare.parts.first?.bare as? SectionStackItem { start.y -= sections.roomBelowTitle }
         let before = places.visibilities
         (places.places, places.finders, places.targets, places.visibilities, places.index) = ([:], [], [], [], [])
-        (places.comfort, places.isWatched, places.pinsHeaders, places.axes) = (nil, false, false, axes)
+        (places.comfort, places.isWatched, places.pinsHeaders, places.holdsHeader, places.axes) = (nil, false, false, false, axes)
+        let isSoft = under != nil && covered > 1 && !settings.isClipDisabled && settings.topEdge != .hidden && settings.topEdge != .hard
+        (places.edge, places.turns) = isSoft ? (covered, [EdgeBlur.start]) : (nil, [])
         places.visible = CGRect(origin: offset, size: whole.size)
         places.place = settings.isClipDisabled ? nil : pass.place(of: whole)
         places.seen = CGRect(origin: CGPoint(x: offset.x + lead.x, y: offset.y + lead.y), size: room)
@@ -155,12 +157,12 @@ private struct Scroller<Content: View>: ContainerView {
         if settings.isClipDisabled { attributes["slowClipping"] = .bool(false) }
         if settings.keyboard == .immediately || settings.keyboard == .interactively { attributes["dismissKeyboardOnDrag"] = .bool(true) }
         if isPaged(settings) { attributes["pagingEnabled"] = .bool(true) }
-        // What goes under the bar fades out below its words.
-        if covered > 1, under != nil || pass.underBar == nil || above > 0, !settings.isClipDisabled, settings.topEdge != .hidden {
-            if settings.topEdge == .hard { pass.underBar?.isHard = true } else {
-                attributes["fadingEdgeLength"] = .number(Double(covered))
-                attributes["fadingEdgeEnd"] = .bool(false)
-            }
+        if settings.topEdge == .hard, covered > 1, under != nil || above > 0, !settings.isClipDisabled { pass.underBar?.isHard = true }
+        /// What goes on under the bar blurs away below its words. At rest nothing is there.
+        func drawEdge(_ pass: inout RenderPass) {
+            guard isSoft, offset.y >= EdgeBlur.start else { return }
+            pass.add(elementID("edge"), "ValdiVariableBlurView", CGRect(x: whole.minX, y: whole.minY, width: whole.width, height: covered),
+                     EdgeBlur.attributes(node.view.isList ? node.environment.listLook.background : .background, in: node.environment, endsBelow: places.holdsHeader))
         }
         if let reader = node.environment.scrollReader, !reader.scrolls.contains(where: { $0.scroll === self }) { reader.scrolls.append(.init(scroll: self)) }
         if let wanted {
@@ -171,6 +173,7 @@ private struct Scroller<Content: View>: ContainerView {
         let handlers = handlers(settings, under)
         guard isBoth else {
             pass.add(elementID("scroll"), "scroll", whole, attributes, handlers: handlers) { $0.elements = flow.elements }
+            drawEdge(&pass)
             return drawIndex(frame, &pass)
         }
         // The engine scrolls along one axis: one that scrolls to the sides stands in one that scrolls up and down, and a finger moves one of them.
@@ -187,6 +190,7 @@ private struct Scroller<Content: View>: ContainerView {
             sideways.elements[0].attributes["position"] = .string("relative")
             outer.elements = sideways.elements
         }
+        drawEdge(&pass)
     }
 
     /// The names of the sections below each other at the edge of a list: a finger on one goes there.
@@ -364,9 +368,10 @@ private struct Scroller<Content: View>: ContainerView {
             if abs(axis == .vertical ? location.y - rest.y : location.x - rest.x) >= 1 { wasMoved() }
         }
         if axes.contains(.vertical) { node.environment.tabBar?.scrolled(from: offset.y, to: location.y, most: most.y) }
+        let before = offset
         offset = location
         // Most steps change nothing of what is laid out.
-        if places.isWatched || places.comfort.map({ !$0.contains(CGRect(origin: location, size: places.visible.size)) }) ?? false { graph.invalidatePlaces() }
+        if places.isWatched || axes.contains(.vertical) && places.turns.contains(where: { (before.y >= $0) != (location.y >= $0) }) || places.comfort.map({ !$0.contains(CGRect(origin: location, size: places.visible.size)) }) ?? false { graph.invalidatePlaces() }
         under?.scrolled?(offset.y)
         let settings = settings, geometry = geometry
         settings.listeners.forEach { $0.geometry?(geometry) }
@@ -468,4 +473,17 @@ public struct ScrollViewReader<Content: View>: View {
     @MainActor private final class Holder { lazy var reader = ScrollReader(); nonisolated init() {} }
     nonisolated public init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) { self.content = content }
     public var body: some View { content(ScrollViewProxy(reader: reader.reader)).environment(\.scrollReader, reader.reader) }
+}
+
+/// The engine's blur, with a veil of the color of the page, over what goes on behind a bar and behind the header that stays below it.
+enum EdgeBlur {
+    /// How far something has to be scrolled before anything is there.
+    static let start: CGFloat = 0.5
+    /// About the same all the way down, and gone at the end, unless something of the kind goes on below it.
+    @MainActor static func attributes(_ ground: Color, in environment: EnvironmentValues, endsBelow: Bool = false) -> [String: AttributeValue] {
+        [
+            "varBlurGradX0": .number(0), "varBlurGradX1": .number(0), "varBlurGradY0": .number(endsBelow ? 1 : 0.7), "varBlurGradY1": .number(endsBelow ? 2 : 1),
+            "varBlurMaxLod": .number(3), "glassTint": .string(ground.resolved(in: environment).opacity(0.6).css), "touchEnabled": .bool(false),
+        ]
+    }
 }

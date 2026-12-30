@@ -34,7 +34,7 @@ public struct Slider<Label: View, ValueLabel: View>: View {
 
     @MainActor @preconcurrency public var body: some View {
         Named(label) { name in
-            Named(current) { value in HStack(spacing: 8) { least; track(name ?? "", value); most }.foregroundStyle(isEnabled ? Color.primary : .tertiary) }
+            Named(current) { value in HStack(spacing: 12) { least; track(name ?? "", value); most }.foregroundStyle(isEnabled ? Color.primary : .tertiary) }
         }
     }
     private static var thumbSize: CGSize { CGSize(width: 38, height: 24) }
@@ -57,7 +57,7 @@ public struct Slider<Label: View, ValueLabel: View>: View {
                 }
                 if thumb != .hidden {
                     Capsule().fill(Color.white).frame(width: knob.width, height: knob.height)
-                        .shadow(color: Color(white: 0, opacity: grip != nil ? 0.22 : 0.14), radius: grip != nil ? 10 : 6, y: 2).scaleEffect(grip != nil ? 1.2 : 1).offset(x: x, y: (height - knob.height) / 2)
+                        .shadow(color: Color(white: 0, opacity: grip != nil ? 0.22 : 0.12), radius: grip != nil ? 10 : 5, y: grip != nil ? 2 : 1).scaleEffect(grip != nil ? 1.2 : 1).offset(x: x, y: (height - knob.height) / 2)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)

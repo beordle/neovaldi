@@ -33,7 +33,16 @@ struct LightLooksView: View {
 
     var body: some View {
         Group {
-            if Self.arguments.contains("list") { ListLooks() } else if Self.arguments.contains("form") { FormLooks() } else { PartLooks() }
+            switch Self.arguments.last {
+            case "list": ListLooks()
+            case "form": FormLooks()
+            case "menu": MenuLooks()
+            case "sheet": SheetLooks()
+            case "slider": SliderLooks()
+            case "bars": BarLooks()
+            case "search": SearchLooks()
+            default: PartLooks()
+            }
         }
         .preferredColorScheme(.light)
     }

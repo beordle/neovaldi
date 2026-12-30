@@ -231,12 +231,31 @@ import Testing
     @Test func buttonsBesideEachOtherShareTheirGlass() {
         func panes(@ToolbarContentBuilder _ content: @escaping () -> some ToolbarContent) -> [CGRect] { Screen(Self.phone) { NavigationStack { Color.red.toolbar(content: content) } }.panes }
         let two = panes { ToolbarItem { Button("", systemImage: "plus") {} }; ToolbarItem { Button("", systemImage: "trash") {} } }
-        #expect(two.count == 1 && two[0].width == 88 && two[0].maxX == 384)
+        #expect(two.count == 1 && two[0].width == 108 && two[0].height == 44 && two[0].maxX == 384)
         #expect(panes { ToolbarItem { Button("a") {} }; ToolbarSpacer(.fixed); ToolbarItem { Button("b") {} } }.count == 2)
         #expect(panes { ToolbarItem { Button("a") {} }; ToolbarItem(placement: .confirmationAction) { Button("b") {} } }.count == 2)
         #expect(panes { ToolbarItem { Text(verbatim: "a") }.sharedBackgroundVisibility(.hidden) }.isEmpty)
         let low = panes { ToolbarItemGroup(placement: .bottomBar) { Button("a") {}; Spacer(); Button("b") {} } }
-        #expect(low.count == 2 && low[0].minX == 16 && low[1].maxX == 384 && low[0].midY == 778)
+        #expect(low.count == 2 && low[0].minX == 28 && low[1].maxX == 372 && low[0].midY == 772 && low[0].height == 48)
+    }
+    /// A symbol alone stands in a circle, and at the end of the window that is larger; several on one pane have more room.
+    @Test func symbolsOnOnePaneStandApart() {
+        let screen = Screen(Self.phone) { NavigationStack { Color.red.toolbar {
+            ToolbarItem(placement: .bottomBar) { Button("one", systemImage: "plus") {} }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItemGroup(placement: .bottomBar) { Button("a", systemImage: "tray") {}.badge(11); Button("b", systemImage: "trash") {}.badge(0); Button("c", systemImage: "star") {} }
+        } } }
+        #expect(screen.panes == [CGRect(x: 28, y: 748, width: 48, height: 48), CGRect(x: 206, y: 748, width: 166, height: 48)])
+        let buttons = screen.all.filter { $0.attributes["accessibilityCategory"] as? String == "button" }.map(\.place.midX)
+        #expect(buttons == [52, 231, 289, 347])
+        // How many there are stands over the upper end of its symbol, and none for 0.
+        #expect(screen.boxes(.red).filter { $0.height == 18 }.map { CGPoint(x: $0.midX, y: $0.midY) } == [CGPoint(x: 247, y: 755)])
+    }
+    @Test func aChoiceInPlaceOfTheTitleIsGlass() {
+        let screen = Screen(Self.phone) { NavigationStack { Color.red.toolbar { ToolbarItem(placement: .principal) {
+            Picker("kind", selection: .constant(0)) { Text(verbatim: "one").tag(0); Text(verbatim: "two").tag(1) }.pickerStyle(.segmented) } } } }
+        let pane = screen.panes[0]
+        #expect(pane.midX == 200 && pane.height == 48 && pane.width < 140 && screen.boxes(.tabThumb) == [CGRect(x: pane.minX + 4, y: pane.minY + 4, width: pane.width / 2 - 8, height: 40)])
     }
     @Test func toolbarsAreMadeOfToolbars() {
         struct Tools: ToolbarContent {

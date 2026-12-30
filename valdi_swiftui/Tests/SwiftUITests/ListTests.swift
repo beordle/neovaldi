@@ -206,6 +206,18 @@ import Testing
         #expect(screen.text("tile").minX == 76 && screen.text("dot").minX == 76 && screen.boxes(.red)[0].midX == 48 && screen.boxes(.blue)[0].midX == 48)
         #expect(lines.map(\.minX) == [76, 76] && lines.allSatisfy { $0.maxX == 364 && $0.height == 1 } && lines[1].minY - lines[0].minY == 52)
     }
+    /// What is said above and below a card, and the room to the next one.
+    @Test func notesStandCloseToTheirCard() {
+        let screen = Screen(CGSize(width: 400, height: 800)) { List {
+            Section { Text(verbatim: "a") } header: { Text(verbatim: "head") } footer: { Text(verbatim: "foot") }
+            Section { Text(verbatim: "b") }
+            Section { Text(verbatim: "c") }
+            Section("title") { Text(verbatim: "d") }
+        } }
+        let cards = screen.boxes(.card), head = screen.text("head"), foot = screen.text("foot")
+        #expect(head.minY == 28 && cards[0].minY == head.maxY + 6 && foot.minY == cards[0].maxY + 8 && cards[1].minY == foot.maxY + 24)
+        #expect(cards[2].minY == cards[1].maxY + 35 && screen.text("title").minY == cards[2].maxY + 28 && head.height > foot.height)
+    }
     /// The first card begins where a large title ends; a header stays apart from it.
     @Test func cardsBeginBelowALargeTitle() {
         func top(_ header: String?) -> CGFloat {

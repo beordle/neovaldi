@@ -29,12 +29,12 @@ import Testing
         #expect(drawer.minY > 50 && drawer.minY < 170)
         #expect(field(Screen(CGSize(width: 1000, height: 800)) { Names() }).place.minX > 600)
     }
-    /// Alone it is larger than between buttons, and further from the sides, until one writes in it.
-    @Test func aFieldAloneIsLarger() {
+    /// It is larger than the buttons at the top, and further from the sides, until one writes in it.
+    @Test func aFieldAtTheEndIsLarger() {
         func pane(_ screen: Screen) -> CGRect { screen.all.first { $0.name == "LiquidGlassView" && $0.place.width > 200 }!.place }
         struct Page: View { @State var text = ""; var body: some View { NavigationStack { Color.red.toolbar { ToolbarItem(placement: .bottomBar) { Button("b") {} } }.searchable(text: $text) } } }
         let alone = Screen(Self.phone) { Names() }, place = pane(alone), beside = pane(Screen(Self.phone) { Page() })
-        #expect(place.minX == 28 && place.width == 344 && place.height == 48 && beside.height == 44)
+        #expect(place.minX == 28 && place.width == 344 && place.height == 48 && beside.minX > 76 && beside.maxX == 372 && beside.height == 48)
         edit(alone, "onEditBegin")
         #expect(pane(alone).height == 44)
     }

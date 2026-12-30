@@ -158,7 +158,8 @@ struct BarModifier: PrimitiveModifier {
     private func dressed(_ entry: _ToolbarEntry) -> any View {
         func dress<V: View>(_ view: V) -> any View {
             switch entry.placement.side {
-            case .title, .largeTitle, .subtitle, .largeSubtitle, .middle: view
+            case .title, .largeTitle, .subtitle, .largeSubtitle: view
+            case .middle: view.environment(\.isInMiddleOfBar, true)
             case .overflow: Menu { view } label: { Image(systemName: "ellipsis") }.buttonStyle(BarButtonStyle()).toolbarContext()
             default: view.buttonStyle(BarButtonStyle(isStrong: entry.placement.isStrong)).toolbarContext()
             }

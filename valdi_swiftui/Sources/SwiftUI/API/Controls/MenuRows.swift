@@ -57,7 +57,7 @@ import Foundation
     }
     static func drawLine(below item: LayoutItem, _ frame: CGRect, _ environment: EnvironmentValues, _ pass: inout RenderPass) {
         pass.add(item.elementID("group line"), "view", CGRect(x: frame.minX + lineInset, y: frame.midY - 0.5, width: max(frame.width - 2 * lineInset, 0), height: 1),
-                 ["background": .string(Color.separator.resolved(in: environment).css)])
+                 ["background": .string(Color.rowSeparator.resolved(in: environment).css)])
     }
 }
 /// Rows that belong together in a menu.

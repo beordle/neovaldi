@@ -42,45 +42,60 @@ import Foundation
         }
         return groups
     }
-    static let height: CGFloat = 44, gap: CGFloat = 12
+    nonisolated static let height: CGFloat = 44, gap: CGFloat = 12
+    /// One of several symbols on a pane has more room than one alone, a little less of it at the ends of the pane.
+    private static let pitch: CGFloat = 58, end: CGFloat = 4
     private static let offered = ProposedViewSize(width: nil, height: height)
-    var width: CGFloat {
-        switch self {
-        case .items(let items, _): items.reduce(0) { $0 + $1.measure(Self.offered).width }
-        case .gap(let isFlexible): isFlexible ? 0 : Self.gap
+    /// The items that show something, how large they are, and how wide the room is that each stands in the middle of.
+    private func places(_ height: CGFloat) -> [(item: LayoutItem, size: CGSize, room: CGFloat)] {
+        guard case .items(let items, let hasPane) = self else { return [] }
+        let shown = items.map { ($0, $0.measure(Self.offered)) }.filter { $0.1.width > 0 }
+        return shown.map { item, size in
+            let isSymbol = hasPane && size.width <= Self.height
+            return (item, size, !isSymbol ? size.width : shown.count > 1 ? Self.pitch : max(size.width, height))
         }
     }
-    func render(x: CGFloat, y: CGFloat, _ glass: GlassPaint, _ pass: inout RenderPass) {
+    private func ends(_ places: [(item: LayoutItem, size: CGSize, room: CGFloat)]) -> (CGFloat, CGFloat) {
+        func end(_ room: CGFloat?) -> CGFloat { places.count > 1 && room == Self.pitch ? Self.end : 0 }
+        return (end(places.first?.room), end(places.last?.room))
+    }
+    /// On a pane that is `height` high.
+    func width(_ height: CGFloat = BarGroup.height) -> CGFloat {
+        if case .gap(let isFlexible) = self { return isFlexible ? 0 : Self.gap }
+        let places = places(height), (first, last) = ends(places)
+        return places.reduce(0) { $0 + $1.room } - first - last
+    }
+    func render(x: CGFloat, y: CGFloat, height: CGFloat = BarGroup.height, _ glass: GlassPaint, _ pass: inout RenderPass) {
         guard case .items(let items, let hasPane) = self else { return }
-        let width = width
-        guard width > 0 else { return }
-        if hasPane { Self.pane(items[0].elementID("pane"), CGRect(x: x, y: y - Self.height / 2, width: width, height: Self.height), glass, &pass) }
-        var x = x
-        for item in items {
-            let size = item.measure(Self.offered)
-            item.render(CGRect(x: x, y: y - size.height / 2, width: size.width, height: size.height), Self.offered, &pass)
-            x += size.width
+        let places = places(height), width = width(height)
+        // While a menu is open over the only one, its glass is that of the menu.
+        guard width > 0, items.count > 1 || !items[0].isOpenMenu else { return }
+        if hasPane { Self.pane(items[0].elementID("pane"), CGRect(x: x, y: y - height / 2, width: width, height: height), glass, &pass) }
+        var x = x - ends(places).0
+        for (item, size, room) in places {
+            item.render(CGRect(x: x + (room - size.width) / 2, y: y - size.height / 2, width: size.width, height: size.height), Self.offered, &pass)
+            x += room
         }
     }
     static func pane(_ id: UInt32, _ place: CGRect, _ glass: GlassPaint, _ pass: inout RenderPass) {
         pass.add(id, "LiquidGlassView", place, glass.attributes.merging(["borderRadius": .number(Double(place.height / 2)), "squircleN": .number(4), "touchEnabled": .bool(false)]) { a, _ in a })
     }
     /// Along a bar of its own: flexible room is shared, and without any the groups are spread evenly.
-    static func renderRow(_ groups: [BarGroup], in frame: CGRect, y: CGFloat, _ glass: GlassPaint, _ pass: inout RenderPass) {
-        let shown = groups.filter { if case .items = $0 { $0.width > 0 } else { true } }
+    static func renderRow(_ groups: [BarGroup], in frame: CGRect, y: CGFloat, height: CGFloat, _ glass: GlassPaint, _ pass: inout RenderPass) {
+        let shown = groups.filter { if case .items = $0 { $0.width(height) > 0 } else { true } }
         let flexible = shown.count { if case .gap(true) = $0 { true } else { false } }
         guard flexible > 0 else {
             let panes = shown.filter { if case .items = $0 { true } else { false } }
             for (index, group) in panes.enumerated() {
-                group.render(x: frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(panes.count) - group.width / 2, y: y, glass, &pass)
+                group.render(x: frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(panes.count) - group.width(height) / 2, y: y, height: height, glass, &pass)
             }
             return
         }
-        let left = max(frame.width - shown.reduce(0) { $0 + $1.width }, 0)
+        let left = max(frame.width - shown.reduce(0) { $0 + $1.width(height) }, 0)
         var x = frame.minX
         for group in shown {
-            group.render(x: x, y: y, glass, &pass)
-            if case .gap(true) = group { x += left / CGFloat(flexible) } else { x += group.width }
+            group.render(x: x, y: y, height: height, glass, &pass)
+            if case .gap(true) = group { x += left / CGFloat(flexible) } else { x += group.width(height) }
         }
     }
 }
@@ -155,7 +170,18 @@ import Foundation
         return rest.prefix(rest.count / 2) + [gap] + status + [gap] + rest.dropFirst(rest.count / 2)
     }
     private var hasLowSearch: Bool { searchPlace == .bottom && !(graph.isEditingText && !graph.isEditingSearch) }
-    var bottom: CGFloat { hasLowSearch ? row + max(traits.search!.height - SearchTraits.height, 0) + 8 : low.isEmpty ? 0 : row }
+    /// What stands at the end of the window is a little larger than in the bar at its top, and as far from that end as from the sides;
+    /// but not above a keyboard, tabs or a search field that is in use.
+    private func lowLine(_ frame: CGRect, _ pass: RenderPass) -> (height: CGFloat, margin: CGFloat, end: CGFloat) {
+        let side: CGFloat = 28, isAlone = !environment.isInTabs && environment.searchLead == 0
+        if graph.isEditingText { return (row, margin, frame.maxY - (hasLowSearch ? 4 : 0)) }
+        if traits.search?.isSearching == true { return (row, margin, frame.maxY - 4) }
+        return (48, isAlone ? side : margin, isAlone ? max(frame.maxY - 4, min((pass.safeArea?.outer.maxY ?? 0) - side, frame.maxY + side)) : frame.maxY - 4)
+    }
+    var bottom: CGFloat {
+        if hasLowSearch { return row + max(traits.search!.height - SearchTraits.height, 0) + 8 }
+        return low.isEmpty ? 0 : graph.isEditingText ? row : row + 8
+    }
     private func glass(_ environment: EnvironmentValues) -> GlassPaint {
         guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { fatalError("Glass is glass") }
         return glass
@@ -181,7 +207,10 @@ import Foundation
             let height = max(around?.outer.maxY ?? frame.maxY, frame.maxY) - (frame.maxY - bottom)
             page.draw(Path(CGRect(x: 0, y: 0, width: frame.width, height: height)), _ResolvedStyle(paint: paint), CGRect(x: frame.minX, y: frame.maxY - bottom, width: frame.width, height: height), &pass, purpose: "low bar")
         }
-        if hasLowSearch { showLowSearch(low, frame, &pass) } else if !low.isEmpty { BarGroup.renderRow(BarGroup.of(low), in: frame.insetBy(dx: margin, dy: 0), y: frame.maxY - row / 2, glass(lowEnvironment), &pass) }
+        if hasLowSearch { showLowSearch(low, frame, &pass) } else if !low.isEmpty {
+            let (height, margin, end) = lowLine(frame, pass)
+            BarGroup.renderRow(BarGroup.of(low), in: frame.insetBy(dx: margin, dy: 0), y: end - height / 2, height: height, glass(lowEnvironment), &pass)
+        }
         guard top > 0 else {
             state.isCollapsed = false
             return
@@ -220,25 +249,21 @@ import Foundation
     }
     /// The field at the end of the window, between the buttons there.
     private func showLowSearch(_ low: [BarEntry], _ frame: CGRect, _ pass: inout RenderPass) {
-        let search = traits.search!, line = frame.maxY - row / 2 - 4, glass = glass(lowEnvironment)
+        let search = traits.search!, (height, side, end) = lowLine(frame, pass), line = end - height / 2, glass = glass(lowEnvironment)
         let index = low.firstIndex { $0.kind == .standard(.search) } ?? low.count
-        let before = BarGroup.of(Array(low[..<index])).filter { $0.width > 0 }, after = BarGroup.of(Array(low[min(index + 1, low.count)...])).filter { $0.width > 0 }
-        var left = frame.minX + margin + (graph.isEditingText ? 0 : environment.searchLead), right = frame.maxX - margin
+        let before = BarGroup.of(Array(low[..<index])).filter { $0.width(height) > 0 }, after = BarGroup.of(Array(low[min(index + 1, low.count)...])).filter { $0.width(height) > 0 }
+        var left = frame.minX + side + (graph.isEditingText ? 0 : environment.searchLead), right = frame.maxX - side
         if environment.searchLead > 0 { graph.hasLowSearch = true }
         if !search.isSearching {
-            for group in before { group.render(x: left, y: line, glass, &pass); left += group.width + BarGroup.gap }
-            for group in after.reversed() { right -= group.width; group.render(x: right, y: line, glass, &pass); right -= BarGroup.gap }
+            for group in before { group.render(x: left, y: line, height: height, glass, &pass); left += group.width(height) + BarGroup.gap }
+            for group in after.reversed() { right -= group.width(height); group.render(x: right, y: line, height: height, glass, &pass); right -= BarGroup.gap }
         }
         if search.isMinimized {
-            return BarGroup.items([search.button], hasPane: true).render(x: right - row, y: line, glass, &pass)
-        }
-        // Alone in its place it is a little larger, and as far from the end of the window as from its sides.
-        if before.isEmpty, after.isEmpty, !search.isSearching, !graph.isEditingText, environment.searchLead == 0 {
-            let height: CGFloat = 48, side: CGFloat = 28, end = max(frame.maxY - 4, min((pass.safeArea?.outer.maxY ?? 0) - side, frame.maxY + side)), scopes = search.height - SearchTraits.height
-            return drawSearch(CGRect(x: frame.minX + side - margin, y: end - height - scopes, width: frame.width - 2 * (side - margin), height: height + scopes), onGlass: true, &pass)
+            return BarGroup.items([search.button], hasPane: true).render(x: right - height, y: line, height: height, glass, &pass)
         }
         // The field has its margins itself.
-        drawSearch(CGRect(x: left - margin, y: line - row / 2 - (search.height - SearchTraits.height), width: right - left + 2 * margin, height: search.height - SearchTraits.height + row), onGlass: true, &pass)
+        let scopes = search.height - SearchTraits.height
+        drawSearch(CGRect(x: left - margin, y: end - height - scopes, width: right - left + 2 * margin, height: height + scopes), onGlass: true, &pass)
     }
 
     private func showRow(_ size: CGSize, _ pass: inout RenderPass) {
@@ -246,25 +271,25 @@ import Foundation
         let whole = size.width
         var left = margin, right = whole - margin
         if let back {
-            let place = CGRect(x: left, y: line - row / 2, width: row, height: row), icon = CGRect(x: 10, y: 10, width: 24, height: 24)
+            let place = CGRect(x: left, y: line - row / 2, width: row, height: row), icon = CGRect(x: 5.5, y: 7.3, width: 30, height: 30)
             BarGroup.pane(page.elementID("back pane"), place, glass, &pass)
             pass.add(page.elementID("back"), "view", place, ["accessibilityCategory": .string("button"), "accessibilityLabel": .string(environment.locale.identifier.hasPrefix("zh") ? "返回" : "Back")],
                      handlers: ["onTap": { _ in back() }]) {
                 $0.add(page.elementID("back icon"), "shape", icon, [
                     "path": .numbers(SymbolDrawing.path(iconOutlines["chevronLeft"]!, in: CGRect(origin: .zero, size: icon.size)).numbers(icon.size)),
-                    "strokeColor": .string(Color.primary.resolved(in: environment).css), "strokeWidth": .number(2.2), "strokeCap": .string("round"), "strokeJoin": .string("round"),
+                    "strokeColor": .string(Color.primary.resolved(in: environment).css), "strokeWidth": .number(2.6), "strokeCap": .string("round"), "strokeJoin": .string("round"),
                 ])
             }
             left = place.maxX + BarGroup.gap
         }
-        for group in BarGroup.of(entries(.leading)) where group.width > 0 {
+        for group in BarGroup.of(entries(.leading)) where group.width() > 0 {
             if case .gap = group { continue }
             group.render(x: left, y: line, glass, &pass)
-            left += group.width + BarGroup.gap
+            left += group.width() + BarGroup.gap
         }
-        for group in BarGroup.of(entries(.trailing, .overflow)).reversed() where group.width > 0 {
+        for group in BarGroup.of(entries(.trailing, .overflow)).reversed() where group.width() > 0 {
             if case .gap = group { continue }
-            right -= group.width
+            right -= group.width()
             group.render(x: right, y: line, glass, &pass)
             right -= BarGroup.gap
         }

@@ -24,7 +24,11 @@ struct Presentation {
             }
         }
     }
-    enum MenuPlace { case overControl, besideContent, inMenu }
+    enum MenuPlace {
+        case overControl, overBarItem, besideContent, inMenu
+        /// Whether its glass is that of the control.
+        var coversControl: Bool { self == .overControl || self == .overBarItem }
+    }
     let kind: Kind
     let view: any View
     /// Told which way a menu opened.
@@ -124,7 +128,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         (values.isInForm, values.isInMenu, values.isEnabled) = (false, false, true)
         values.multilineTextAlignment = .leading
         values.buttonStyle = DefaultButtonStyle()
-        if let outside = values.outsideBar { (values.labelStyle, values.colorScheme, values.isInBar, values.outsideBar) = (outside.labelStyle, outside.colorScheme, false, nil) }
+        if let outside = values.outsideBar { (values.labelStyle, values.colorScheme, values.isInBar, values.isInMiddleOfBar, values.outsideBar) = (outside.labelStyle, outside.colorScheme, false, false, nil) }
         values.afterButton = {}
         values.dismiss = DismissAction(action: presentation.dismiss)
         (values.searchSlot, values.isChosenPage) = (nil, true)
@@ -262,7 +266,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     private func detents(_ area: CGRect, _ window: CGFloat) -> [(detent: PresentationDetent, height: CGFloat)] {
         let heights = (traits.detents ?? []).compactMap { detent in detent.height(area.height, window, environment).map { (detent, $0) } }
         // One that is given no height that it can have here is as high as any sheet.
-        return heights.isEmpty ? [(.large, PresentationDetent.most(area.height))] : heights.sorted { $0.1 < $1.1 }
+        return heights.isEmpty ? [(.large, PresentationDetent.most(area.height, below: window - area.height))] : heights.sorted { $0.1 < $1.1 }
     }
     /// Whether what is behind it can still be used.
     private(set) var letsThrough = false
@@ -340,6 +344,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
             let margin: CGFloat = 8, beside: CGFloat = 27, width = min(traits.width ?? 250, area.width - (traits.width == nil ? 2 * beside : 2 * margin))
             let (top, bottom) = switch kind {
             case .overControl: (anchor.minY - 3, anchor.maxY + 3)
+            case .overBarItem: (anchor.minY, anchor.maxY)
             case .besideContent: (anchor.maxY + margin, anchor.minY - margin)
             // Its title lies over the row that it came out of, a little higher.
             case .inMenu: (anchor.minY - 19, anchor.maxY + 19)
@@ -418,7 +423,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         sheet.growsFirst = index < all.count - 1 && traits.scrollsFirst != true
         // It grows and shrinks with a finger, and past either end it resists or goes away.
         let wanted = rest - pull, now = min(max(wanted, least), most), over = wanted > most ? (wanted - most) * 0.1 : 0, under = wanted < least ? (least - wanted) * (traits.stays == true || traits.asks != nil ? 0.2 : 1) : 0
-        let width = min(area.width, 560), height = now + over + low, full = PresentationDetent.most(area.height)
+        let width = min(area.width, 560), height = now + over + low, full = PresentationDetent.most(area.height, below: window.height - low - area.height)
         // One that leaves the window behind it in sight floats, a pane of glass. The largest fills it, and its lower corners lie below it.
         let floats = now < full, corner: CGFloat = traits.corner ?? (floats ? 35.5 : 38), beside: CGFloat = floats ? 8 : 0
         let frame = CGRect(x: area.midX - width / 2 + beside, y: window.maxY - height + under, width: width - 2 * beside, height: height + (floats ? -beside : corner))
@@ -582,10 +587,11 @@ public struct PresentationDetent: Hashable, Sendable {
         public subscript<T>(dynamicMember keyPath: KeyPath<EnvironmentValues, T>) -> T { environment[keyPath: keyPath] }
     }
     /// How high the largest one is in so much room.
-    static func most(_ room: CGFloat) -> CGFloat { max(room - 10, 0) }
+    /// A sheet begins below what the system shows at the top of the window, or a little below a window without that.
+    static func most(_ room: CGFloat, below top: CGFloat) -> CGFloat { max(room - max(10 - top, 0), 0) }
     /// Above the safe area of a window that is `window` high down to there. A custom one may have none here.
     func height(_ room: CGFloat, _ window: CGFloat, _ environment: EnvironmentValues) -> CGFloat? {
-        let most = Self.most(room)
+        let most = Self.most(room, below: window - room)
         return switch kind {
         case .medium: min((window * 0.505).rounded(), most)
         case .large: most

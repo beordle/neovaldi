@@ -119,7 +119,7 @@ private struct Switch: View {
         return ZStack(alignment: isOn ? .trailing : .leading) {
             Capsule().fill(isOn ? color.map { AnyShapeStyle($0) } ?? tint ?? AnyShapeStyle(Color.green) : AnyShapeStyle(Color.tertiary))
             // Under the finger it grows past the track.
-            Capsule().fill(Color.white).shadow(color: Color(white: 0, opacity: isPressed ? 0.18 : 0), radius: 6, y: 2).frame(width: 39, height: 24).padding(2).scaleEffect(isPressed ? 1.25 : 1)
+            Capsule().fill(Color.white).shadow(color: Color(white: 0, opacity: isPressed ? 0.18 : 0), radius: 6, y: 2).frame(width: 37, height: 24).padding(2).scaleEffect(isPressed ? 1.25 : 1)
         }
         .frame(width: 63, height: 28)
         .opacity(isEnabled ? 1 : 0.5)

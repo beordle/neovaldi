@@ -81,12 +81,13 @@ extension MenuStyle where Self == BorderlessButtonMenuStyle { nonisolated public
 private struct MenuButton: View {
     let configuration: MenuStyleConfiguration
     @Environment(\.isInMenu) private var isInMenu
+    @Environment(\.isInBar) private var isInBar
     @Environment(\.menuIndicatorVisibility) private var indicator
     var body: some View {
         let label = isInMenu ? AnyView(configuration.label.modifier(MenuArrow(name: "chevron.right"))) : indicator == .visible
             ? AnyView(HStack(spacing: 5) { configuration.label; Image(systemName: "chevron.down").imageScale(.small) }) : AnyView(configuration.label)
         // In another menu an arrow says that there is more, and its name stands above its rows.
-        MenuAnchor(place: isInMenu ? .inMenu : .overControl, title: isInMenu ? AnyView(configuration.label) : nil, rows: { configuration.content }) { open in
+        MenuAnchor(place: isInMenu ? .inMenu : isInBar ? .overBarItem : .overControl, title: isInMenu ? AnyView(configuration.label) : nil, rows: { configuration.content }) { open in
             let primaryAction = isInMenu ? nil : configuration.primaryAction
             ButtonBody(configuration: PrimitiveButtonStyleConfiguration(role: nil, label: .init(view: label), held: primaryAction == nil ? nil : open) { event in
                 if let primaryAction { primaryAction() } else { open(event) }
@@ -163,7 +164,7 @@ struct MenuPresenter<Rows: View>: ViewModifier {
         PresentingView(content: content, presentation: place.wrappedValue.map { place in
             Presentation(kind: .menu(place, kind), view: ScrollView { stack }.buttonStyle(MenuRowStyle())
                 .environment(\.afterButton, { close(); closeOuter() }).environment(\.isInMenu, true), direction: direction, dismiss: close, preview: preview?())
-        }).modifier(OpenMenuModifier(isOpen: place.wrappedValue != nil && kind == .overControl, direction: direction))
+        }).modifier(OpenMenuModifier(isOpen: place.wrappedValue != nil && kind.coversControl, direction: direction))
     }
     @ViewBuilder private func titled(_ close: @escaping () -> Void) -> some View {
         if let title {

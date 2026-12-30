@@ -347,18 +347,30 @@ struct LazySetup {
         }
     }
     private func pin(_ cell: Cell, _ section: CGRect, _ visible: ClosedRange<CGFloat>, _ isDown: Bool, toEnd: Bool, after header: CGRect?, _ pass: inout RenderPass) {
-        var place = cell.frame.offsetBy(dx: -section.minX, dy: -section.minY), attributes: [String: AttributeValue] = [:]
+        var place = cell.frame.offsetBy(dx: -section.minX, dy: -section.minY), attributes: [String: AttributeValue] = [:], isHeld = false
         if isDown, !toEnd {
             // The engine holds it in place as it scrolls.
             attributes["stickyPosition"] = .string("top")
-            pass.scroll?.places.pinsHeaders = true
+            if let places = pass.scroll?.places {
+                places.pinsHeaders = true
+                // While it stays below the bar, its rows go on behind it.
+                if let edge = places.edge, visible.lowerBound.isFinite {
+                    let line = visible.lowerBound + edge, now = places.visible.minY
+                    places.turns += [now + section.minY - line + EdgeBlur.start, now + section.maxY - line]
+                    isHeld = section.minY + EdgeBlur.start <= line && line < section.maxY
+                    if isHeld { places.holdsHeader = true }
+                }
+            }
         } else if visible.lowerBound.isFinite {
             pass.scroll?.places.isWatched = true
             if isDown { place.origin.y = max(min(place.minY, visible.upperBound - section.minY - place.height), header?.height ?? 0) } else if toEnd {
                 place.origin.x = max(min(place.minX, visible.upperBound - section.minX - place.width), header?.width ?? 0)
             } else { place.origin.x = min(max(place.minX, visible.lowerBound - section.minX), section.width - place.width) }
         }
-        pass.add(cell.item.elementID("pinned"), "view", place, attributes) { cell.item.render(CGRect(origin: .zero, size: place.size), cell.offered, &$0) }
+        pass.add(cell.item.elementID("pinned"), "view", place, attributes) {
+            if isHeld { $0.add(cell.item.elementID("edge"), "ValdiVariableBlurView", CGRect(x: -place.minX, y: 0, width: section.width, height: place.height), EdgeBlur.attributes(.background, in: node.environment)) }
+            cell.item.render(CGRect(origin: .zero, size: place.size), cell.offered, &$0)
+        }
     }
 
     /// About where a view lies that is not in sight.

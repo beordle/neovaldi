@@ -81,9 +81,12 @@ public struct DefaultButtonLabel: View {
     }
 }
 private enum IsInBarKey: EnvironmentKey { static let defaultValue = false }
+private enum IsInMiddleOfBarKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     /// Whether a view is in the bar of a page.
     var isInBar: Bool { get { self[IsInBarKey.self] } set { self[IsInBarKey.self] = newValue } }
+    /// Whether it stands there in place of the title, where nothing gives it a pane of glass.
+    var isInMiddleOfBar: Bool { get { self[IsInMiddleOfBarKey.self] } set { self[IsInMiddleOfBarKey.self] = newValue } }
 }
 
 /// A button in the style around it.
