@@ -13,11 +13,16 @@
 
 import { Cameras } from './page_camera.mjs';
 import { CaptureAccess } from './page_capture_access.mjs';
+import { Clipboard } from './page_clipboard.mjs';
+import { Connection, Device, Site } from './page_device.mjs';
 import { Documents } from './page_documents.mjs';
 import { FileExchange } from './page_exchange.mjs';
 import { MemoryFiles } from './page_files.mjs';
+import { Locations } from './page_location.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
+import { Motion, MotionAccess } from './page_motion.mjs';
 import { hasCommandKey, KeyReader, KEY_UP } from './page_native_keys.mjs';
+import { Notifications } from './page_notifications.mjs';
 import { Photos } from './page_photos.mjs';
 import { Pictures, PictureWork } from './page_pictures.mjs';
 import { Players } from './page_player.mjs';
@@ -237,13 +242,15 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   const exchange = new FileExchange(files);
   const access = new CaptureAccess();
   const sound = new Sound();
+  const motions = new MotionAccess(sound);
   // What the app's modules of the system ask for, each by its name; the page has one file for each.
   const services = new Services((call, kind, values, content, picture) => {
     const said = values === undefined || values === null ? '' : JSON.stringify(values);
     give(said, (at, size) => give(content ?? '', (from, length) => app.swiftui_service_answer(call, kind, at, size, from, length, picture, ...pictures.size(picture))));
   }, pictures, {
-    camera: new Cameras(pictures, access), document: new Documents(files), files: exchange, photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
-    player: new Players(files, pictures, sound), recorder: new Recorders(files, access), sound, speech: new Speech(sound), video: new Videos(pictures),
+    camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), files: exchange,
+    location: new Locations(motions), motion: new Motion(motions), notifications: new Notifications(files, sound), photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
+    player: new Players(files, pictures, sound), recorder: new Recorders(files, access), site: new Site(), sound, speech: new Speech(sound), video: new Videos(pictures),
   });
   // A picture as the app hands it over; the numbers are those of `CNeoValdi.h`.
   function picture(kind, at, size) {
@@ -285,10 +292,6 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     end_editing: () => queueMicrotask(() => mod.textInput?.leave()),
     // Not every browser has it, and not every device can.
     vibrate: (at, count) => navigator.vibrate?.([...new Int32Array(app.memory.buffer, at, count)]),
-    copy(at, size) {
-      // A browser that does not let the page do it, as it may without a touch before, leaves what was there.
-      navigator.clipboard?.writeText(text(at, size)).catch(() => app.swiftui_clipboard_was_left());
-    },
     call_service: (call, name, nameSize, values, valuesSize, content, contentSize) =>
       services.call(call, text(name, nameSize), JSON.parse(text(values, valuesSize)), bytes(content, contentSize).slice()),
     cancel_service: (call) => services.cancel(call),
@@ -417,8 +420,6 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
       dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
       for (const query of wishes.flat()) query.addEventListener('change', tellWishes);
       // The user may copy something else here, and anywhere else.
-      for (const event of ['copy', 'cut']) document.addEventListener(event, () => app.swiftui_clipboard_was_left());
-      window.addEventListener('blur', () => app.swiftui_clipboard_was_left());
       document.addEventListener('visibilitychange', () => app.swiftui_set_active(document.hidden ? 0 : 1));
       // A file dropped on the page is opened by the app, as one that it is started with.
       document.addEventListener('dragover', (event) => event.preventDefault());

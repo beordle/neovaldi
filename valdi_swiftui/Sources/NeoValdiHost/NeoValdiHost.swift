@@ -152,10 +152,6 @@ public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ top:
         UIDisplay._makeVideoDecoder = { NeoValdiVideoDecoder($0, $1, $2) }
         UIFeedbackGenerator._vibrate = { neovaldi_app_vibrate($0.map(Int32.init), Int32($0.count)) }
         UIWindow._endEditing = { neovaldi_app_end_editing() }
-        UIPasteboard._copy = { text in
-            var text = text
-            text.withUTF8 { neovaldi_app_copy($0.baseAddress, Int32($0.count)) }
-        }
         let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), displayScale: CGFloat(scale),
                                      colorScheme: dark != 0 ? .dark : .light, preferences: wishes(preferences), backend: Host.backend) { root.view }
         Host.session = session
@@ -212,9 +208,6 @@ private func wishes(_ preferences: UInt32) -> HostPreferences {
 @_expose(wasm, "swiftui_set_active") @_cdecl("swiftui_set_active")
 public func swiftuiSetActive(_ active: Int32) { MainActor.assumeIsolated { Host.session?.setActive(active != 0) } }
 
-/// Something else than what the app copied may be on the clipboard.
-@_expose(wasm, "swiftui_clipboard_was_left") @_cdecl("swiftui_clipboard_was_left")
-public func swiftuiClipboardWasLeft() { MainActor.assumeIsolated { UIPasteboard.general._wasLeft() } }
 
 @_expose(wasm, "swiftui_event") @_cdecl("swiftui_event")
 public func swiftuiEvent(_ element: UInt32, _ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ arguments: UnsafePointer<UInt8>, _ argumentsSize: Int32) {

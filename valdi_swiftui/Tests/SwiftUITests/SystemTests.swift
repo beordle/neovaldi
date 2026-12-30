@@ -77,14 +77,9 @@ import Testing
         #expect(felt.allSatisfy { $0.count % 2 == 1 })
     }
 
-    @Test func aCopiedTextIsThereUntilTheUserLeaves() {
-        var copied: [String] = []
-        UIPasteboard._copy = { copied.append($0) }
-        defer { UIPasteboard._copy = { _ in } }
-        UIPasteboard.general.string = "word"
-        #expect(copied == ["word"] && UIPasteboard.general.string == "word")
-        UIPasteboard.general._wasLeft()
-        #expect(UIPasteboard.general.string == nil)
+    @Test func theFoldersOfAnAppHaveNames() throws {
+        #expect(Set([URL.documentsDirectory, .cachesDirectory, .libraryDirectory, .applicationSupportDirectory]).count == 4 && URL.cachesDirectory.isFileURL)
+        #expect(try URL(for: .cachesDirectory, in: .userDomainMask).path == URL.cachesDirectory.path)
     }
 
     @Test func colorsFollowTheTraits() {

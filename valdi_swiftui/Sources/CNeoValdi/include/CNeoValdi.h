@@ -44,9 +44,6 @@ void neovaldi_app_end_editing(void);
 NEOVALDI_IMPORT("vibrate")
 void neovaldi_app_vibrate(const int32_t* milliseconds, int32_t count);
 
-/// Puts a text on the clipboard. The host calls `swiftui_clipboard_was_left` when something else may be there.
-NEOVALDI_IMPORT("copy")
-void neovaldi_app_copy(const char* text, int32_t size);
 
 /// Has a function of one of the page's services ("camera.open") do something, as `HostServices` has it. `values` is a JSON object, and
 /// `content` whatever bytes belong to it. The answers come with `swiftui_service_answer`; for the call 0 there are none.

@@ -2,6 +2,9 @@
 //
 //   choose({ accept, multiple }) -> paths    the user chooses files, which become the app's to read; none if they change their mind
 //   handOver({ path, shares })               gives the user a file of the app's
+//   shareText({ title, text, url })          opens the system's share sheet for a text, a link or both; fails where there is none
+//   move({ paths }) -> isMoved               the user chooses where files of the app's go; false if they change their mind. A browser that does not let a page
+//                                            save where they choose gives them as downloads
 //   takeIn(files) -> paths                   the same as `choose` for files that came another way
 
 import { chooseFiles } from './page_chooser.mjs';
@@ -38,11 +41,60 @@ export class FileExchange {
         // Not allowed for this kind of file: a download works for all.
       }
     }
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(file);
-    link.download = name;
-    link.click();
-    // The browser reads it after this turn.
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    download(file);
+  }
+
+  async shareText({ title, text, url }) {
+    const shared = Object.fromEntries(Object.entries({ title, text, url }).filter(([, said]) => said));
+    if (!navigator.canShare?.(shared)) throw new DOMException('This browser has no share sheet', 'NotSupportedError');
+    try { await navigator.share(shared); } catch (error) { if (error.name !== 'AbortError') throw error; }
+  }
+
+  async move({ paths }) {
+    const files = paths.map((path) => new File([this._files.read(path)], path.slice(path.lastIndexOf('/') + 1)));
+    const isOne = files.length === 1;
+    const choose = isOne ? globalThis.showSaveFilePicker : globalThis.showDirectoryPicker;
+    if (!choose) {
+      files.forEach(download);
+      return true;
+    }
+    let place;
+    try {
+      place = await choose.call(globalThis, isOne ? { suggestedName: files[0].name } : { mode: 'readwrite' });
+    } catch (error) {
+      if (error.name === 'AbortError') return false;
+      throw error;
+    }
+    for (const file of files) {
+      const written = await (isOne ? place : await freePlace(place, file.name)).createWritable();
+      await written.write(file);
+      await written.close();
+    }
+    return true;
+  }
+}
+
+function download(file) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  // The browser reads it after this turn.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+/** A new file in a folder of the user's, called by a name that nothing there has. */
+async function freePlace(folder, name) {
+  const dot = name.lastIndexOf('.');
+  const [stem, ending] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  for (let copy = 1; ; copy += 1) {
+    const free = copy === 1 ? name : `${stem} ${copy}${ending}`;
+    try {
+      await folder.getFileHandle(free);
+    } catch (error) {
+      if (error.name === 'NotFoundError') return folder.getFileHandle(free, { create: true });
+      // A folder of that name.
+      if (error.name !== 'TypeMismatchError') throw error;
+    }
   }
 }

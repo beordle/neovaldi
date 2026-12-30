@@ -49,7 +49,7 @@ private enum FilesKey: EnvironmentKey { static var defaultValue: FileAccess? { n
 extension EnvironmentValues { var files: FileAccess? { get { self[FilesKey.self] } set { self[FilesKey.self] = newValue } } }
 
 /// Does something once for every time that a binding becomes true.
-private struct Asking: ViewModifier {
+struct Asking: ViewModifier {
     let isPresented: Binding<Bool>
     nonisolated(unsafe) let ask: @MainActor (FileAccess) -> Void
     @Environment(\.files) private var files

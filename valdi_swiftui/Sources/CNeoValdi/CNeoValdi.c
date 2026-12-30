@@ -29,10 +29,6 @@ NEOVALDI_ABSENT void neovaldi_app_vibrate(const int32_t* milliseconds, int32_t c
     (void)milliseconds, (void)count;
     abort();
 }
-NEOVALDI_ABSENT void neovaldi_app_copy(const char* text, int32_t size) {
-    (void)text, (void)size;
-    abort();
-}
 NEOVALDI_ABSENT void neovaldi_app_describe(uint32_t element, const char* details, int32_t size) {
     (void)element, (void)details, (void)size;
     abort();

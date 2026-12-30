@@ -22,6 +22,7 @@
 //   pictures({ player }, call)         tells each picture for as long as the call goes on, and the one that it stands at
 
 import { MediaPictures } from './page_media_pictures.mjs';
+import { keepAwake } from './page_device.mjs';
 import { Reply } from './page_services.mjs';
 import { Meter, SILENCE } from './page_sound.mjs';
 import { readSound } from './page_sound_files.mjs';
@@ -407,16 +408,11 @@ class Player {
     });
   }
   /** The screen stays on while a video is looked at. */
-  async _stayAwake() {
+  _stayAwake() {
     const isWanted = this._isMoving && this._showing > 0 && this._settings.staysAwake && this._element?.videoWidth > 0;
-    if (isWanted === (this._lock !== undefined)) return;
-    if (!isWanted) {
-      const lock = this._lock;
-      this._lock = undefined;
-      (await lock)?.release();
-      return;
-    }
-    // Not every browser has it, and none while the page is not seen.
-    this._lock = navigator.wakeLock?.request('screen').catch(() => undefined) ?? Promise.resolve();
+    if (isWanted === (this._awake !== undefined)) return;
+    this._awake?.abort();
+    this._awake = isWanted ? new AbortController() : undefined;
+    if (isWanted) keepAwake(this._awake.signal);
   }
 }

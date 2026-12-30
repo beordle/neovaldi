@@ -1,0 +1,124 @@
+import Foundation
+import SafariServices
+import StoreKit
+@testable import SwiftUI
+import Testing
+@testable import UIKit
+
+/// What an app gets from the user and gives to them, and what they feel.
+extension SystemModules {
+    @MainActor @Suite struct HandingTests {
+        @Observable final class Model {
+            var pasted: [String] = []; var number = 0; var isMoving = false; var result: Result<URL, any Error>?; var cancelled = 0; var closed = 0
+        }
+        private func update(_ screen: Screen, until isThere: () -> Bool) async {
+            for _ in 0..<200 where !isThere() { try? await Task.sleep(for: .milliseconds(5)); screen.session.update() }
+        }
+
+        @Test func aPasteButtonGivesWhatIsCopied() async {
+            _ = FakePage()
+            let model = Model(), screen = Screen { VStack { PasteButton(payloadType: String.self) { model.pasted += $0 } } }
+            UIPasteboard.general.string = "copied here"
+            screen.send("onTap", to: "粘贴")
+            await update(screen) { !model.pasted.isEmpty }
+            #expect(model.pasted == ["copied here"])
+            // Nothing of the kind.
+            let links = Screen { PasteButton(supportedContentTypes: [.image]) { _ in model.pasted.append("a picture") } }
+            links.send("onTap", to: "粘贴")
+            try? await Task.sleep(for: .milliseconds(50))
+            #expect(model.pasted.count == 1)
+        }
+        @Test func whatIsSharedIsALinkOrAText() {
+            let page = FakePage()
+            page.known["files.shareText"] = { NSNull() }
+            let link = Screen { ShareLink(LocalizedStringResource("Send"), item: URL(string: "https://example.com/a")!, subject: Text(verbatim: "One"), message: Text(verbatim: "Look")) }
+            link.send("onTap", to: "Send")
+            let shared = page.asked("files.shareText")[0].values
+            #expect(shared["url"] as? String == "https://example.com/a" && shared["text"] as? String == "Look" && shared["title"] as? String == "One" && link.backend.handedOver.isEmpty)
+            let texts = Screen { ShareLink("Send", items: ["a", "b"]) }
+            texts.send("onTap", to: "Send")
+            #expect(page.asked("files.shareText")[1].values["text"] as? String == "a\nb" && page.asked("files.shareText")[1].values["url"] == nil)
+            // A browser without a share sheet gives a file.
+            page.known = [:]
+            page.refused["files.shareText"] = "NotSupportedError"
+            texts.send("onTap", to: "Send")
+            #expect(texts.backend.handedOver.map(\.content) == ["a\nb"])
+        }
+        @Test func aFileGoesWhereTheUserWants() async throws {
+            let page = FakePage(), model = Model()
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).txt")
+            try Data("mine".utf8).write(to: file)
+            let screen = Screen {
+                Text(verbatim: "x").fileMover(isPresented: Binding { model.isMoving } set: { model.isMoving = $0 }, file: file, onCompletion: { model.result = $0 }, onCancellation: { model.cancelled += 1 })
+            }
+            func ask() { model.isMoving = true; screen.session.update() }
+            ask()
+            page.end("files.move", false)
+            screen.session.update()
+            #expect(model.cancelled == 1 && !model.isMoving && FileManager.default.fileExists(atPath: file.path))
+            ask()
+            #expect(page.asked("files.move")[1].values["paths"] as? [String] == [file.path])
+            page.end("files.move", true)
+            screen.session.update()
+            let moved = try model.result!.get()
+            #expect(moved.lastPathComponent == file.lastPathComponent && !FileManager.default.fileExists(atPath: file.path) && !model.isMoving)
+            #expect(try String(contentsOf: moved, encoding: .utf8) == "mine")
+            ask()
+            #expect(page.asked("files.move").count == 2 && isFailure(model.result))
+        }
+        private func isFailure(_ result: Result<URL, any Error>?) -> Bool { if case .failure = result { true } else { false } }
+
+        private struct Felt: View {
+            let model: Model
+            var body: some View {
+                Text(verbatim: "\(model.number)").sensoryFeedback(.success, trigger: model.number, condition: { $1 == 1 })
+                    .sensoryFeedback(trigger: model.number) { $0 < $1 && $1 == 2 ? .impact(weight: .heavy) : nil }.sensoryFeedback(.start, trigger: model.number)
+            }
+        }
+        @Test func aChangeIsFelt() {
+            var felt: [[Int]] = []
+            UIFeedbackGenerator._vibrate = { felt.append($0) }
+            defer { UIFeedbackGenerator._vibrate = { _ in } }
+            let model = Model()
+            let screen = Screen { Felt(model: model) }
+            #expect(felt.isEmpty)
+            for number in 1...3 { model.number = number; screen.session.update() }
+            #expect(felt.count == 2 && felt[0].count == 3 && felt[1].count == 1)
+            for (feedback, count) in [(SensoryFeedback.selection, 1), (.impact(flexibility: .soft, intensity: 0), 0), (.press(.button), 1), (.selection(.maximum), 1), (.levelChange, 0), (.error, 1)] {
+                felt = []
+                feedback.play()
+                #expect(felt.count == count)
+            }
+        }
+
+        private final class Closing: NSObject, SFSafariViewControllerDelegate {
+            let model: Model
+            init(_ model: Model) { self.model = model }
+            func safariViewControllerDidFinish(_ controller: SFSafariViewController) { model.closed += 1 }
+        }
+        private struct Site: UIViewControllerRepresentable {
+            let delegate: Closing
+            func makeUIViewController(context: Context) -> SFSafariViewController {
+                let controller = SFSafariViewController(url: URL(string: "https://example.com/page")!)
+                controller.delegate = delegate
+                return controller
+            }
+            func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+        }
+        @Test func aSiteOpensInTheBrowser() async {
+            let page = FakePage(), model = Model(), delegate = Closing(model)
+            let screen = Screen { Site(delegate: delegate) }
+            await update(screen) { !page.asked("site.open").isEmpty }
+            #expect(page.asked("site.open").map { $0.values["url"] as? String } == ["https://example.com/page"] && screen.texts.contains("example.com"))
+            // The browser did not let it.
+            page.end("site.open", false)
+            screen.session.update()
+            screen.send("onTap", to: "打开")
+            page.end("site.open", true)
+            screen.session.update()
+            #expect(page.asked("site.open").count == 2 && screen.texts.contains("再次打开"))
+            screen.send("onTap", to: "完成")
+            #expect(model.closed == 1)
+        }
+    }
+}

@@ -1,4 +1,5 @@
 import Foundation
+import HostServices
 #if os(WASI)
 import RunLoops
 #endif
@@ -39,6 +40,23 @@ import RunLoops
         if canOpen { _open?(url) }
         completion?(canOpen)
     }
+
+    private var awake: HostCall?
+    /// Keeps the screen on while the app is in front, in browsers that do so.
+    open var isIdleTimerDisabled: Bool {
+        get { awake != nil }
+        set { if newValue != isIdleTimerDisabled { awake = newValue ? HostServices.call("device.stayAwake") { _ in } : nil } }
+    }
+    /// The number on the app's icon, which only a page has that the user installed as an app.
+    @available(*, deprecated, message: "Use -[UNUserNotificationCenter setBadgeCount:withCompletionHandler:] instead.")
+    open var applicationIconBadgeNumber: Int {
+        get { badge }
+        set {
+            badge = max(0, newValue)
+            HostServices.tell("notifications.badge", ["count": badge])
+        }
+    }
+    private var badge = 0
 
     private func post(_ name: NSNotification.Name) { NotificationCenter.default.post(name: name, object: self) }
     public func _launch() {

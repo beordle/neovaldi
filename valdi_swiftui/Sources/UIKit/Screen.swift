@@ -22,6 +22,7 @@ import CoreGraphics
         traits.idiom = min(size.width, size.height) >= 600 ? .pad : .phone
         UITraitCollection.current = traitCollection
         for window in UIApplication.shared.windows { window.frame = bounds }
+        UIDevice.current._mayHaveChanged()
     }
     public func _become(isDark: Bool, isContrasted: Bool) {
         (traits.style, traits.contrast) = (isDark ? .dark : .light, isContrasted ? .high : .normal)

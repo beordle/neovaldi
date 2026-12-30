@@ -23,6 +23,12 @@ let package = Package(
         .library(name: "AVFoundation", targets: ["AVFoundation"]),
         .library(name: "AVKit", targets: ["AVKit"]),
         .library(name: "QuickLook", targets: ["QuickLook"]),
+        .library(name: "CoreLocation", targets: ["CoreLocation"]),
+        .library(name: "CoreMotion", targets: ["CoreMotion"]),
+        .library(name: "Network", targets: ["Network"]),
+        .library(name: "UserNotifications", targets: ["UserNotifications"]),
+        .library(name: "StoreKit", targets: ["StoreKit"]),
+        .library(name: "SafariServices", targets: ["SafariServices"]),
         .library(name: "NeoValdiHost", targets: ["NeoValdiHost"]),
         .library(name: "XCUITest", targets: ["XCUITest"]),
     ],
@@ -55,7 +61,7 @@ let package = Package(
         // Runs in the compiler: `@Entry`, `#Preview` and `@Previewable`.
         .macro(name: "SwiftUIMacros", swiftSettings: [.swiftLanguageMode(.v5)]),
         // SwiftUI's declarations with a runtime behind them. Knows of the engine only as an `ElementBackend`.
-        .target(name: "SwiftUI", dependencies: ["FoundationAdditions", "Combine", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "SwiftUIMacros",
+        .target(name: "SwiftUI", dependencies: ["FoundationAdditions", "Combine", "HostServices", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "SwiftUIMacros",
                                                 .product(name: "FoundationNetworking", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Charts of marks with scales, axes and a legend, made of SwiftUI's shapes, texts and layouts.
@@ -73,6 +79,14 @@ let package = Package(
         // Players with the system's controls, and files to look at.
         .target(name: "AVKit", dependencies: ["AVFoundation", "HostServices", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "QuickLook", dependencies: ["AVKit", "HostServices", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Where the device is, how it is held, and what is around it.
+        .target(name: "CoreLocation", dependencies: ["HostServices"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "CoreMotion", dependencies: ["HostServices", .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "Network", dependencies: ["HostServices", .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // What an app says while the user looks elsewhere, and other places that it sends them to.
+        .target(name: "UserNotifications", dependencies: ["HostServices", "UIKit", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "StoreKit", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "SafariServices", dependencies: ["HostServices", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // What the system shows for a module that cannot itself, such as UIKit's image picker.
         .target(name: "SystemScreens", dependencies: ["AVFoundation", "PhotosUI", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.
@@ -81,13 +95,13 @@ let package = Package(
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Common layouts, drawn by Apple's SwiftUI as well to compare the two (apple_reference/).
         .target(name: "Specimens", dependencies: ["SwiftUI", "Charts"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Charts", "Specimens", "PhotosUI", "AVFoundation", "AVKit", "QuickLook"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Charts", "Specimens", "PhotosUI", "AVFoundation", "AVKit", "QuickLook", "CoreLocation", "CoreMotion", "Network", "SafariServices", "StoreKit", "UserNotifications"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // UI tests of an app on its web page, where Apple's XCUITest does not exist. Runs beside the browser, not in it.
         .target(name: "XCUITest", swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "XCUITestTests", dependencies: ["XCUITest"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "PhotosUI", "AVKit", "QuickLook", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "ChartsTests", dependencies: ["Charts", "SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "AVKit", "HostServices", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "AVKit", "CoreLocation", "CoreMotion", "HostServices", "Network", "SafariServices", "StoreKit", "UserNotifications", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )
