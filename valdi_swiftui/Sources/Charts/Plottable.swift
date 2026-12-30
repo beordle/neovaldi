@@ -52,7 +52,7 @@ extension UInt32: PrimitivePlottableProtocol { public typealias PrimitivePlottab
 extension UInt64: PrimitivePlottableProtocol { public typealias PrimitivePlottable = UInt64 }
 extension Double: PrimitivePlottableProtocol { public typealias PrimitivePlottable = Double }
 extension Float: PrimitivePlottableProtocol { public typealias PrimitivePlottable = Float }
-extension CGFloat: PrimitivePlottableProtocol { public typealias PrimitivePlottable = CGFloat }
+extension Float16: PrimitivePlottableProtocol { public typealias PrimitivePlottable = Float16 }
 extension Decimal: PrimitivePlottableProtocol {
     public typealias PrimitivePlottable = Decimal
     public var _datum: _Datum { .number(NSDecimalNumber(decimal: self).doubleValue) }

@@ -56,6 +56,7 @@ import Testing
             Text(verbatim: "acts").accessibilityActions { ForEach(model.rows) { Button($0.name) {} } }.accessibilityHeading(level).accessibilityCustomContent("rows", "\(model.rows.count)", importance: model.isWide ? .high : .default)
                 .accessibilityInputLabels(model.isOpen ? ["act", model.title] : []).accessibilityFocused($isRead)
             HStack { Text(verbatim: "\(model.choice)"); if model.isWide { Text(verbatim: "wide") } }.accessibilityElement(children: model.isOpen ? .combine : .ignore).accessibilityLabel("steps").accessibilityAdjustableAction { _ in }
+            Color.red.frame(width: 8, height: 8).accessibilityChartDescriptor(AssistedUseTests.Described(counts: model.rows.map(\.level), asked: .init()))
             Text(verbatim: "seen").accessibilityRepresentation { Toggle(model.title, isOn: $model.isOpen); if model.isWide { Button("wide") {}.disabled(model.look == 1) } }
             Text(verbatim: "keys").focusable(model.look != 1).focused($hearsKeys).onKeyPress(.space) { .handled }.onContinuousHover { _ in }.accessibilityRespondsToUserInteraction(model.isOpen).accessibilityActivationPoint(model.isWide ? .top : .center)
             Button("save") {}.keyboardShortcut(model.isOpen ? KeyboardShortcut("s") : nil).help(model.title).focused($hearsKeys)

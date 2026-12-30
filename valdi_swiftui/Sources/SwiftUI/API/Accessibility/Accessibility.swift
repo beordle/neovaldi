@@ -9,6 +9,9 @@ public struct AccessibilityTraits: SetAlgebra, Sendable {
     public static let isKeyboardKey = AccessibilityTraits(bit: 6), isToggle = AccessibilityTraits(bit: 7), isTabBar = AccessibilityTraits(bit: 8)
     /// What is behind it is not read.
     public static let isModal = AccessibilityTraits(bit: 9)
+    /// Its value changes all the time, so it has to be asked for whenever it is read. That is so of every value here: what a screen
+    /// reader reads is brought up to date with each frame.
+    public static let updatesFrequently = AccessibilityTraits(bit: 10)
 
     public func contains(_ member: AccessibilityTraits) -> Bool { bits & member.bits == member.bits }
     @discardableResult public mutating func insert(_ newMember: AccessibilityTraits) -> (inserted: Bool, memberAfterInsert: AccessibilityTraits) {
@@ -48,7 +51,7 @@ public struct AccessibilityAttachmentModifier: ViewModifier {
     enum Statement: Equatable {
         case attribute(String, AttributeValue), text(String, Text), adds(AccessibilityTraits), removes(AccessibilityTraits), hidden(Bool), group(AccessibilityChildBehavior)
         case heading(AccessibilityHeadingLevel), inputLabels([Text]), custom(AccessibilityCustomContentKey, Text?, isImportant: Bool), responds(Bool), activationPoint(ActivationPoint)
-        case action(AccessibilityActionKind, Handler<() -> Void>), adjusts(Handler<(AccessibilityAdjustmentDirection) -> Void>), focus(Handler<FocusLink>)
+        case action(AccessibilityActionKind, Handler<() -> Void>), adjusts(Handler<(AccessibilityAdjustmentDirection) -> Void>), focus(Handler<FocusLink>), chart(ChartTable)
     }
     var statements: [Statement]
     nonisolated init(_ statement: Statement?) { statements = statement.map { [$0] } ?? [] }
@@ -88,10 +91,14 @@ extension AccessibilityAttachmentModifier: PrimitiveModifier, Equatable {
                 switch kind.kind {
                 case .default: details.activate = action.call
                 case .escape: details.escape = action.call
+                case .magicTap: details.actions.append((node.environment.locale.identifier.hasPrefix("zh") ? "主要操作" : "Main Action", action.call))
                 case .named(let name): details.actions.append((name.spoken(in: node.environment), action.call))
                 }
             case .adjusts(let action): details.adjust = action.call
             case .focus(let link): details.focus.append(link.call)
+            case .chart(let table):
+                details.chart = table
+                if let title = table.title, said["accessibilityLabel"] == nil { said["accessibilityLabel"] = .string(title) }
             }
         }
         if !node.environment.isEnabled { details.goOutOfUse() }

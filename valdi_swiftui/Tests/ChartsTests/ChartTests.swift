@@ -37,11 +37,42 @@ import Testing
     @Test func labelsStandAtTheirValues() {
         let screen = shown { [sales] in Chart(sales, id: \.day) { BarMark(x: .value("Day", $0.day), y: .value("Sales", $0.count)) } }
         for (day, bar) in zip(["Mon", "Tue", "Wed"], read(screen)) { #expect(abs(screen.text(day).midX - bar.place.midX) < 0.01 && screen.text(day).minY > bar.place.maxY) }
-        // Beside the plot, at the end of a line of text, and none outside of the chart.
-        #expect(screen.text("0").minX > read(screen)[2].place.maxX && screen.text("0").maxX <= 340 && screen.text("8").minY >= 0)
+        // Beside the plot, at the end of a line of text.
+        #expect(screen.text("0").minX > read(screen)[2].place.maxX && screen.text("0").maxX <= 340)
+        // The topmost stands in the middle of its line, which is at the edge of the chart.
+        #expect(abs(screen.text("8").midY) < 0.01)
         #expect(abs(screen.text("0").midY - read(screen)[0].place.maxY) < 0.6)
         let mirrored = shown { [sales] in Chart(sales, id: \.day) { BarMark(x: .value("Day", $0.day), y: .value("Sales", $0.count)) }.environment(\.layoutDirection, .rightToLeft) }
         #expect(mirrored.text("Mon").minX > mirrored.text("Wed").maxX && mirrored.text("0").maxX < mirrored.text("Wed").minX)
+    }
+    /// Measured on Apple's system, in points.
+    @Test func partsOfAChartHaveTheirDistances() {
+        let screen = shown(CGSize(width: 300, height: 200)) {
+            Chart(0..<9, id: \.self) { LineMark(x: .value("x", $0), y: .value("y", $0)).foregroundStyle(by: .value("Kind", $0 < 5 ? "aa" : "bb")) }.chartXScale(domain: 0...8).chartYScale(domain: 0...8)
+        }
+        let labels = screen.all.filter { $0.name == "label" }, y = labels.first { $0.place.minX > 280 && $0.attributes["value"] as? String == "0" }!.place, legend = screen.text("aa")
+        // Labels at the side are as wide as they are, 4 from the plot, and all of the axis takes whole points.
+        let plot = CGRect(x: 0, y: 0, width: y.minX - 4, height: y.midY)
+        #expect(plot.width == 300 - 10 && screen.all.contains { $0.attributes["font"] as? String == "system 11.0" })
+        // Below the plot 4 to the labels, each 4 beside its line; then 6 to the legend, whose entries are 8 apart.
+        let x = labels.map(\.place).filter { $0.minY > plot.maxY && $0.maxY < legend.minY - 1 }.sorted { $0.minX < $1.minX }
+        #expect(x.first?.minX == 4 && x.allSatisfy { $0.minY == plot.maxY + 4 } && legend.minY == plot.maxY + 15 + 6 && legend.maxY == 200)
+        #expect(legend.height == 11 && screen.text("bb").minX - legend.maxX == 8 + 8 + 5)
+    }
+    /// Whatever is said of where it stands.
+    @Test func aLegendStaysHidden() {
+        @MainActor func texts(_ change: @escaping (AnyView) -> some View) -> [String] {
+            shown { change(AnyView(Chart { BarMark(x: .value("x", 1)).foregroundStyle(by: .value("Kind", "own")) }.chartXAxis(.hidden).chartYAxis(.hidden))) }.texts
+        }
+        #expect(texts { $0.chartLegend(position: .bottom, spacing: 8) } == ["own"])
+        #expect(texts { $0.chartLegend(position: .bottom, spacing: 8).chartLegend(.hidden) } == [])
+        #expect(texts { $0.chartLegend(.hidden).chartLegend(position: .top) } == [])
+        #expect(texts { $0.chartLegend(position: .top) { Text(verbatim: "mine") }.chartLegend(.hidden) } == [])
+    }
+    @Test func anAxisStaysHidden() {
+        func texts(_ change: @escaping (AnyView) -> some View) -> [String] { shown { change(AnyView(Chart { PointMark(x: .value("x", "a"), y: .value("y", 5)) }.chartLegend(.hidden))) }.texts }
+        #expect(texts { $0.chartXAxis { AxisMarks { _ in AxisValueLabel("own") } }.chartXAxis(.hidden).chartYAxis(.hidden) } == [])
+        #expect(texts { $0.chartXAxis(.hidden).chartXAxis { AxisMarks { _ in AxisValueLabel("own") } }.chartYAxis(.hidden) } == [])
     }
     @Test func axesAsAnAppWantsThem() {
         let screen = shown { [sales] in
@@ -70,13 +101,13 @@ import Testing
         let labels = screen.all.filter { ($0.attributes["value"] as? String)?.hasPrefix("label") == true }.map(\.place).sorted { $0.minX < $1.minX }
         #expect(labels.count > 1 && labels.count < 10 && zip(labels, labels.dropFirst()).allSatisfy { $0.maxX < $1.minX } && labels.allSatisfy { $0.minX >= 0 && $0.maxX <= 200 })
     }
-    /// Every label is within the chart, and the marks keep some room, however large the text and however long the names are.
+    /// Every label is within the chart, but for half of one at the side, and the marks keep some room, however large the text and however long the names are.
     @Test func thePlotKeepsItsRoom() {
         let names = ["Beijing Chaoyang", "Shanghai", "Guangzhou Tianhe", "Shenzhen", "Chengdu", "Hangzhou"]
         func check(_ size: DynamicTypeSize, _ what: String, _ least: CGFloat, @ViewBuilder _ chart: @escaping () -> some View) {
             let screen = shown(CGSize(width: 361, height: 200)) { chart().dynamicTypeSize(size) }
             let texts = screen.all.filter { $0.name == "label" }.map(\.place), bars = read(screen).map(\.place)
-            #expect(texts.allSatisfy { $0.minX > -0.5 && $0.maxX < 361.5 && $0.minY > -0.5 && $0.maxY < 200.5 }, "\(what) \(size): \(texts)")
+            #expect(texts.allSatisfy { $0.minX > -0.5 && $0.maxX < 361.5 && $0.minY > -0.5 - ($0.minX > 300 ? $0.height / 2 : 0) && $0.maxY < 200.5 }, "\(what) \(size): \(texts)")
             for (index, text) in texts.enumerated() { #expect(!texts.dropFirst(index + 1).contains { $0.insetBy(dx: 0.5, dy: 0.5).intersects(text.insetBy(dx: 0.5, dy: 0.5)) }, "\(what) \(size)") }
             let plot = bars.reduce(CGRect.null) { $0.union($1) }
             #expect(min(plot.width, plot.height) > least, "\(what) \(size): \(plot)")
@@ -95,6 +126,23 @@ import Testing
             let screen = shown { Chart(0..<10_000, id: \.self) { if isBar { BarMark(x: .value("x", $0), y: .value("y", $0 % 97)) } else { PointMark(x: .value("x", $0), y: .value("y", $0 % 97)) } } }
             #expect(screen.all.count < 500 && screen.all.filter { $0.name == "ExternalTextureView" }.count == 1, "\(screen.all.count)")
         }
+    }
+    /// What is written at the marks that others are cut to cuts them as well.
+    @Test func aMaskHasItsNotes() {
+        let screen = shown {
+            Chart {
+                RectangleMark().foregroundStyle(.red).mask { PointMark(x: .value("x", 5), y: .value("y", 5)).symbolSize(20).annotation(spacing: 0) { Text(verbatim: "note") } }
+            }
+            .chartXScale(domain: 0...10).chartYScale(domain: 0...10).chartXAxis(.hidden).chartYAxis(.hidden)
+        }
+        let note = screen.text("note")
+        // Above all of the point, which is 5 high.
+        #expect(abs(note.midX - 170) < 0.6 && abs(note.maxY - 107.5) < 0.6, "\(note)")
+    }
+    /// Without a size to go by it is as wide as it is high.
+    @Test func aChartHasASize() {
+        let screen = shown { Chart { PointMark(x: .value("x", 5), y: .value("y", 5)) }.aspectRatio(contentMode: .fit).background(.red) }
+        #expect(screen.boxes(.red).map(\.size) == [CGSize(width: 220, height: 220)])
     }
     @Test func aLegendAndNone() {
         func texts(_ change: @escaping (AnyView) -> some View) -> [String] {
@@ -270,6 +318,42 @@ import Testing
         #expect(screen.animates { withAnimation(.linear(duration: 1)) { model.bonus = 20 } }.contains { $0.hasSuffix("height") })
         screen.settle()
         #expect(!before.isEmpty && ids() == before, "The same bar, elsewhere")
+    }
+    @Observable final class Curve { var values = [1.0, 1, 1, 1]; var width = 2.0 }
+    /// A line and the area below it, whatever each is painted with and however thick the line is.
+    @Test func aLineAndItsAreaMoveTogether() {
+        let curve = Curve(), screen = shown {
+            Chart(0..<4, id: \.self) {
+                AreaMark(x: .value("x", $0), y: .value("y", curve.values[$0])).foregroundStyle(Gradient(colors: [.blue, .red])).interpolationMethod(.cardinal)
+                LineMark(x: .value("x", $0), y: .value("y", curve.values[$0])).lineStyle(StrokeStyle(lineWidth: curve.width)).foregroundStyle(.green).interpolationMethod(.cardinal)
+            }
+            .chartXAxis(.hidden).chartYAxis(.hidden).chartYScale(domain: 0...100)
+        }
+        /// Where the line and the area begin at the left, down from the top of the chart.
+        func tops() -> (line: CGFloat, area: CGFloat) {
+            func points(_ paint: String) -> [CGPoint] {
+                let node = screen.all.first { $0.name == "shape" && $0.attributes[paint] != nil }!, numbers = node.attributes["path"] as! [Double]
+                var points: [CGPoint] = []
+                Path(numbers: numbers).forEach { switch $0 { case .move(let to), .line(let to), .curve(let to, _, _), .quadCurve(let to, _): points.append(to); case .closeSubpath: break } }
+                return points.map { CGPoint(x: node.place.minX + $0.x * node.place.width / numbers[0], y: node.place.minY + $0.y * node.place.height / numbers[1]) }
+            }
+            let line = points("fillColor").sorted { $0.x < $1.x }.prefix(2)
+            return (line.map(\.y).reduce(0, +) / 2, points("fillGradient")[0].y)
+        }
+        #expect(abs(tops().line - tops().area) < 0.1)
+        screen.clock.isWatched = true
+        // One after the other, each while the last is still on its way, and then all are lifted once more.
+        for index in 0..<4 {
+            withAnimation(.interactiveSpring(response: 0.8, dampingFraction: 0.8)) { curve.values[index] = 80 }
+            for _ in 0..<3 {
+                screen.pass(0.02)
+                // The line begins across its first way, and so a little beside it.
+                #expect(abs(tops().line - tops().area) < 4, "\(tops())")
+            }
+        }
+        #expect(tops().line > 60 && tops().line < 210, "On its way")
+        screen.settle()
+        #expect(abs(tops().line - 44) < 0.5 && abs(tops().area - 44) < 0.5)
     }
     /// Numbers that look random, and are the same each time.
     private struct Dice: RandomNumberGenerator {

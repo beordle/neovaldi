@@ -12,18 +12,18 @@ import Testing
     }
     private func geometry(_ model: ChartModel) -> PlotGeometry { PlotGeometry(model, size, x: model.plan(.horizontal, length: size.width)?.dimension, y: model.plan(.vertical, length: size.height)?.dimension) }
     private func marks(_ model: ChartModel, _ axis: Axis, _ length: CGFloat = 200) -> [Double] {
-        model.plan(axis, length: length)?.groups.flatMap { $0.values.compactMap { if case .number(let value) = $0.value.datum { value } else { nil } } } ?? []
+        model.plan(axis, length: length)?.groups.flatMap { $0.values.filter { !$0.isEnd }.compactMap { if case .number(let value) = $0.value.datum { value } else { nil } } } ?? []
     }
     private let days = ["Mon", "Tue", "Wed", "Thu"]
 
     @Test func barsStandInTheMiddleOfTheirNames() {
         let content = ForEach(Array(zip(days, [10, 20, 40, 5]).enumerated()), id: \.offset) { BarMark(x: .value("Day", $0.element.0), y: .value("Sales", $0.element.1)) }
-        #expect(boxes(content) == [CGRect(x: 20, y: 150, width: 60, height: 50), CGRect(x: 120, y: 100, width: 60, height: 100), CGRect(x: 220, y: 0, width: 60, height: 200), CGRect(x: 320, y: 175, width: 60, height: 25)])
+        #expect(boxes(content) == [CGRect(x: 15, y: 150, width: 70, height: 50), CGRect(x: 115, y: 100, width: 70, height: 100), CGRect(x: 215, y: 0, width: 70, height: 200), CGRect(x: 315, y: 175, width: 70, height: 25)])
         #expect(marks(ChartModel(content), .vertical) == [0, 10, 20, 30, 40])
     }
     @Test func lyingBarsGoFromTheTop() {
         let content = ForEach(Array(zip(["a", "b"], [30, 60]).enumerated()), id: \.offset) { BarMark(x: .value("Sales", $0.element.1), y: .value("Kind", $0.element.0)) }
-        #expect(boxes(content) == [CGRect(x: 0, y: 20, width: 200, height: 60), CGRect(x: 0, y: 120, width: 400, height: 60)])
+        #expect(boxes(content) == [CGRect(x: 0, y: 15, width: 200, height: 70), CGRect(x: 0, y: 115, width: 400, height: 70)])
         #expect(ChartModel(content).valueAxes == [.horizontal, .horizontal])
     }
     private func pair(_ stacking: MarkStackingMethod, _ values: [Int]) -> ForEach<[(offset: Int, element: Int)], Int, some ChartContent> {
@@ -43,7 +43,9 @@ import Testing
         let content = ForEach(0..<4) { BarMark(x: .value("Day", $0 < 2 ? "Mon" : "Tue"), y: .value("Sales", 10)).position(by: .value("City", $0 % 2 == 0 ? "A" : "B")) }
         let all = boxes(content)
         #expect(all.map(\.minY) == [0, 0, 0, 0], "Beside, not on each other")
-        #expect(all[0].maxX <= all[1].minX && all[1].maxX < 200 && all[2].minX > 200 && all[0].width == 72)
+        #expect(all[0].maxX <= all[1].minX && all[1].maxX < 200 && all[2].minX > 200)
+        // All together take as much of their name as one bar would, and each as much of its part.
+        #expect(all[0].width == 49 && all[1].minX - all[0].minX == 70)
         let lying = ForEach(0..<2) { BarMark(x: .value("Sales", 10), y: .value("Day", "Mon")).position(by: .value("City", $0)) }
         #expect(boxes(lying)[0].maxY <= boxes(lying)[1].minY)
     }
@@ -114,7 +116,7 @@ import Testing
         let content = ForEach([3, 7, 40], id: \.self) { BarMark(x: .value("Size", $0), y: .value("Sales", $0)) }
         let model = ChartModel(content, settings)
         #expect(model.x!.scale.kind == .category && model.valueAxes == [.vertical, .vertical, .vertical] && marks(model, .horizontal) == [3, 7, 40])
-        #expect(boxes(content, settings).map(\.midX) == [67, 200, 333] || boxes(content, settings).map { $0.midX.rounded() } == [67, 200, 333], "\(boxes(content, settings))")
+        #expect(zip(boxes(content, settings), [67, 200, 333]).allSatisfy { abs($0.midX - $1) <= 1 }, "\(boxes(content, settings))")
         #expect(geometry(model).x!.datum(at: 150) == .number(7) && geometry(model).x!.domain == [.number(3), .number(7), .number(40)])
         let calendar = ScaleTests.calendar("America/New_York"), dates = ForEach([1, 9], id: \.self) { BarMark(x: .value("Day", calendar.date(from: DateComponents(year: 2024, month: 3, day: $0))!, unit: .day, calendar: calendar), y: .value("Sales", $0)) }
         let days = ChartModel(dates, settings)
@@ -185,15 +187,79 @@ import Testing
         let calendar = ScaleTests.calendar("America/New_York")
         let content = ForEach(8..<13) { BarMark(x: .value("Day", calendar.date(from: DateComponents(year: 2024, month: 3, day: $0, hour: 12))!, unit: .day, calendar: calendar), y: .value("Steps", 5)) }
         let all = boxes(content)
-        #expect(all.count == 5 && zip(all, all.dropFirst()).allSatisfy { $0.maxX < $1.minX } && all[2].width < all[1].width && all[0].minX < 10)
-        #expect(all[0].width > 60, "Days that follow each other have little between them")
+        #expect(all.count == 5 && zip(all, all.dropFirst()).allSatisfy { $0.maxX < $1.minX } && all[2].width < all[1].width && all[0].width == 56)
     }
     @Test func aBarOfNumbersIsAsWideAsTheyAreClose() {
         let all = boxes(ForEach([0, 1, 2, 4], id: \.self) { BarMark(x: .value("x", $0), y: .value("y", 1)) })
-        #expect(all[0].minX >= 0 && all[3].maxX <= 400 && all[0].maxX < all[1].minX && abs(all[0].width - all[3].width) <= 1 && all[0].width > 40, "\(all)")
+        // The first and the last stand at the ends of the plot, and reach beyond it: as wide as if all steps had to share it.
+        #expect(all.map(\.midX) == [0, 100, 200, 400] && all.allSatisfy { $0.width == 56 }, "\(all)")
         #expect(boxes(BarMark(x: .value("x", 3), y: .value("y", 1), width: 30))[0].width == 30)
         #expect(boxes(BarMark(x: .value("x", "a"), y: .value("y", 1), width: .ratio(0.5)))[0].width == 200)
         #expect(boxes(BarMark(x: .value("x", "a"), y: .value("y", 1), width: .inset(15)))[0].width == 370)
+    }
+    /// Each corner of the outline of a bar that stands at 0, 0: whether it is round.
+    @Test func barsAreRoundWhereTheirStackEnds() {
+        func rounds(_ values: [Double], _ stacking: MarkStackingMethod = .standard) -> [[Bool]] {
+            let model = ChartModel(ForEach(Array(values.enumerated()), id: \.offset) { BarMark(x: .value("x", "a"), y: .value("y", $0.element), stacking: stacking).foregroundStyle(by: .value("Kind", "\($0.offset)")) })
+            let geometry = geometry(model)
+            return geometry.pieces().compactMap {
+                guard case .path(let path, _, _) = $0.content else { return nil }
+                let box = path.boundingRect
+                return [box.minY, box.maxY].map { y in !path.contains(CGPoint(x: box.minX + 0.2, y: y == box.minY ? y + 0.2 : y - 0.2)) }
+            }
+        }
+        #expect(rounds([5]) == [[true, false]], "Not where it stands on zero")
+        #expect(rounds([5, 5, 5]) == [[false, false], [false, false], [true, false]])
+        #expect(rounds([5, -5]) == [[true, false], [false, true]])
+        #expect(rounds([5, 5], .center) == [[false, true], [true, false]])
+        let span = geometry(ChartModel(BarMark(x: .value("x", "a"), yStart: .value("y", 2), yEnd: .value("y", 5)))).pieces()
+        guard case .path(let path, _, _)? = span.first?.content else { Issue.record(); return }
+        #expect(!path.contains(CGPoint(x: path.boundingRect.minX + 0.2, y: path.boundingRect.maxY - 0.2)))
+        // What an app says holds for all four.
+        guard case .path(let square, _, _)? = geometry(ChartModel(BarMark(x: .value("x", "a"), y: .value("y", 5)).cornerRadius(0))).pieces().first?.content else { Issue.record(); return }
+        #expect(square.contains(CGPoint(x: square.boundingRect.minX + 0.2, y: 0.2)))
+    }
+    /// A line is not seen within a ring or a clear point on it, and is all there below one that covers it.
+    @Test func linesEndAtTheirSymbols() {
+        func gap(_ mark: some ChartContent) -> CGRect {
+            let pieces = geometry(ChartModel(ForEach([1, 2, 3], id: \.self) { _ in mark })).pieces()
+            return pieces.first!.gap.boundingRect
+        }
+        let line = LineMark(x: .value("x", 1), y: .value("y", 1))
+        #expect(gap(line).isNull && gap(line.symbol(.circle)).isNull)
+        #expect(gap(line.symbol(Circle().strokeBorder(lineWidth: 2)).symbolSize(CGSize(width: 10, height: 8))).size == CGSize(width: 8, height: 8))
+        #expect(gap(line.symbol(AnyChartSymbolShape(Circle().strokeBorder(lineWidth: 2))).symbolSize(CGSize(width: 10, height: 8))).size == CGSize(width: 8, height: 8), "Wrapped up it is the same")
+        #expect(gap(line.symbol(.circle).symbolSize(CGSize(width: 10, height: 8)).foregroundStyle(.red.opacity(0.5))).size == CGSize(width: 10, height: 8))
+    }
+    /// However many there are, two clear points on each other are darker where they meet.
+    @Test func clearPointsShineThroughEachOther() {
+        func layers(_ opacity: Double) -> Int { geometry(ChartModel(ForEach(0..<900, id: \.self) { PointMark(x: .value("x", $0 / 3), y: .value("y", 5)).opacity(opacity) })).pieces().count }
+        #expect(layers(1) == 1 && layers(0.5) >= 3 && layers(0.5) <= 16)
+        // Many at one place are no more than some layers: beyond these one more is not seen.
+        let heap = geometry(ChartModel(ForEach(0..<4000, id: \.self) { PointMark(x: .value("x", Double($0 % 7) / 100), y: .value("y", 5 + Double($0 % 11) / 100)).opacity(0.5) })).pieces()
+        #expect(heap.count == 16)
+    }
+    /// Which marks there are does not change where a scale ends, however wide they are; an app makes room with a padding.
+    @Test func aScaleGoesByItsDataAndNotByTheirMarks() {
+        func ends(_ content: some ChartContent) -> [Double] { let scale = ChartModel(content).plan(.horizontal, length: 400)!.dimension.scale; return [scale.lower, scale.upper] }
+        #expect(ends(ForEach([1, 2], id: \.self) { BarMark(x: .value("x", $0), y: .value("y", 1)) }) == [0, 2])
+        #expect(ends(ForEach([1, 2], id: \.self) { PointMark(x: .value("x", $0), y: .value("y", 1)) }) == [0, 2])
+        var settings = ChartSettings()
+        settings.x.range = PlotDimensionScaleRange.plotDimension(padding: 60)._range
+        #expect(boxes(ForEach([0, 1, 2], id: \.self) { BarMark(x: .value("x", $0), y: .value("y", 1)) }, settings).allSatisfy { $0.minX >= 0 && $0.maxX <= 400 })
+    }
+    @Test func aHiddenAxisDoesNotRoundItsScale() {
+        let content = ForEach([3, 57], id: \.self) { BarMark(x: .value("x", $0), y: .value("y", $0)) }
+        var settings = ChartSettings()
+        #expect(ChartModel(content, settings).plan(.vertical, length: 200)?.dimension.scale.upper == 60)
+        settings.yAxis.isHidden = true
+        #expect(ChartModel(content, settings).plan(.vertical, length: 200)?.dimension.scale.upper == 57)
+        let around = ChartModel(pair(.center, [87, 125]), settings).plan(.vertical, length: 200)!.dimension.scale
+        #expect(around.lower == -106 && around.upper == 106)
+    }
+    @Test func wholeNumbersOfAnAxis() {
+        #expect(AxisValue(datum: .number(1.8), index: 0, count: 1).as(Int.self) == 1 && AxisValue(datum: .number(-0.2), index: 0, count: 1).as(Int.self) == 0)
+        #expect(AxisValue(datum: .category("a"), index: 0, count: 1).as(Int.self) == nil)
     }
     @Test func looksComeInTheOrderOfTheData() {
         let content = ForEach(["b", "a", "c", "b"], id: \.self) { PointMark(x: .value("x", 1), y: .value("y", 1)).foregroundStyle(by: .value("Kind", $0)).symbol(by: .value("Kind", $0)) }

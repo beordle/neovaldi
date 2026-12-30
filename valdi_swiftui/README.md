@@ -29,10 +29,11 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `HostPreferences`：系统里的「减弱动态效果」「降低透明度」「增强对比度」「反转颜色」、屏幕没有颜色、有没有读屏一类的工具在用，由宿主用 `swiftui_set_preferences` 告诉。网页问不出有没有读屏，要等镜像上来了一次不是指针也不是键盘的点击才知道。
   - `API/Accessibility/AccessibilityActions.swift`、`API/Data/Keyboard.swift`、`API/App/Commands.swift`：不用手指时能做的事。引擎的无障碍树说不了的（动作、标题级别、别的叫法、快捷键、谁听按键）放在元素的 `SpokenDetails` 里，由 `neovaldi_app_describe` 交给页面；页面按名字做事用 `swiftui_perform`，告诉焦点在哪用 `swiftui_focus`，每个按键先用 `swiftui_key` 问 App（浏览器的按键事件由 `valdi_glass/web/page_native_keys.mjs` 读）。没有 Command 键的键盘上，Control 既当 Command 也当 Control：`HostPreferences.lacksCommandKey`。App 把 `FocusState` 改掉就是把焦点拿走，运行时和页面各自放开。鼠标的位置用 `swiftui_hover` 告诉。
 - **`Sources/SwiftUIMacros`**：`@Entry`、`#Preview` 的编译器插件，自己说编译器的 JSON 协议，不依赖 swift-syntax。预览在 App 里不留下东西。
+- **`Sources/Accessibility`**：App 自己画的图对看不见的人说什么（`AXChartDescriptor` 和它的轴、系列、数据点）。`accessibilityChartDescriptor(_:)` 把它变成一张表交给页面，页面放在镜像里那个视图的 `aria-details` 上。
 - **`Sources/CoreTransferable`**：`Transferable`、各种表示和 `NSItemProvider`，分享和拖放共用。
 - **`Sources/CoreGraphics`**、**`Sources/UIKit`**：SwiftUI 的 App 直接用到的那部分：颜色、画图（记成步骤，由页面画出来）、图片文件（PNG、JPEG、GIF 的第一帧、WebP、SVG；显示时由页面解码，按看到的大小（算上 `scaleEffect` 这类放大）缩小，不占原图那么多内存）、资源目录（`Assets.swift`）、`UIView`、屏幕和窗口、触感、剪贴板、点按和拖动手势。`UIViewRepresentable` 把它们放进 SwiftUI。剪贴板读不到别的 App 复制的东西：网页只许在用户粘贴时看。
 - **`Sources/SceneKit`**：三维场景：节点、几何体、材质（含着色器片段）、灯、点选、动画、手指转动镜头。它只算出「画哪些网格、用什么参数」，交给 `UIKit/MeshRenderer.swift` 的 `_MeshRenderer`；网页上由 `valdi_glass/web/page_mesh_renderer.mjs` 用 WebGPU 画成一张图，引擎把这张图放在视图的位置。浏览器没有 WebGPU 时三维部分和图片不画。`Image(decorative:scale:)` 走同一条路：换一张图只换纹理，不重新布局，所以可以放实时画面。
-- **`Sources/Charts`**：图表，按 Apple 文档里 Swift Charts 的声明：各种标记、比例尺、坐标轴、图例、注释、选中、滚动，和一次给出整批数据的写法。只用 SwiftUI 的图形、文字和布局做成；外观相同的标记合成一条路径，成千上万个时画成一张图，所以上万个点也画得动。朗读和自动化测试能找到每个标记（「星期，周一」「销量，12」）。没有 `Chart3D`。
+- **`Sources/Charts`**：图表，按 Apple 文档里 Swift Charts 的声明：各种标记、比例尺、坐标轴、图例、注释、选中、滚动，和一次给出整批数据的写法。只用 SwiftUI 的图形、文字和布局做成；外观相同的标记合成一条路径，成千上万个时画成一张图，所以上万个点也画得动。朗读和自动化测试能找到每个标记（「星期，周一」「销量，12」）。没说的样子都是照苹果的图量的：柱子占一格的 0.7（并排的再各占自己那份的 0.7），叠柱只有最外面的一头是 2 点的圆角；横轴的标签在自己的线右边 4 点，线一直画到标签底下；藏起来的轴不把刻度凑成整数，有负数时也一样；线不穿过空心的符号。刻度从哪到哪只看数据，和标记是哪种无关（苹果的文档这样说，图上也是），所以数字或没写单位的日期上，第一根和最后一根柱子会伸出图外半根，要留地方用 `chartXScale(range: .plotDimension(padding:))`。这几样没有图可量，是估计的：深色里网格线的颜色、第三个以后的符号的次序、线上符号的默认大小。没有 `Chart3D`。
 - **视频**：`UIKit/Video.swift` 的 `_VideoDecoder`，网页上由 `valdi_glass/web/page_video.mjs` 用浏览器的解码器做。解出来的画面留在页面，App 里只有它的编号（`_HeldPicture`），没人用了就还回去。
 - **`Sources/NeoValdiHost`**、**`Sources/CNeoValdi`**：和引擎之间的 C 接口。网页上由 `valdi_glass/web/page_native_app.mjs` 接起来。
 - **`web_system`**：Swift 在网页的 wasm 里缺的系统部分，单独一个包，只在为网页编译时用。`WebTasks` 让 Swift 的任务在网页的事件循环里轮流跑（网页只有一个线程，不许等待）；`Dispatch` 是同一条线程上的 `DispatchQueue`、定时器等，等不到结果的等待会带着说明停下；`RunLoops` 补上 Foundation 的 `Timer` 底下缺的几个函数和 `RunLoop.main`，`Timer` 本身是苹果开源的原版（`Timer.publish` 在 `Sources/Combine/RunLoop+Scheduler.swift`）；`FoundationNetworking` 是苹果开源的原版，传输由浏览器的 `fetch` 和 `WebSocket` 来做。检查：`tools/check_web_system.sh`。
@@ -80,11 +81,12 @@ UI_TEST_PAGE=http://localhost:8794 swift test --filter MyUITests/testOne   # 一
 - 每次操作前后都等画面停下来：滚动中的列表停下时才报新的位置。
 - 画面只在截图时真画，所以测试不受软件渲染的速度拖累。
 
-App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` 指出清单，App 里从 `Bundle.main` 读；Swift 包的资源是其中的 `<包>_<目标>.bundle` 文件夹。读者的语言在 `UserDefaults` 的 `AppleLanguages` 里。wasm 版的 Foundation 有三处不同：`Bundle.main` 的文字总取英文，要自己选 `.lproj`；列目录时会丢掉 `Localizable.strings` 的最后一个字母，要另放一份 `Localizable.string`；往 `UserDefaults` 里存数组会停下。
+App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` 指出清单，App 里从 `Bundle.main` 读；Swift 包的资源是其中的 `<包>_<目标>.bundle` 文件夹。读者的语言在 `UserDefaults` 的 `AppleLanguages` 里。wasm 版的 Foundation 有四处不同：`Locale.current` 不知道读者的地区，不写 `locale` 的 `value.formatted(…)` 按国际英语写（`Text` 和本库的格式不受影响）；`Bundle.main` 的文字总取英文，要自己选 `.lproj`；列目录时会丢掉 `Localizable.strings` 的最后一个字母，要另放一份 `Localizable.string`；往 `UserDefaults` 里存数组会停下。
 
 ## 约定
 
 - 签名照苹果的文档写，不为了让某个 App 通过而放宽。没做的就不声明，让它编译不过，不要写一个什么也不做的空壳。
+- 没写 `spacing` 时，上下两段文字之间是 0，别的都是 8；容器要的距离是它边上那些视图要的，`VStack` 和 `VStackLayout` 一样。0 是从三张苹果的图量来的，都是小字；大字可能不同，还没有图可量。
 - 布局的行为用 `Tests/SwiftUITests/LayoutTests.swift` 里的数字锁住，测量次数随嵌套深度怎么涨由 `CostTests` 锁住。
 - 新的视图、修饰符或状态加进 `RebuildTests` 的模型：它随机改状态，每一步都要求画面和「同样状态从零建」的一样。改运行时之后用 `REBUILD_SEEDS=200` 多跑一些。
 - `python3 tools/api_coverage.py --missing` 按苹果文档的目录说出还缺哪些声明；iPhone App 用不到的（别的系统、别的框架、小组件）和理由写在 `tools/api_scope.json`。

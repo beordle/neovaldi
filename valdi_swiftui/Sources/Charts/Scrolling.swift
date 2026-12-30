@@ -30,7 +30,7 @@ struct Scrolling<Content: View>: View {
             // The axes that scroll along lie beside the plot in what scrolls.
             let seen = CGSize(width: space.size.width - (axes.contains(.vertical) ? thick.leading + thick.trailing : 0), height: space.size.height - (axes.contains(.horizontal) ? thick.top + thick.bottom : 0))
             let whole = CGSize(width: seen.width * times.width, height: seen.height * times.height)
-            let geometry = PlotGeometry(model, whole, x: x?.dimension, y: y?.dimension), inner = ChartRoom()
+            let geometry = PlotGeometry(model, whole, x: x?.dimension, y: y?.dimension), inner = ChartRoom(pixel: room.pixel)
             // Only where it begins: from then on what changes the position is told to it.
             let first = known.first ?? CGPoint(x: Self.place(settings.xAxis.position?.value ?? settings.xAxis.initial, geometry.x, x?.dimension) ?? 0, y: Self.place(settings.yAxis.position?.value ?? settings.yAxis.initial, geometry.y, y?.dimension) ?? 0)
             let _ = known.first = first

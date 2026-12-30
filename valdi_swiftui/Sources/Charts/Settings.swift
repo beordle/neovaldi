@@ -143,9 +143,9 @@ extension View {
 
     // MARK: Axes, legend and plot
 
-    nonisolated public func chartXAxis<Content: AxisContent>(@AxisContentBuilder content: () -> Content) -> some View { let groups = content()._groups(); return chart { ($0.xAxis.groups, $0.xAxis.isHidden) = (groups, false) } }
+    nonisolated public func chartXAxis<Content: AxisContent>(@AxisContentBuilder content: () -> Content) -> some View { let groups = content()._groups(); return chart { $0.xAxis.groups = groups } }
     nonisolated public func chartXAxis(_ visibility: Visibility) -> some View { chart { $0.xAxis.isHidden = visibility == .hidden } }
-    nonisolated public func chartYAxis<Content: AxisContent>(@AxisContentBuilder content: () -> Content) -> some View { let groups = content()._groups(); return chart { ($0.yAxis.groups, $0.yAxis.isHidden) = (groups, false) } }
+    nonisolated public func chartYAxis<Content: AxisContent>(@AxisContentBuilder content: () -> Content) -> some View { let groups = content()._groups(); return chart { $0.yAxis.groups = groups } }
     nonisolated public func chartYAxis(_ visibility: Visibility) -> some View { chart { $0.yAxis.isHidden = visibility == .hidden } }
     nonisolated public func chartXAxisStyle<Content: View>(@ViewBuilder content: @escaping (ChartAxisContent) -> Content) -> some View { chart { $0.xAxis.style = { AnyView(content($0)) } } }
     nonisolated public func chartYAxisStyle<Content: View>(@ViewBuilder content: @escaping (ChartAxisContent) -> Content) -> some View { chart { $0.yAxis.style = { AnyView(content($0)) } } }
@@ -185,11 +185,11 @@ extension View {
 
     nonisolated public func chartLegend(_ visibility: Visibility) -> some View { chart { $0.legend.visibility = visibility } }
     nonisolated public func chartLegend(position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil) -> some View {
-        chart { $0.legend = .init(visibility: .visible, position: position, alignment: alignment, spacing: spacing) }
+        chart { $0.legend = .init(visibility: $0.legend.visibility, position: position, alignment: alignment, spacing: spacing) }
     }
     nonisolated public func chartLegend<Content: View>(position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) -> some View {
         let view = AnyView(content())
-        return chart { $0.legend = .init(visibility: .visible, position: position, alignment: alignment, spacing: spacing, content: view) }
+        return chart { $0.legend = .init(visibility: $0.legend.visibility, position: position, alignment: alignment, spacing: spacing, content: view) }
     }
     nonisolated public func chartPlotStyle<Content: View>(@ViewBuilder content: @escaping (ChartPlotContent) -> Content) -> some View { chart { $0.plotStyle = { AnyView(content($0)) } } }
 

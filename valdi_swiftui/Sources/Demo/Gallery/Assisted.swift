@@ -26,6 +26,7 @@ struct AssistedGallery: View {
                 .accessibilityElement().accessibilityLabel("Rating").accessibilityValue(Text(verbatim: "\(stars) of 5"))
                 .accessibilityAdjustableAction { stars = min(max(stars + ($0 == .increment ? 1 : -1), 0), 5) }
             Slider(value: $level) { Text("Level") }
+            HStack(alignment: .bottom, spacing: 4) { ForEach(Walks.kilometers, id: \.self) { Color.green.frame(width: 12, height: $0 * 4) } }.accessibilityChartDescriptor(Walks())
             Text(verbatim: "knob \(isOn)").accessibilityRepresentation { Toggle("Knob", isOn: $isOn) }
             Color.blue.frame(width: 80, height: 40).overlay { Text(verbatim: "\(position)").foregroundStyle(.white) }
                 .focusable().focused($hasBoard).accessibilityLabel("Board").help("Moves by the arrows")
@@ -42,6 +43,17 @@ struct AssistedGallery: View {
             Button("Aim") { log = "aimed" }.buttonStyle(.plain).padding(.leading, 60).accessibilityActivationPoint(UnitPoint(x: 0.9, y: 0.5)).keyboardShortcut("A")
             TextField("Name", text: $name).onKeyPress(.escape) { log = "left \(name)"; return .ignored }
         }.padding()
+    }
+}
+
+/// What a drawing of one's own says to those who do not see it.
+private struct Walks: AXChartDescriptorRepresentable {
+    static let kilometers = [3.0, 7, 5]
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let days = ["Mon", "Tue", "Wed"], x = AXCategoricalDataAxisDescriptor(title: "Day", categoryOrder: days)
+        let y = AXNumericDataAxisDescriptor(title: "Way", range: 0...10, gridlinePositions: []) { "\($0.formatted()) km" }
+        let series = AXDataSeriesDescriptor(name: "Ann", isContinuous: false, dataPoints: zip(days, Self.kilometers).map { AXDataPoint(x: $0, y: $1) })
+        return AXChartDescriptor(title: "Walks", summary: "Most on Tuesday", xAxis: x, yAxis: y, additionalAxes: [], series: [series])
     }
 }
 

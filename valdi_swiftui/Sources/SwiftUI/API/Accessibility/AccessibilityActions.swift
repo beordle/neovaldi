@@ -2,12 +2,14 @@ import Foundation
 
 /// What a screen reader, a voice or a keyboard can have done to a view, and what else it is told of one.
 public struct AccessibilityActionKind: Equatable, Sendable {
-    enum Kind: Equatable, Sendable { case `default`, escape, named(Text) }
+    enum Kind: Equatable, Sendable { case `default`, escape, magicTap, named(Text) }
     let kind: Kind
     /// What a press does.
     public static let `default` = AccessibilityActionKind(kind: .default)
     /// Leaves what is shown, or calls off what is being done.
     public static let escape = AccessibilityActionKind(kind: .escape)
+    /// The most important thing that can be done here. There are no two fingers to tap with on a page, so it is one more action by that name.
+    public static let magicTap = AccessibilityActionKind(kind: .magicTap)
     init(kind: Kind) { self.kind = kind }
     /// One more that the view has, which goes by this name.
     public init(named name: Text) { kind = .named(name) }
@@ -28,10 +30,6 @@ public struct AccessibilityCustomContentKey: Equatable, Sendable {
     public init(_ label: LocalizedStringResource, id: String) { self.init(Text(label), id: id) }
     @_disfavoredOverload
     public init(_ label: LocalizedStringResource) { self.init(Text(label), id: label.key) }
-}
-public enum AXCustomContent {
-    /// What is important is read with the view, the rest when the user asks for more.
-    public enum Importance: UInt, Hashable, Sendable { case `default`, high }
 }
 
 extension AccessibilityAttachmentModifier {
@@ -68,9 +66,11 @@ struct SpokenDetails {
     var shortcut: (keys: KeyboardShortcut, perform: () -> Void)?
     /// What it is on the page, where the engine does not know it for a control.
     var role: String?
+    /// The values of the chart that it is.
+    var chart: ChartTable?
 
     var isEmpty: Bool {
-        level == nil && inputLabels.isEmpty && notes.isEmpty && responds == nil && point == nil && activate == nil && escape == nil && actions.isEmpty && adjust == nil && focus.isEmpty && !isKeyTarget && shortcut == nil && role == nil
+        level == nil && inputLabels.isEmpty && notes.isEmpty && responds == nil && point == nil && activate == nil && escape == nil && actions.isEmpty && adjust == nil && focus.isEmpty && !isKeyTarget && shortcut == nil && role == nil && chart == nil
     }
     /// What cannot be used can still be read.
     mutating func goOutOfUse() { (activate, escape, actions, adjust, shortcut) = (nil, nil, [], nil, nil) }
@@ -89,7 +89,7 @@ struct SpokenDetails {
         actions += other.actions
         focus += other.focus
         isKeyTarget = isKeyTarget || other.isKeyTarget
-        (shortcut, role) = (shortcut ?? other.shortcut, role ?? other.role)
+        (shortcut, role, chart) = (shortcut ?? other.shortcut, role ?? other.role, other.chart ?? chart)
     }
     /// As the page reads it (`valdi_glass/web/page_accessibility.mjs`); nil where there is nothing to say.
     var json: String? {
@@ -109,8 +109,12 @@ struct SpokenDetails {
         }
         if let role { parts["role"] = role }
         if let shortcut { parts["shortcut"] = shortcut.keys.ariaName }
-        guard !parts.isEmpty, let data = try? JSONSerialization.data(withJSONObject: parts, options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
-        return String(decoding: data, as: UTF8.self)
+        // The points of a chart are written once, and not each time that something else about it is.
+        guard !parts.isEmpty, let rest = Self.json(parts) else { return chart.map { "{\"chart\":\($0.json)}" } }
+        return chart.map { "{\"chart\":\($0.json),\(rest.dropFirst())" } ?? rest
+    }
+    static func json(_ parts: [String: Any]) -> String? {
+        (try? JSONSerialization.data(withJSONObject: parts, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) }
     }
 }
 

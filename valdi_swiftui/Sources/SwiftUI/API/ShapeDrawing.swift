@@ -199,7 +199,9 @@ extension LayoutItem {
             attributes["fillGradient"] = .string(css)
             if !isWhole { (place, path) = (laid, path.offsetBy(dx: -laid.minX, dy: -laid.minY)) }
         }
-        attributes["path"] = .numbers(path.numbers(place.size))
+        if path.segments.count == 1, case .stroked(let line, let style) = path.segments[0] {
+            attributes["path"] = .outline(Path(line.elements).numbers(place.size), style)
+        } else { attributes["path"] = .numbers(path.numbers(place.size)) }
         if isEvenOdd { attributes["fillRule"] = .string("evenodd") }
         if path.isCircularBox { attributes["squircleN"] = .number(2) }
         pass.add(elementID("shape" + purpose), "shape", place.offsetBy(dx: frame.minX, dy: frame.minY), attributes)

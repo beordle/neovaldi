@@ -8,6 +8,8 @@ struct PlannedValue {
     var parts: [_AxisPart] { made.parts }
     /// The next value, or the end of the scale: what lies between is where something centered goes.
     var next: _Datum?
+    /// The end of the last name, where there is one more line.
+    var isEnd = false
     private final class Made {
         let make: () -> [_AxisPart]
         lazy var parts = make()
@@ -69,8 +71,8 @@ extension ChartModel {
                 }
                 continue
             }
-            // Numbers end at a round one unless the app says where, dates do not unless it wants it.
-            let rounds = isAutomatic && !scale.isDate, roundsLower = isAutomatic && (group.values.roundsLower ?? rounds), roundsUpper = isAutomatic && (group.values.roundsUpper ?? rounds)
+            // Numbers end at a round one unless the app says where or nothing is marked, dates do not unless it wants it.
+            let rounds = isAutomatic && !scale.isDate && !settings.isHidden, roundsLower = isAutomatic && (group.values.roundsLower ?? rounds), roundsUpper = isAutomatic && (group.values.roundsUpper ?? rounds)
             let marks = values(group.values, &dimension.scale, low, high, Self.count(length, axis, isDate: scale.isDate), share, roundsLower, roundsUpper)
             if isAutomatic {
                 if case .values = group.values.kind {} else {
@@ -153,14 +155,21 @@ extension ChartModel {
     }
 
     private func planned(_ group: _AxisGroup, _ values: [_Datum], _ axis: Axis, _ scale: PositionScale) -> [PlannedValue] {
-        values.enumerated().map { index, datum in
+        let planned = values.enumerated().map { index, datum in
             let value = AxisValue(datum: datum, index: index, count: values.count)
             return PlannedValue(value: value, next: scale.isCategory ? nil : index + 1 < values.count ? values[index + 1] : scale.domain[1]) { group.content?(value) ?? self.usual(group, scale, axis) }
         }
+        guard scale.isCategory, let last = planned.last, last.value.datum == scale.categories.last else { return planned }
+        // Names have lines on both of their sides.
+        var end = PlannedValue(value: last.value, next: nil) {
+            last.parts.filter { part in switch part.kind { case .grid(let isCentered, _), .tick(let isCentered, _, _): !isCentered; case .label: false } }
+        }
+        end.isEnd = true
+        return planned + [end]
     }
     private func usual(_ group: _AxisGroup, _ scale: PositionScale, _ axis: Axis) -> [_AxisPart] {
         let label = _AxisPart(.label(.init(content: group.format.map { .format($0) } ?? .value)))
-        if scale.isCategory { return group.stroke == nil ? [label] : [.init(.tick(isCentered: false, .automatic, group.stroke)), label] }
+        if scale.isCategory, axis == .vertical { return group.stroke == nil ? [label] : [.init(.tick(isCentered: false, .automatic, group.stroke)), label] }
         let grid = _AxisPart(.grid(isCentered: false, group.stroke))
         return axis == .vertical ? [grid, label] : [grid, .init(.tick(isCentered: false, .automatic, group.stroke)), label]
     }

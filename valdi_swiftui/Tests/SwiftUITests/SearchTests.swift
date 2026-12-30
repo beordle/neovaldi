@@ -53,6 +53,8 @@ import Testing
         #expect(screen.texts.contains("searching false") && !screen.texts.contains("apple"))
         edit(screen, "onEditBegin")
         #expect(screen.texts.contains("searching true") && screen.texts.contains("apple"))
+        // However small what is searched is, they have the page.
+        #expect(screen.text("apple").minX < 30 && screen.text("apple").minY < 200)
         screen.send("onTap", to: "apple")
         #expect(field(screen).attributes["value"] as? String == "apple" && !screen.texts.filter { $0 == "searching true" }.isEmpty)
         screen.send("onTap", to: "stop")

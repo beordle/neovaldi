@@ -50,7 +50,15 @@ import Foundation
     /// Not nil for a `Spacer`: there is no other space around it.
     var spacer: SpacerItem? { nil }
     /// How far it wants to be from what stands beside it.
-    var spacing: ViewSpacing { ViewSpacing() }
+    final var spacing: ViewSpacing {
+        // Kept, as a size is: that of a stack is made of those in it.
+        if let wish, wish.generation == graph.layoutGeneration { return wish.spacing }
+        let spacing = computeSpacing()
+        wish = (spacing, graph.layoutGeneration)
+        return spacing
+    }
+    private var wish: (spacing: ViewSpacing, generation: Int)?
+    func computeSpacing() -> ViewSpacing { ViewSpacing() }
     /// The stack that this item is in lays out along `axis`, if it does along one: spacers and dividers follow it, also inside
     /// of a frame or a padding.
     func join(stackAlong axis: Axis?) {}
@@ -282,7 +290,7 @@ struct RenderPass {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { inner.render(frame, proposal, &pass) }
     override var priority: Double { inner.priority }
     override var zIndex: Double { inner.zIndex }
-    override var spacing: ViewSpacing { inner.spacing }
+    override func computeSpacing() -> ViewSpacing { inner.spacing }
     override func join(stackAlong axis: Axis?) { inner.join(stackAlong: axis) }
     override func trait(_ key: ObjectIdentifier) -> Any? { inner.trait(key) }
     override var transition: (any TransitionHolder)? { inner.transition }
@@ -319,6 +327,7 @@ struct RenderPass {
     }
 
     override var parts: [LayoutItem] { contents() }
+    override func computeSpacing() -> ViewSpacing { ViewSpacing(of: contents().map(\.spacing), along: nil) }
     override var tabTraits: TabTraits { contents().first?.tabTraits ?? TabTraits() }
     override var barTraits: BarTraits {
         let contents = contents()
