@@ -6,6 +6,7 @@ let package = Package(
     name: "valdi_swiftui",
     products: [
         .library(name: "SwiftUI", targets: ["SwiftUI"]),
+        .library(name: "FoundationAdditions", targets: ["FoundationAdditions"]),
         .library(name: "UniformTypeIdentifiers", targets: ["UniformTypeIdentifiers"]),
         .library(name: "CoreTransferable", targets: ["CoreTransferable"]),
         .library(name: "Combine", targets: ["Combine"]),
@@ -23,6 +24,8 @@ let package = Package(
                                                                              condition: .when(platforms: [.linux, .android, .windows, .macOS, .iOS])),
                                                  .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
+        // What Apple's Foundation has and the open one has not: texts looked up in the app's languages, and Markdown.
+        .target(name: "FoundationAdditions", swiftSettings: [.swiftLanguageMode(.v5)]),
         // Kinds of files by their identifiers, for systems that have no such module.
         .target(name: "UniformTypeIdentifiers"),
         // What can be given from one place to another, and in which forms.
@@ -36,7 +39,7 @@ let package = Package(
         // Runs in the compiler: `@Entry`, `#Preview` and `@Previewable`.
         .macro(name: "SwiftUIMacros", swiftSettings: [.swiftLanguageMode(.v5)]),
         // SwiftUI's declarations with a runtime behind them. Knows of the engine only as an `ElementBackend`.
-        .target(name: "SwiftUI", dependencies: ["Combine", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "SwiftUIMacros",
+        .target(name: "SwiftUI", dependencies: ["FoundationAdditions", "Combine", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "SwiftUIMacros",
                                                 .product(name: "FoundationNetworking", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.

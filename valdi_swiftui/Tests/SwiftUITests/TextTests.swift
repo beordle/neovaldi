@@ -113,6 +113,41 @@ import Testing
         #expect(String(localized: resource) == "1 apple" && Text(resource).text == "1 apple")
     }
 
+    /// A string catalog, by the files that the tool makes of it.
+    @Test func theTextsOfACatalog() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("catalog-\(ProcessInfo.processInfo.processIdentifier).bundle")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func unit(_ text: String) -> [String: Any] { ["stringUnit": ["state": "translated", "value": text]] }
+        func plural(_ one: String, _ other: String) -> [String: Any] { ["variations": ["plural": ["one": unit(one), "other": unit(other)]]] }
+        let catalog: [String: Any] = ["sourceLanguage": "en", "version": "1.0", "strings": [
+            "Save": ["localizations": ["de": unit("Sichern")]],
+            "Only here": [:] as [String: Any],
+            "%@ has %lld files": ["localizations": ["en": plural("%@ has one file", "%@ has %lld files"), "de": plural("Eine Datei hat %@", "%2$lld Dateien hat %1$@")]],
+            "%lld of %lld": ["localizations": ["en": ["stringUnit": ["value": "%#@done@ in %#@all@"], "substitutions": [
+                "done": ["argNum": 1, "formatSpecifier": "lld"].merging(plural("%arg part", "%arg parts")) { $1 }, "all": ["argNum": 2, "formatSpecifier": "lld"].merging(plural("a box", "%arg boxes")) { $1 }] as [String: Any]]]],
+            "MY_TITLE": ["extractionState": "manual", "localizations": ["en": unit("The \"title\""), "de": unit("Der Titel")]],
+            "device": ["localizations": ["en": ["variations": ["device": ["iphone": unit("Tap"), "mac": unit("Click")]]]]],
+        ]]
+        let file = folder.appendingPathComponent("Localizable.xcstrings"), names = folder.appendingPathComponent("names.swift")
+        try JSONSerialization.data(withJSONObject: catalog).write(to: file)
+        let tool = Process()
+        tool.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        tool.arguments = ["python3", URL(fileURLWithPath: #filePath).appendingPathComponent("../../../tools/compile_strings.py").standardizedFileURL.path, folder.path, file.path, "--swift", names.path]
+        try tool.run()
+        tool.waitUntilExit()
+        #expect(tool.terminationStatus == 0)
+        let bundle = try #require(Bundle(url: folder))
+        func say(_ key: LocalizedStringKey, _ locale: String) -> String { var values = EnvironmentValues(); values.locale = Locale(identifier: locale); return Text(key, bundle: bundle).string(in: values) }
+        #expect(say("Save", "de_DE") == "Sichern" && say("Save", "en_US") == "Save" && say("Only here", "de") == "Only here")
+        #expect(say("\("Ann") has \(1) files", "en") == "Ann has one file" && say("\("Ann") has \(4) files", "en") == "Ann has 4 files")
+        #expect(say("\("Ann") has \(1) files", "de") == "Eine Datei hat Ann" && say("\("Ann") has \(4) files", "de") == "4 Dateien hat Ann")
+        // A reader whose language the app does not have gets that of its author.
+        #expect(say("MY_TITLE", "fr_FR") == "The \"title\"" && say("\(1) of \(3)", "fr") == "1 part in 3 boxes" && say("\(2) of \(1)", "de") == "2 parts in a box")
+        #expect(say("device", "en") == "Tap")
+        #expect(try String(contentsOf: names, encoding: .utf8).contains(#"static var myTitle: LocalizedStringResource { LocalizedStringResource("MY_TITLE", defaultValue: "The \"title\"", table: "Localizable") }"#))
+    }
+
     @Test func aResourceIsShownAsAKeyIs() {
         let screen = Screen { VStack { Text(LocalizedStringResource("**B** \(1234)")); Text(LocalizedStringResource("[a](https://a.b)")) } }
         #expect(screen.texts == ["B", " 1,234", "a"] && attribute(screen, "B", "font") as? String == "system-bold 17.0")
@@ -123,7 +158,7 @@ import Testing
         #expect(Text(LocalizedStringResource("\(1.5)")).string(in: german) == "1,500000")
         #expect(Text(LocalizedStringResource("some.key", defaultValue: "**x** \(2)")).string(in: german) == "x 2")
         #expect(Text("a \(LocalizedStringResource("**b**"))").string(in: german) == "a b")
-        #expect(String(localized: "\(Text("\(1.5)"))", locale: german.locale) == "1,500000")
+        #expect(String(localized: "\(1.5, format: .number)", locale: german.locale) == "1,5")
     }
 
     @Test func aTextIsReadWithItsPicturesOrAsItsAuthorSays() {

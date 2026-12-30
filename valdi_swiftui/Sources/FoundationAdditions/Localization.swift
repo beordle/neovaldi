@@ -4,7 +4,7 @@ import Foundation
 ///
 /// They are found by the environment's locale, and read here: the bundle of a web page only knows the first language
 /// of its app, and cannot say which files it has.
-enum Localization {
+package enum Localization {
     /// What stands for a key in one language: a text, or one for each kind of number.
     private struct Table {
         var strings: [String: String] = [:]
@@ -15,7 +15,7 @@ enum Localization {
     private static let lock = NSLock()
 
     /// The text for `key`, in the singular or plural that goes with the numbers among its arguments; nil where there is none.
-    static func text(_ key: String, table: String?, bundle: Bundle?, locale: Locale, numbers: [Int64?]?) -> String? {
+    package static func text(_ key: String, table: String?, bundle: Bundle?, locale: Locale, numbers: [Int64?]?) -> String? {
         let bundle = bundle ?? .main, name = table ?? "Localizable"
         for folder in folders(of: locale) {
             guard let table = load(Place(folder: bundle.resourceURL?.appendingPathComponent("\(folder).lproj").path ?? "", table: name)) else { continue }
@@ -27,7 +27,7 @@ enum Localization {
     }
 
     /// The names that a language's folder may have, the closest first.
-    static func folders(of locale: Locale) -> [String] {
+    package static func folders(of locale: Locale) -> [String] {
         let language = locale.language, code = language.languageCode?.identifier ?? "en"
         let script = Locale.Language(identifier: language.maximalIdentifier).script?.identifier, region = language.region?.identifier
         var names: [String] = []
@@ -80,7 +80,7 @@ enum Localization {
     }
 
     /// Which form of a word goes with a number.
-    static func category(of number: Int64, in locale: Locale) -> String {
+    package static func category(of number: Int64, in locale: Locale) -> String {
         let last = abs(number % 10), lastTwo = abs(number % 100)
         switch locale.language.languageCode?.identifier ?? "en" {
         case "zh", "ja", "ko", "th", "vi", "id", "ms": return "other"

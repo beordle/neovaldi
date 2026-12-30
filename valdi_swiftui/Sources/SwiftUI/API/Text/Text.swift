@@ -96,7 +96,7 @@ public struct Text: View, Equatable, @unchecked Sendable {
 extension Text {
     @_disfavoredOverload
     nonisolated public init(_ resource: LocalizedStringResource) {
-        self.init(.localized(resource.defaultValue.key.known(as: resource.key), table: resource.table, bundle: resource.bundle.bundle))
+        self.init(.localized(LocalizedStringKey(resource.content), table: resource.table, bundle: resource.bundle.bundle))
     }
 }
 #endif
@@ -159,13 +159,6 @@ struct TextRunStyle: Equatable {
 protocol FormattedInput {
     func content(in locale: Locale) -> Text.Content
     func isSame(as other: any FormattedInput) -> Bool
-}
-extension FormatStyle {
-    /// As the reader's language writes it, unless the format says one of its own.
-    func read(in locale: Locale) -> Self {
-        let isOfTheReader = self == self.locale(.autoupdatingCurrent) || self == self.locale(.current)
-        return isOfTheReader ? self.locale(locale) : self
-    }
 }
 private struct StringInput<F: FormatStyle>: FormattedInput where F.FormatInput: Equatable, F.FormatOutput == String {
     let input: F.FormatInput, format: F

@@ -11,6 +11,17 @@ public struct InlinePresentationIntent: OptionSet, Hashable, Sendable, Codable {
     public static let strikethrough = InlinePresentationIntent(rawValue: 32), softBreak = InlinePresentationIntent(rawValue: 64), lineBreak = InlinePresentationIntent(rawValue: 128)
 }
 
+extension AttributeScopes.FoundationAttributes {
+    public enum InlinePresentationIntentAttribute: CodableAttributedStringKey { public typealias Value = InlinePresentationIntent; public static let name = "NSInlinePresentationIntent" }
+}
+extension AttributeScopes {
+    /// The attributes of Foundation that the open one lacks.
+    public struct _FoundationTextAttributes: AttributeScope { public let inlinePresentationIntent: FoundationAttributes.InlinePresentationIntentAttribute }
+}
+extension AttributeDynamicLookup {
+    public subscript<T: AttributedStringKey>(dynamicMember keyPath: KeyPath<AttributeScopes._FoundationTextAttributes, T>) -> T { self[T.self] }
+}
+
 extension AttributedString {
     public struct MarkdownParsingOptions: Sendable {
         public enum InterpretedSyntax: Hashable, Sendable { case full, inlineOnly, inlineOnlyPreservingWhitespace }
@@ -52,8 +63,8 @@ extension AttributedString {
 
     /// The distance from one line's baseline to the next one's.
     public struct LineHeight: Hashable, Sendable {
-        enum Rule: Hashable, Sendable { case variable, exact(CGFloat), multiple(CGFloat), leading(CGFloat) }
-        let rule: Rule
+        package enum Rule: Hashable, Sendable { case variable, exact(CGFloat), multiple(CGFloat), leading(CGFloat) }
+        package let rule: Rule
         /// What the fonts of the line take.
         public static var variable: LineHeight { LineHeight(rule: .variable) }
         public static var normal: LineHeight { multiple(factor: 1.2) }
@@ -68,43 +79,49 @@ extension AttributedString {
 extension String {
     /// A key with what is put into it, as `LocalizedStringKey` is for a view.
     public struct LocalizationValue: ExpressibleByStringInterpolation, Equatable, Sendable {
-        let key: LocalizedStringKey
-        public init(_ value: String) { key = LocalizedStringKey(value) }
+        package let content: LocalizedText
+        public init(_ value: String) { content = LocalizedText(value) }
         public init(stringLiteral value: String) { self.init(value) }
-        public init(stringInterpolation: LocalizedStringKey.StringInterpolation) { key = LocalizedStringKey(stringInterpolation: stringInterpolation) }
+        public init(stringInterpolation: StringInterpolation) { content = LocalizedText(stringInterpolation.parts) }
 
-        func string(_ key: String? = nil, table: String?, bundle: Bundle?, locale: Locale) -> String {
-            let text = self.key.known(as: key ?? self.key.key).text(table: table, bundle: bundle, locale)
-            guard let arguments = self.key.arguments else { return text }
-            var result = "", from = text.startIndex, next = 0
-            while let place = FormatPlace.first(in: text, from: from) {
-                result += text[from..<place.range.lowerBound]
-                from = place.range.upperBound
-                if place.isSign { result += "%"; continue }
-                let index = place.position ?? next
-                if place.position == nil { next += 1 }
-                if arguments.indices.contains(index) { result += place.string(arguments[index], locale) }
+        public struct StringInterpolation: StringInterpolationProtocol {
+            fileprivate var parts = LocalizedText.Parts()
+            public init(literalCapacity: Int, interpolationCount: Int) {}
+            public mutating func appendLiteral(_ literal: String) { parts.add(literal) }
+            public mutating func appendInterpolation(_ string: String) { parts.add(.string(string)) }
+            public mutating func appendInterpolation<T: _FormatSpecifiable>(_ value: T) { parts.add(.number(value._arg, value._number), value._specifier) }
+            public mutating func appendInterpolation<T: _FormatSpecifiable>(_ value: T, specifier: String) { parts.add(.number(value._arg, value._number), specifier) }
+            public mutating func appendInterpolation<Subject: ReferenceConvertible>(_ subject: Subject, formatter: Formatter? = nil) {
+                parts.add(.string(formatter?.string(for: subject) ?? "\(subject)"))
             }
-            return result + text[from...]
+            public mutating func appendInterpolation<Subject: NSObject>(_ subject: Subject, formatter: Formatter? = nil) {
+                parts.add(.string(formatter?.string(for: subject) ?? "\(subject)"))
+            }
+            public mutating func appendInterpolation<F: FormatStyle>(_ input: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { parts.add(.content(Formatted(input: input, format: format))) }
+            public mutating func appendInterpolation(_ attributedString: AttributedString) { parts.add(.string(String(attributedString.characters))) }
+            public mutating func appendInterpolation(_ resource: LocalizedStringResource) { parts.add(.content(resource)) }
         }
     }
     public init(localized keyAndValue: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) {
-        self = keyAndValue.string(table: table, bundle: bundle, locale: locale)
+        self = keyAndValue.content.string(table: table, bundle: bundle, locale)
     }
     public init(localized key: StaticString, defaultValue: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) {
-        self = defaultValue.string("\(key)", table: table, bundle: bundle, locale: locale)
+        self = defaultValue.content.known(as: "\(key)").string(table: table, bundle: bundle, locale)
     }
-    public init(localized resource: LocalizedStringResource) {
-        self = resource.defaultValue.string(resource.key, table: resource.table, bundle: resource.bundle.bundle, locale: resource.locale)
-    }
+    public init(localized resource: LocalizedStringResource) { self = resource.string(in: resource.locale) }
+}
+/// A value and how it is written, which follows the language of the text that it is in.
+private struct Formatted<F: FormatStyle>: TextContent, Equatable, @unchecked Sendable where F.FormatInput: Equatable, F.FormatOutput == String {
+    let input: F.FormatInput, format: F
+    func string(in locale: Locale) -> String { format.read(in: locale).format(input) }
 }
 
 /// A key and where to look it up, for whoever shows it to do so.
-public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatable, Sendable {
+public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatable, Sendable, TextContent {
     public enum BundleDescription: Equatable, @unchecked Sendable {
         case main, forClass(AnyClass), atURL(URL)
         public static func == (a: BundleDescription, b: BundleDescription) -> Bool { a.bundle == b.bundle }
-        var bundle: Bundle? {
+        package var bundle: Bundle? {
             switch self {
             case .main: .main
             case .forClass(let type): Bundle(for: type)
@@ -119,46 +136,27 @@ public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatab
     public var locale: Locale
 
     public init(_ keyAndValue: String.LocalizationValue, table: String? = nil, locale: Locale = .current, bundle: BundleDescription = .main, comment: StaticString? = nil) {
-        (key, defaultValue, self.table, self.locale, self.bundle) = (keyAndValue.key.key, keyAndValue, table, locale, bundle)
+        (key, defaultValue, self.table, self.locale, self.bundle) = (keyAndValue.content.key, keyAndValue, table, locale, bundle)
     }
     public init(_ key: StaticString, defaultValue: String.LocalizationValue, table: String? = nil, locale: Locale = .current, bundle: BundleDescription = .main, comment: StaticString? = nil) {
         (self.key, self.defaultValue, self.table, self.locale, self.bundle) = ("\(key)", defaultValue, table, locale, bundle)
     }
-    public init(stringLiteral value: String) { self.init(String.LocalizationValue(value)) }
-    public init(stringInterpolation: LocalizedStringKey.StringInterpolation) { self.init(String.LocalizationValue(stringInterpolation: stringInterpolation)) }
-}
-#endif
-
-extension AttributeScopes {
-    /// What a text view shows of an attributed string.
-    public struct SwiftUIAttributes: AttributeScope {
-        public let font: FontAttribute
-        public let foregroundColor: ForegroundColorAttribute
-        public let backgroundColor: BackgroundColorAttribute
-        public let strikethroughStyle: StrikethroughStyleAttribute
-        public let underlineStyle: UnderlineStyleAttribute
-        public let kern: KerningAttribute
-        public let tracking: TrackingAttribute
-        public let baselineOffset: BaselineOffsetAttribute
-        #if !canImport(Darwin)
-        public let inlinePresentationIntent: InlinePresentationIntentAttribute
-        #endif
-        public let foundation: FoundationAttributes
-
-        public enum FontAttribute: AttributedStringKey { public typealias Value = Font; public static let name = "SwiftUI.Font" }
-        public enum ForegroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.ForegroundColor" }
-        public enum BackgroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.BackgroundColor" }
-        public enum StrikethroughStyleAttribute: AttributedStringKey { public typealias Value = Text.LineStyle; public static let name = "SwiftUI.StrikethroughStyle" }
-        public enum UnderlineStyleAttribute: AttributedStringKey { public typealias Value = Text.LineStyle; public static let name = "SwiftUI.UnderlineStyle" }
-        public enum KerningAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.Kern" }
-        public enum TrackingAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.Tracking" }
-        public enum BaselineOffsetAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.BaselineOffset" }
-        #if !canImport(Darwin)
-        public enum InlinePresentationIntentAttribute: AttributedStringKey { public typealias Value = InlinePresentationIntent; public static let name = "NSInlinePresentationIntent" }
-        #endif
+    /// With a bundle itself in place of what describes one.
+    @_disfavoredOverload
+    public init(_ keyAndValue: String.LocalizationValue, table: String? = nil, locale: Locale = .current, bundle: Bundle, comment: StaticString? = nil) {
+        self.init(keyAndValue, table: table, locale: locale, bundle: .atURL(bundle.bundleURL), comment: comment)
     }
-    public var swiftUI: SwiftUIAttributes.Type { SwiftUIAttributes.self }
+    @_disfavoredOverload
+    public init(_ key: StaticString, defaultValue: String.LocalizationValue, table: String? = nil, locale: Locale = .current, bundle: Bundle, comment: StaticString? = nil) {
+        self.init(key, defaultValue: defaultValue, table: table, locale: locale, bundle: .atURL(bundle.bundleURL), comment: comment)
+    }
+    public init(stringLiteral value: String) { self.init(String.LocalizationValue(value)) }
+    public init(stringInterpolation: String.LocalizationValue.StringInterpolation) { self.init(String.LocalizationValue(stringInterpolation: stringInterpolation)) }
+
+    /// The text to look up, by this key.
+    package var content: LocalizedText { defaultValue.content.known(as: key) }
+    package func string(in locale: Locale) -> String { content.string(table: table, bundle: bundle.bundle, locale) }
 }
-extension AttributeDynamicLookup {
-    public subscript<T: AttributedStringKey>(dynamicMember keyPath: KeyPath<AttributeScopes.SwiftUIAttributes, T>) -> T { self[T.self] }
-}
+/// What can say its name in the app's languages.
+public protocol CustomLocalizedStringResourceConvertible { var localizedStringResource: LocalizedStringResource { get } }
+#endif
