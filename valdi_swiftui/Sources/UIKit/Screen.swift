@@ -29,6 +29,23 @@ import CoreGraphics
     }
 }
 
+/// What the user asked of the whole system, as far as a page is told.
+@MainActor public enum UIAccessibility {
+    /// Told by what shows the app.
+    public static var _settings = _Settings()
+    public struct _Settings: Equatable, Sendable {
+        public var reducesMotion = false, reducesTransparency = false, darkensColors = false, invertsColors = false, lacksColors = false, isReadAloud = false
+        public init() {}
+    }
+    public static var isReduceMotionEnabled: Bool { _settings.reducesMotion }
+    public static var isReduceTransparencyEnabled: Bool { _settings.reducesTransparency }
+    public static var isDarkerSystemColorsEnabled: Bool { _settings.darkensColors }
+    public static var isInvertColorsEnabled: Bool { _settings.invertsColors }
+    public static var shouldDifferentiateWithoutColor: Bool { _settings.lacksColors }
+    /// Known from the first control on that is pressed that way.
+    public static var isVoiceOverRunning: Bool { _settings.isReadAloud }
+}
+
 /// One of the places where the app is shown. A web page has one.
 @preconcurrency @MainActor open class UIScene: UIResponder {
     public enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }

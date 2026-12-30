@@ -91,6 +91,7 @@ import Foundation
         environment.colorScheme = shownScheme
         environment.scenePhase = scenePhase
         environment.horizontalSizeClass = sizeClass
+        environment.isWindowNarrow = sizeClass == .compact
         environment.isWindowTall = size.height > size.width
         environment.verticalSizeClass = verticalSizeClass
         environment.layoutDirection = Locale.Language(identifier: environment.locale.identifier).characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
@@ -116,6 +117,10 @@ import Foundation
     private var isTintDimmed = false
     private func updateEnvironment() {
         UIScreen.main._become(isDark: shownScheme == .dark, isContrasted: preferences.increasesContrast)
+        var settings = UIAccessibility._Settings()
+        (settings.reducesMotion, settings.reducesTransparency, settings.darkensColors) = (preferences.reducesMotion, preferences.reducesTransparency, preferences.increasesContrast)
+        (settings.invertsColors, settings.lacksColors, settings.isReadAloud) = (preferences.invertsColors, preferences.lacksColors, preferences.isAssisted)
+        UIAccessibility._settings = settings
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
         isEnvironmentOld = true
         graph.invalidateLayout()

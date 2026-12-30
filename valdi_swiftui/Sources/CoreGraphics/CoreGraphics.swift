@@ -38,6 +38,8 @@ public final class CGColor: Equatable, @unchecked Sendable {
 public final class CGContext {
     private(set) var steps: [Step] = []
     private let size: CGSize
+    /// Where the picture begins, in what is drawn.
+    private let origin: CGPoint
     private var fillColor = CGColor(red: 0, green: 0, blue: 0, alpha: 1), strokeColor = CGColor(red: 0, green: 0, blue: 0, alpha: 1)
     private var lineWidth: CGFloat = 1
     private var path: [[CGPoint]] = []
@@ -49,20 +51,23 @@ public final class CGContext {
     }
 
     /// For a picture of this size, with the origin at the top.
-    public init(_pictureOf size: CGSize) { self.size = size }
+    public convenience init(_pictureOf size: CGSize) { self.init(_pictureOf: CGRect(origin: .zero, size: size)) }
+    /// Of this part of what is drawn.
+    public init(_pictureOf part: CGRect) { (size, origin) = (part.size, part.origin) }
+    private func placed(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - origin.x, y: point.y - origin.y) }
 
     public func setFillColor(_ color: CGColor) { fillColor = color }
     public func setStrokeColor(_ color: CGColor) { strokeColor = color }
     public func setLineWidth(_ width: CGFloat) { lineWidth = width }
-    public func fill(_ rect: CGRect) { steps.append(.fill(rect, fillColor)) }
+    public func fill(_ rect: CGRect) { steps.append(.fill(CGRect(origin: placed(rect.origin), size: rect.size), fillColor)) }
     public func stroke(_ rect: CGRect) {
         let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY)]
-        steps.append(.lines([corners + corners.prefix(2)], strokeColor, width: lineWidth))
+        steps.append(.lines([(corners + corners.prefix(2)).map(placed)], strokeColor, width: lineWidth))
     }
-    public func move(to point: CGPoint) { path.append([point]) }
+    public func move(to point: CGPoint) { path.append([placed(point)]) }
     public func addLine(to point: CGPoint) {
         guard !path.isEmpty else { return }
-        path[path.count - 1].append(point)
+        path[path.count - 1].append(placed(point))
     }
     public func strokePath() {
         steps.append(.lines(path, strokeColor, width: lineWidth))
@@ -70,7 +75,7 @@ public final class CGContext {
     }
     /// `point` is the top left of the text.
     public func _drawText(_ text: String, at point: CGPoint, _ color: CGColor, size: CGFloat, weight: Int) {
-        steps.append(.text(text, point, color, size: size, weight: weight))
+        steps.append(.text(text, placed(point), color, size: size, weight: weight))
     }
 
     public func makeImage() -> CGImage? { CGImage(width: Int(size.width), height: Int(size.height), steps) }

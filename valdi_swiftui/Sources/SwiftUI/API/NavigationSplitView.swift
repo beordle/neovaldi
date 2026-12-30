@@ -32,6 +32,7 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
     @State private var opened: [Int: AnyHashable] = [:]
     struct Shown { let view: AnyView; let id = UUID() }
     @State private var stacks = [ColumnStack(), ColumnStack(), ColumnStack()]
+    @State private var side = SidebarColumn()
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.splitStyleIsProminent) private var isProminent
     @Environment(\.isWindowTall) private var isTall
@@ -55,15 +56,15 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
             let change = { (columns: NavigationSplitViewVisibility) in withAnimation(.snappy(duration: 0.35)) { visible.wrappedValue = columns } }
             let hide = { change(hasContent && !isOver ? .doubleColumn : .detailOnly) }, show = { change(hasContent && isOver && !showsContent ? .doubleColumn : .all) }
             SplitLayout(isOver: isOver) {
-                SplitColumn(width: 320, isGlass: true, isShown: showsSidebar) { NavigationStack(link: link(0, column)) { sidebar }.environment(\.sidebarToggle, SidebarToggle(isAtEnd: true, toggle: hide)) }.zIndex(2)
+                SplitColumn(width: 320, isGlass: true, isShown: showsSidebar, side: side) { NavigationStack(link: link(0, column)) { sidebar }.environment(\.sidebarToggle, SidebarToggle(isAtEnd: true, column: side, toggle: hide)) }.zIndex(2)
                 if hasContent {
                     SplitColumn(width: 320, isGlass: false, isShown: showsContent, isBehindPane: showsSidebar) {
-                        NavigationStack(link: link(1, column)) { replaced(content, 1) }.environment(\.sidebarToggle, showsSidebar ? nil : SidebarToggle(toggle: show))
+                        NavigationStack(link: link(1, column)) { replaced(content, 1) }.environment(\.sidebarToggle, showsSidebar ? nil : SidebarToggle(column: side, toggle: show)).environment(\.isInListColumn, true)
                     }.zIndex(1)
                 }
                 // Below the others, the page keeps its button, and with it its bar.
                 SplitColumn(width: nil, isGlass: false, isBehindPane: showsSidebar && !hasContent && !isOver) {
-                    NavigationStack { replaced(detail, 2) }.environment(\.sidebarToggle, shows == 0 || isOver ? SidebarToggle(toggle: show) : nil)
+                    NavigationStack { replaced(detail, 2) }.environment(\.sidebarToggle, shows == 0 || isOver ? SidebarToggle(column: side, toggle: show) : nil)
                         .overlay { if isOver, shows > 0 { Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { change(.detailOnly) }.accessibilityHidden(true) } }
                 }
             }
@@ -206,7 +207,14 @@ private struct SplitLayout: Layout {
 /// The button of a column that shows or hides the sidebar. It stands in the bar of whichever stack is there, on each of its pages.
 struct SidebarToggle {
     var isAtEnd = false
+    let column: SidebarColumn
     let toggle: () -> Void
+}
+/// The column that such a button is about. What the app shows there says whether there is to be one, for every column.
+@MainActor final class SidebarColumn {
+    fileprivate(set) weak var item: LayoutItem?
+    var hasToggle: Bool { item?.barTraits.removed.contains(.sidebarToggle) != true }
+    nonisolated init() {}
 }
 private enum SidebarToggleKey: EnvironmentKey { static var defaultValue: SidebarToggle? { nil } }
 extension EnvironmentValues { var sidebarToggle: SidebarToggle? { get { self[SidebarToggleKey.self] } set { self[SidebarToggleKey.self] = newValue } } }
@@ -228,31 +236,34 @@ struct SplitColumn<Content: View>: View {
     var isShown = true
     /// It goes on behind the pane beside it, which takes room from it as the edges of the window do.
     var isBehindPane = false
-    /// Its window has a pane with buttons, whether that shows or not.
-    var isBesidePane = true
+    /// Which is told what is in it.
+    var side: SidebarColumn?
     @ViewBuilder let content: Content
     var body: some View {
         if isGlass {
             // The sidebar is a pane that floats over what is beside it.
-            content.environment(\.isInGlassColumn, true).modifier(ColumnModifier(width: width, isGlass: true, isShown: isShown, isBehindPane: false, isBesidePane: true))
-        } else { content.modifier(ColumnModifier(width: width, isGlass: false, isShown: isShown, isBehindPane: isBehindPane, isBesidePane: isBesidePane)) }
+            content.environment(\.isInGlassColumn, true).modifier(ColumnModifier(width: width, isGlass: true, isShown: isShown, isBehindPane: false, side: side))
+        } else { content.modifier(ColumnModifier(width: width, isGlass: false, isShown: isShown, isBehindPane: isBehindPane, side: side)) }
     }
 }
 private struct ColumnModifier: PrimitiveModifier {
     let width: CGFloat?
-    let isGlass, isShown, isBehindPane, isBesidePane: Bool
+    let isGlass, isShown, isBehindPane: Bool
+    let side: SidebarColumn?
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { ColumnItem(self, inner, node) }
 }
 @MainActor private final class ColumnItem: ModifierItem<ColumnModifier> {
-    private let beside: CGFloat = 8
-    /// The width that the content asks for, where it does.
+    /// From the edges of the window to a pane.
+    private let beside: CGFloat = 10
+    /// The width that the content asks for, where it does. A pane is that wide without the room beside it.
     private var width: CGFloat? { modifier.width.map { ideal in inner.columnWidth.map { min(max($0.ideal, $0.min ?? 0), $0.max ?? .infinity) } ?? ideal } }
     private var wasHidden = false
+    override func bring() { modifier.side?.item = inner }
     override var parts: [LayoutItem] { modifier.isShown ? [inner] : [] }
     override var barTraits: BarTraits { modifier.isShown ? inner.barTraits : BarTraits() }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let height = proposal.height ?? 400
-        return CGSize(width: modifier.isShown ? width ?? proposal.width ?? 400 : 0, height: height)
+        return CGSize(width: modifier.isShown ? width.map { $0 + (modifier.isGlass ? beside : 0) } ?? proposal.width ?? 400 : 0, height: height)
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         node.note(node.children, shown: modifier.isShown ? node.children : [])
@@ -263,18 +274,18 @@ private struct ColumnModifier: PrimitiveModifier {
         let around = pass.safeArea, outer = around?.outer ?? frame
         var column = CGRect(x: frame.minX, y: outer.minY, width: frame.width, height: outer.height), room = frame
         // What the pane holds keeps off its edges also where the system takes no room from the window, and the buttons beside it stand in one line with its own.
-        let top = max(frame.minY, column.minY + 2 * beside)
-        if modifier.isBesidePane { room = CGRect(x: frame.minX, y: top + beside, width: frame.width, height: max(0, frame.maxY - top - beside)) }
+        let top = max(frame.minY, column.minY + beside)
+        room = CGRect(x: frame.minX, y: top, width: frame.width, height: max(0, frame.maxY - top))
         if modifier.isGlass {
-            column = column.insetBy(dx: beside, dy: beside)
-            room = CGRect(x: column.minX, y: top + beside, width: column.width, height: max(0, min(frame.maxY, column.maxY) - top - 2 * beside))
+            column = CGRect(x: frame.minX + beside, y: top, width: frame.width - beside, height: max(0, column.maxY - beside - top))
+            room = CGRect(x: column.minX, y: top, width: column.width, height: max(0, min(frame.maxY, column.maxY - beside) - top))
         }
         // To the edge of the window, where the column lies at it.
         if !modifier.isGlass, let around, frame.maxX >= around.inner.maxX - 0.5 { column.size.width = outer.maxX - column.minX }
         if modifier.isBehindPane { column = CGRect(x: outer.minX, y: column.minY, width: column.maxX - outer.minX, height: column.height) }
         let glass: GlassPaint? = if modifier.isGlass, case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: node.environment).paint { glass } else { nil }
         // It lies over the others, and is still the first to be read.
-        let look = glass.map { $0.attributes.merging(["borderRadius": .number(24), "squircleN": .number(4), "accessibilityPriority": .number(1)]) { $1 } } ?? [:]
+        let look = glass.map { $0.attributes.merging(["borderRadius": .number(24), "squircleN": .number(4), "accessibilityPriority": .number(1)]) { $1 } } ?? ["background": .string(Color.background.resolved(in: node.environment).css)]
         // It goes to the edge that it stands at, and comes back from there. The engine shifts to the right.
         let aside: [String: AttributeValue] = ["translationX": .number(Double(column.width + beside) * (pass.window.isMirrored ? 1 : -1))]
         pass.add(elementID(glass == nil ? "column" : "pane"), glass == nil ? "view" : "LiquidGlassView", column, look.merging(["slowClipping": .bool(true)]) { $1 }, entering: wasHidden ? aside : [:],

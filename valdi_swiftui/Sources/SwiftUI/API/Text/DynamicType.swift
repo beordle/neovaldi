@@ -8,6 +8,23 @@ public enum DynamicTypeSize: Comparable, CaseIterable, Hashable, Sendable {
 private enum DynamicTypeSizeKey: EnvironmentKey { static let defaultValue = DynamicTypeSize.large }
 extension EnvironmentValues { public var dynamicTypeSize: DynamicTypeSize { get { self[DynamicTypeSizeKey.self] } set { self[DynamicTypeSizeKey.self] = newValue } } }
 
+/// The same as older code calls it. The sizes are in the same order, so the two stand for one another.
+public enum ContentSizeCategory: Hashable, CaseIterable, Sendable {
+    case extraSmall, small, medium, large, extraLarge, extraExtraLarge, extraExtraExtraLarge
+    case accessibilityMedium, accessibilityLarge, accessibilityExtraLarge, accessibilityExtraExtraLarge, accessibilityExtraExtraExtraLarge
+    init(_ size: DynamicTypeSize) { self = Self.allCases[DynamicTypeSize.allCases.firstIndex(of: size)!] }
+    var dynamicTypeSize: DynamicTypeSize { DynamicTypeSize.allCases[Self.allCases.firstIndex(of: self)!] }
+    public var isAccessibilityCategory: Bool { dynamicTypeSize.isAccessibilitySize }
+    public static func < (lhs: Self, rhs: Self) -> Bool { lhs.dynamicTypeSize < rhs.dynamicTypeSize }
+    public static func <= (lhs: Self, rhs: Self) -> Bool { lhs.dynamicTypeSize <= rhs.dynamicTypeSize }
+    public static func > (lhs: Self, rhs: Self) -> Bool { lhs.dynamicTypeSize > rhs.dynamicTypeSize }
+    public static func >= (lhs: Self, rhs: Self) -> Bool { lhs.dynamicTypeSize >= rhs.dynamicTypeSize }
+}
+extension EnvironmentValues {
+    /// Another name for `dynamicTypeSize`: a change of the one is a change of the other.
+    public var sizeCategory: ContentSizeCategory { get { ContentSizeCategory(dynamicTypeSize) } set { dynamicTypeSize = newValue.dynamicTypeSize } }
+}
+
 extension Font.TextStyle {
     /// How large it is in points, for each size of text that a user can choose.
     func size(_ size: DynamicTypeSize) -> CGFloat {

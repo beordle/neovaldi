@@ -43,29 +43,31 @@ import Foundation
         return groups
     }
     nonisolated static let height: CGFloat = 44, gap: CGFloat = 12
-    /// One of several symbols on a pane has more room than one alone, a little less of it at the ends of the pane.
-    private static let pitch: CGFloat = 58, end: CGFloat = 4
+    /// Around a symbol on a pane, and between the rooms of two of them.
+    private static let around: CGFloat = 12, between: CGFloat = 8
     /// From the end of a pane to what is no button, as far as to the words of one.
     private static let margin: CGFloat = 16
     private static let offered = ProposedViewSize(width: nil, height: height)
     /// The items that show something, how large they are, and how wide the room is that each has, and where in it it stands.
-    private func places(_ height: CGFloat) -> [(item: LayoutItem, size: CGSize, room: CGFloat, x: CGFloat)] {
+    private typealias Place = (item: LayoutItem, size: CGSize, room: CGFloat, x: CGFloat, isSymbol: Bool)
+    private func places(_ height: CGFloat) -> [Place] {
         guard case .items(let items, let hasPane) = self else { return [] }
         let shown = items.map { ($0, $0.measure(Self.offered)) }.filter { $0.1.width > 0 }
         return shown.map { item, size in
-            guard hasPane else { return (item, size, size.width, 0) }
-            if size.width <= Self.height {
-                let room = shown.count > 1 ? Self.pitch : max(size.width, height)
-                return (item, size, room, (room - size.width) / 2)
-            }
+            guard hasPane else { return (item, size, size.width, 0, false) }
             let edges = item.dimensions(Self.offered), start = edges[explicit: HorizontalAlignment(BarButtonsStartID.self)], end = edges[explicit: HorizontalAlignment(BarButtonsEndID.self)]
+            if size.width <= Self.height {
+                // A button as large as a finger needs says how much of that it shows.
+                let first = start ?? -Self.around, last = end ?? size.width + Self.around
+                return shown.count > 1 ? (item, size, last - first + Self.between, Self.between / 2 - first, true) : (item, size, max(size.width, height), max(height - size.width, 0) / 2, true)
+            }
             let before = start.map { $0 < 1 } == true ? 0 : Self.margin, after = end.map { $0 > size.width - 1 } == true ? 0 : Self.margin
-            return (item, size, before + size.width + after, before)
+            return (item, size, before + size.width + after, before, false)
         }
     }
-    private func ends(_ places: [(item: LayoutItem, size: CGSize, room: CGFloat, x: CGFloat)]) -> (CGFloat, CGFloat) {
-        func end(_ room: CGFloat?) -> CGFloat { places.count > 1 && room == Self.pitch ? Self.end : 0 }
-        return (end(places.first?.room), end(places.last?.room))
+    private func ends(_ places: [Place]) -> (CGFloat, CGFloat) {
+        func end(_ place: Place?) -> CGFloat { places.count > 1 && place?.isSymbol == true ? Self.between / 2 : 0 }
+        return (end(places.first), end(places.last))
     }
     /// On a pane that is `height` high.
     func width(_ height: CGFloat = BarGroup.height) -> CGFloat {
@@ -73,23 +75,24 @@ import Foundation
         let places = places(height), (first, last) = ends(places)
         return places.reduce(0) { $0 + $1.room } - first - last
     }
-    func render(x: CGFloat, y: CGFloat, height: CGFloat = BarGroup.height, _ glass: GlassPaint, _ pass: inout RenderPass) {
+    func render(x: CGFloat, y: CGFloat, height: CGFloat = BarGroup.height, _ glass: GlassPaint?, _ pass: inout RenderPass) {
         guard case .items(let items, let hasPane) = self else { return }
         let places = places(height), width = width(height)
         // While a menu is open over the only one, its glass is that of the menu.
         guard width > 0, items.count > 1 || !items[0].isOpenMenu else { return }
         if hasPane { Self.pane(items[0].elementID("pane"), CGRect(x: x, y: y - height / 2, width: width, height: height), glass, &pass) }
         var x = x - ends(places).0
-        for (item, size, room, start) in places {
+        for (item, size, room, start, _) in places {
             item.render(CGRect(x: x + start, y: y - size.height / 2, width: size.width, height: size.height), Self.offered, &pass)
             x += room
         }
     }
-    static func pane(_ id: UInt32, _ place: CGRect, _ glass: GlassPaint, _ pass: inout RenderPass) {
+    static func pane(_ id: UInt32, _ place: CGRect, _ glass: GlassPaint?, _ pass: inout RenderPass) {
+        guard let glass else { return }
         pass.add(id, "LiquidGlassView", place, glass.attributes.merging(["borderRadius": .number(Double(place.height / 2)), "squircleN": .number(4), "touchEnabled": .bool(false)]) { a, _ in a })
     }
     /// Along a bar of its own: flexible room is shared, and without any the groups are spread evenly.
-    static func renderRow(_ groups: [BarGroup], in frame: CGRect, y: CGFloat, height: CGFloat, _ glass: GlassPaint, _ pass: inout RenderPass) {
+    static func renderRow(_ groups: [BarGroup], in frame: CGRect, y: CGFloat, height: CGFloat, _ glass: GlassPaint?, _ pass: inout RenderPass) {
         let shown = groups.filter { if case .items = $0 { $0.width(height) > 0 } else { true } }
         let flexible = shown.count { if case .gap(true) = $0 { true } else { false } }
         guard flexible > 0 else {
@@ -118,26 +121,37 @@ import Foundation
     let node: _ViewNode
     /// That of the bar at the top, and that of the one at the bottom.
     private let environment, lowEnvironment: EnvironmentValues
+    /// And that of the buttons at the top, which stand on glass over whatever the page is filled with.
+    private let glassEnvironment: EnvironmentValues
     init(page: LayoutItem, traits: BarTraits, mode: ToolbarTitleDisplayMode, state: PageState, back: (() -> Void)?, node: _ViewNode) {
         (self.page, self.traits, self.mode, self.state, self.back, self.node) = (page, traits, mode, state, back, node)
         var top = node.environment, low = node.environment
         if let scheme = traits.looks[.navigation]?.colorScheme { top.colorScheme = scheme }
         if let scheme = traits.looks[.bottom]?.colorScheme { low.colorScheme = scheme }
-        (environment, lowEnvironment) = (top, low)
+        var onGlass = top
+        if traits.looks[.navigation]?.colorScheme == nil, traits.looks[.navigation]?.paint(in: top) == nil, let isDark = traits.isOnDark { onGlass.colorScheme = isDark ? .dark : .light }
+        (environment, lowEnvironment, glassEnvironment) = (top, low, onGlass)
     }
 
     /// The row of its buttons, and the room below it.
     private var row: CGFloat { BarGroup.height }
-    private let below: CGFloat = 10, margin: CGFloat = 16
+    private let below: CGFloat = 10
+    /// From the edges of the bar to its buttons: in a wide window they stand closer to them, and as close as its panes do.
+    private var margin: CGFloat { environment.horizontalSizeClass == .regular && !environment.isInSheet ? 10 : 16 }
+    /// And to the large title, and from that to what is below it.
+    private static let belowTitle: CGFloat = 8
+    private func titleMargin(_ width: CGFloat) -> CGFloat { width >= 414 ? 20 : 16 }
     private var overhead: CGFloat { environment.isInSheet ? 16 : 0 }
     private var bar: CGFloat { overhead + row + below }
+    /// Where an inspector beside the page begins, which goes on under the bar: no large title takes room from it.
+    var inspectorTop: CGFloat { min(top, bar) }
     private var graph: ViewGraph { page.graph }
 
     private func entries(_ sides: ToolbarItemPlacement.Side...) -> [BarEntry] {
-        traits.items.filter { sides.contains($0.placement.side) && !($0.isSidebarToggle && traits.removed.contains(.sidebarToggle)) }.map { entry in
+        traits.items.filter { sides.contains($0.placement.side) && !($0.isSidebarToggle && (traits.removed.contains(.sidebarToggle) || environment.sidebarToggle?.column.hasToggle == false)) }.map { entry in
             var entry = entry
             let isLow = switch entry.placement.side { case .bottom, .status, .keyboard: true; default: false }
-            entry.colorScheme = traits.looks[isLow ? .bottom : .navigation]?.colorScheme
+            entry.colorScheme = isLow ? traits.looks[.bottom]?.colorScheme : glassEnvironment.colorScheme == node.environment.colorScheme ? nil : glassEnvironment.colorScheme
             return entry
         }
     }
@@ -193,26 +207,34 @@ import Foundation
         if hasLowSearch { return row + max(traits.search!.height - SearchTraits.height, 0) + 8 }
         return low.isEmpty ? 0 : graph.isEditingText ? row : row + 8
     }
-    private func glass(_ environment: EnvironmentValues) -> GlassPaint {
+    /// The buttons in a column of glass stand on that.
+    private func glass(_ environment: EnvironmentValues) -> GlassPaint? {
+        if environment.isInGlassColumn { return nil }
         guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { fatalError("Glass is glass") }
         return glass
     }
 
-    func show(_ frame: CGRect, _ pass: inout RenderPass) {
+    /// What all of a page but its bar lies in, where that is wider than the page.
+    struct Room { let frame: CGRect; let attributes: [String: AttributeValue]; let handlers: [String: Element.Handler] }
+    /// The bar goes on over what is `besides` the page.
+    func show(_ frame: CGRect, besides: CGFloat, in place: Room?, _ pass: inout RenderPass, ground: (inout RenderPass) -> Void) {
         // Those that a search or a hidden bar leaves no room are there all the same: what they present stays, whenever it came.
         for entry in entries(.leading, .middle, .trailing, .overflow, .title, .subtitle, .largeTitle, .largeSubtitle, .bottom, .status) { _ = entry.parts }
         let top = top, room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(frame.height - top - bottom, 0))
         let offered = ProposedViewSize(room.size), size = page.measure(offered), around = pass.safeArea
         state.container.size = room.size
-        pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
         // With a background of its own the bar is no place to go on under.
         let look = traits.looks[.navigation] ?? BarLook(), isOpen = top > 0 && look.paint(in: environment) == nil
         let under = isOpen ? UnderBar(title: titleHeight, drawTitle: { drawTitleRoom(in: $0, &$1) }, scrolled: isLarge && !isOnlySearch ? { collapse($0) } : nil) : nil
-        pass.underBar = under
-        page.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
-        pass.underBar = nil
-        traits.search?.suggestions?.render(room, offered, &pass)
-        pass.safeArea = around
+        func content(_ pass: inout RenderPass) {
+            ground(&pass)
+            (pass.safeArea, pass.underBar) = (SafeArea(inner: room, outer: around?.outer ?? frame), under)
+            page.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
+            pass.underBar = nil
+            traits.search?.suggestions?.render(room, offered, &pass)
+            pass.safeArea = around
+        }
+        if let place { pass.add(page.elementID("page room"), "view", place.frame, place.attributes, handlers: place.handlers, children: content) } else { content(&pass) }
         let low = low
         if bottom > 0, let paint = traits.looks[.bottom]?.paint(in: lowEnvironment) {
             let height = max(around?.outer.maxY ?? frame.maxY, frame.maxY) - (frame.maxY - bottom)
@@ -237,9 +259,9 @@ import Foundation
         var attributes: [String: AttributeValue] = ["accessibilityCategory": .string("navigation-bar")]
         if let title { attributes["accessibilityLabel"] = .string(title) }
         // What goes on under the bar is not touched through it: a finger on the bar moves the sheet that it is in, not the page.
-        pass.add(page.elementID("navigation bar"), "view", CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height), attributes, handlers: ["onTap": { _ in }]) {
+        pass.add(page.elementID("navigation bar"), "view", CGRect(x: frame.minX, y: frame.minY, width: frame.width + besides, height: height), attributes, handlers: ["onTap": { _ in }]) {
             if isOnlySearch || top == searchHeight { return drawSearch(CGRect(x: 0, y: height - searchHeight, width: frame.width, height: searchHeight), &$0) }
-            showRow(CGSize(width: frame.width, height: height), &$0)
+            showRow(CGSize(width: frame.width + besides, height: height), end: besides > 0 ? 2 * margin : margin, &$0)
             if searchPlace == .fixedDrawer { drawSearch(CGRect(x: 0, y: height - searchHeight, width: frame.width, height: searchHeight), &$0) }
             if !isTaken { drawTitleRoom(in: CGRect(x: 0, y: bar, width: frame.width, height: titleHeight), &$0) }
         }
@@ -277,10 +299,10 @@ import Foundation
         drawSearch(CGRect(x: left - margin, y: end - height - scopes, width: right - left + 2 * margin, height: height + scopes), onGlass: true, &pass)
     }
 
-    private func showRow(_ size: CGSize, _ pass: inout RenderPass) {
-        let line = overhead + row / 2, glass = glass(environment)
-        let whole = size.width
-        var left = margin, right = whole - margin
+    private func showRow(_ size: CGSize, end: CGFloat, _ pass: inout RenderPass) {
+        let line = overhead + row / 2, glass = glass(glassEnvironment)
+        var left = margin, right = size.width - end
+        let middle = (left + right) / 2
         if let back {
             let place = CGRect(x: left, y: line - row / 2, width: row, height: row), icon = CGRect(x: 5.5, y: 7.3, width: 30, height: 30)
             BarGroup.pane(page.elementID("back pane"), place, glass, &pass)
@@ -288,7 +310,7 @@ import Foundation
                      handlers: ["onTap": { _ in back() }]) {
                 $0.add(page.elementID("back icon"), "shape", icon, [
                     "path": .numbers(SymbolDrawing.path(iconOutlines["chevronLeft"]!, in: CGRect(origin: .zero, size: icon.size)).numbers(icon.size)),
-                    "strokeColor": .string(Color.primary.resolved(in: environment).css), "strokeWidth": .number(2.6), "strokeCap": .string("round"), "strokeJoin": .string("round"),
+                    "strokeColor": .string(Color.primary.resolved(in: glassEnvironment).css), "strokeWidth": .number(2.6), "strokeCap": .string("round"), "strokeJoin": .string("round"),
                 ])
             }
             left = place.maxX + BarGroup.gap
@@ -315,7 +337,7 @@ import Foundation
         let room = max(right - left, 0), isLeading = mode == .inlineLarge || traits.role?.isEditor == true
         /// In the middle where that is free, else between the buttons.
         func place(_ size: CGSize, y: CGFloat) -> CGRect {
-            let width = min(size.width, room), x = isLeading ? left : max(min(whole / 2, right - width / 2), left + width / 2) - width / 2
+            let width = min(size.width, room), x = isLeading ? left : max(min(middle, right - width / 2), left + width / 2) - width / 2
             return CGRect(x: x, y: y - size.height / 2, width: width, height: size.height)
         }
         let principal = entries(.middle, .title).flatMap(\.parts)
@@ -357,14 +379,14 @@ import Foundation
         pass.add(page.elementID(purpose), "label", place, ["value": .string(text), "font": .string(font.attribute), "numberOfLines": .number(1), "color": .string(color.resolved(in: environment).css)], entering: entering)
     }
     private func drawLargeTitle(in frame: CGRect, _ pass: inout RenderPass) {
-        let room = max(frame.width - 2 * margin, 0), offered = ProposedViewSize(width: room, height: nil), own = entries(.largeTitle).flatMap(\.parts)
+        let margin = titleMargin(frame.width), room = max(frame.width - 2 * margin, 0), offered = ProposedViewSize(width: room, height: nil), own = entries(.largeTitle).flatMap(\.parts)
         for item in own {
             let size = item.measure(offered)
-            item.render(CGRect(x: frame.minX + margin, y: frame.minY + (52 - size.height) / 2, width: size.width, height: size.height), offered, &pass)
+            item.render(CGRect(x: frame.minX + margin, y: frame.minY + 52 - Self.belowTitle - size.height, width: size.width, height: size.height), offered, &pass)
         }
         if own.isEmpty, let title {
             let size = measure(title, .largeTitle.bold())
-            label("large title", title, .largeTitle.bold(), .primary, CGRect(x: frame.minX + margin, y: frame.minY + (52 - size.height) / 2, width: min(size.width, room), height: size.height), [:], &pass)
+            label("large title", title, .largeTitle.bold(), .primary, CGRect(x: frame.minX + margin, y: frame.minY + 52 - Self.belowTitle - size.height, width: min(size.width, room), height: size.height), [:], &pass)
         }
         if let item = entries(.largeSubtitle).flatMap(\.parts).first {
             let size = item.measure(offered)

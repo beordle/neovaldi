@@ -87,14 +87,17 @@ open class UIGraphicsImageRendererFormat: UIGraphicsRendererFormat {
 }
 public final class UIGraphicsImageRenderer: NSObject {
     nonisolated(unsafe) static var current: [CGContext] = []
-    private let size: CGSize
-    public init(size: CGSize) { self.size = size }
-    public init(size: CGSize, format: UIGraphicsImageRendererFormat) {
+    private let bounds: CGRect
+    public convenience init(size: CGSize) { self.init(bounds: CGRect(origin: .zero, size: size)) }
+    public convenience init(size: CGSize, format: UIGraphicsImageRendererFormat) { self.init(bounds: CGRect(origin: .zero, size: size), format: format) }
+    /// For a picture of this part of what is drawn.
+    public init(bounds: CGRect) { self.bounds = bounds }
+    public init(bounds: CGRect, format: UIGraphicsImageRendererFormat) {
         precondition(format.scale == 1, "Pictures are made with one pixel to a point")
-        self.size = size
+        self.bounds = bounds
     }
     public func image(actions: (UIGraphicsImageRendererContext) -> Void) -> UIImage {
-        let context = CGContext(_pictureOf: size)
+        let context = CGContext(_pictureOf: bounds)
         Self.current.append(context)
         defer { Self.current.removeLast() }
         actions(UIGraphicsImageRendererContext(context))

@@ -46,9 +46,9 @@ import Testing
         #expect(arrows(Screen(Self.phone) { Page() }) == 2)
     }
     @Test func theSidebarKeepsWhatIsInItOffItsEdge() throws {
-        let screen = Screen(Self.wide) { Deep() }, pane = try #require(screen.all.first { $0.name == "LiquidGlassView" && $0.frame.width == 304 })
+        let screen = Screen(Self.wide) { Deep() }, pane = try #require(screen.all.first { $0.name == "LiquidGlassView" && $0.frame.width == 320 })
         let button = try #require(screen.all.first { $0.attributes["accessibilityLabel"] as? String == "边栏" })
-        #expect(button.place.minY >= pane.place.minY + 8)
+        #expect(button.place.minY == pane.place.minY && button.place.maxX == pane.place.maxX - 10)
         // The buttons of the page beside it stand in one line with it.
         let beside = Screen(Self.wide) { NavigationSplitView { Text(verbatim: "side") } detail: { Text(verbatim: "page").toolbar { Button("Go") {} } } }
         let middles = try ["边栏", "Go"].map { name in try #require(beside.all.first { $0.attributes["accessibilityLabel"] as? String == name }).place.midY }
@@ -65,12 +65,12 @@ import Testing
             }
         }
         // What stands there keeps off the sidebar.
-        #expect(screen.boxes(.blue).map { [$0.minX, $0.maxX] } == [[320, 1000]])
-        #expect(screen.boxes(.green).map(\.minX) == [320])
+        #expect(screen.boxes(.blue).map { [$0.minX, $0.maxX] } == [[330, 1000]])
+        #expect(screen.boxes(.green).map(\.minX) == [330])
         // What scrolls, and what is to go on, does so to the edge of the window.
         #expect(screen.all.filter { $0.name == "scroll" }.map(\.place).filter { $0.maxX == 1000 }.map(\.minX) == [0, 0])
         let red = screen.boxes(.red).filter { $0.height == 100 }
-        #expect(red.contains { $0.minX == 320 && $0.maxX == 1000 } && red.contains { $0.maxX == 320 })
+        #expect(red.contains { $0.minX == 330 && $0.maxX == 1000 } && red.contains { $0.maxX == 330 })
     }
     @Test(arguments: 0..<5) func whatGoesOnBehindTheSidebarMayBeInOthers(_ kind: Int) {
         let picture = Color.red.frame(height: 100).clipped().backgroundExtensionEffect()
@@ -87,7 +87,7 @@ import Testing
                 }.ignoresSafeArea(edges: .top)
             }
         }
-        #expect(screen.boxes(.red).filter { $0.height == 100 }.contains { $0.maxX == 320 })
+        #expect(screen.boxes(.red).filter { $0.height == 100 }.contains { $0.maxX == 330 })
         // The engine is told of what goes beyond what it is in, all the way out to what clips.
         var inner = screen.all.first { $0.attributes["scaleX"] as? Double == -1 }?.parent
         while let there = inner, let around = there.parent, around.attributes["slowClipping"] as? Bool != true, around.name != "scroll" {
@@ -124,7 +124,7 @@ import Testing
         screen.send("onTap", to: "go")
         #expect(screen.texts.contains("page 5") && screen.texts.contains("go"))
         // A tap on the page puts it away.
-        let pane = try #require(screen.all.first { $0.name == "LiquidGlassView" && $0.frame.width == 304 }).place
+        let pane = try #require(screen.all.first { $0.name == "LiquidGlassView" && $0.frame.width == 320 }).place
         #expect(screen.touched(at: CGPoint(x: pane.midX, y: 1000)).contains { $0.place == pane })
         let outside = try #require(screen.touched(at: CGPoint(x: 700, y: 1000)).last { $0.attributes["onTap"] != nil })
         screen.session.event(element: outside.id, name: "onTap", arguments: "[{}]")
@@ -233,7 +233,7 @@ import Testing
                         .alert(Text(verbatim: "a"), isPresented: .constant(shown.alert)) {}.sheet(isPresented: .constant(shown.sheet)) { Text(verbatim: "s") }
                 }
             }
-            return screen.all.first { $0.name == "LiquidGlassView" && $0.place.width == 304 }?.attributes["bevelWidth"] as? Double ?? -1
+            return screen.all.first { $0.name == "LiquidGlassView" && $0.place.width == 320 }?.attributes["bevelWidth"] as? Double ?? -1
         }
         #expect(bevel { _ in } > 0 && bevel { $0.dialog = true } > 0 && bevel { $0.popover = true } > 0)
         #expect(bevel { $0.alert = true } == 0 && bevel { $0.sheet = true } == 0)
@@ -249,5 +249,20 @@ import Testing
             var body: some View { NavigationSplitView(preferredCompactColumn: $column) { List([1], id: \.self, selection: $id) { Text(verbatim: "row \($0)") } } detail: { Text(verbatim: "detail") } }
         }
         #expect(!Screen(Self.phone) { Told() }.texts.contains("detail"))
+    }
+    /// Measured of iOS 26: the symbol of a row is in the middle of 24 points that begin 16 from its card, and its title 16 behind them.
+    @Test func onAPhoneTheSidebarIsAPageOfCards() {
+        struct Columns: View { @State var chosen: Int?; var isPlain = false
+            var body: some View { NavigationSplitView {
+                List(0..<3, id: \.self, selection: $chosen) { NavigationLink(value: $0) { Label("row", systemImage: "circle") } }.modifier(Plain(isOn: isPlain))
+            } detail: { Color.red } } }
+        struct Plain: ViewModifier { let isOn: Bool; func body(content: Content) -> some View { if isOn { content.listStyle(.insetGrouped) } else { content } } }
+        func parts(_ isPlain: Bool) -> (title: CGFloat, icon: CGRect) {
+            let screen = Screen(CGSize(width: 402, height: 874)) { Columns(isPlain: isPlain) }
+            return (screen.all.first { $0.attributes["value"] as? String == "row" }!.place.minX, screen.all.first { $0.name == "shape" }!.place)
+        }
+        let own = parts(false), chosen = parts(true)
+        #expect(abs(own.title - 72) < 0.5 && abs(own.icon.midX - 44) < 0.5 && abs(chosen.title - 76) < 0.5)
+        #expect(own.icon.width > chosen.icon.width * 1.2)
     }
 }

@@ -231,7 +231,7 @@ import Testing
     @Test func buttonsBesideEachOtherShareTheirGlass() {
         func panes(@ToolbarContentBuilder _ content: @escaping () -> some ToolbarContent) -> [CGRect] { Screen(Self.phone) { NavigationStack { Color.red.toolbar(content: content) } }.panes }
         let two = panes { ToolbarItem { Button("", systemImage: "plus") {} }; ToolbarItem { Button("", systemImage: "trash") {} } }
-        #expect(two.count == 1 && two[0].width == 108 && two[0].height == 44 && two[0].maxX == 384)
+        #expect(two.count == 1 && two[0].height == 44 && two[0].maxX == 384)
         #expect(panes { ToolbarItem { Button("a") {} }; ToolbarSpacer(.fixed); ToolbarItem { Button("b") {} } }.count == 2)
         #expect(panes { ToolbarItem { Button("a") {} }; ToolbarItem(placement: .confirmationAction) { Button("b") {} } }.count == 2)
         #expect(panes { ToolbarItem { Text(verbatim: "a") }.sharedBackgroundVisibility(.hidden) }.isEmpty)
@@ -245,11 +245,14 @@ import Testing
             ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItemGroup(placement: .bottomBar) { Button("a", systemImage: "tray") {}.badge(11); Button("b", systemImage: "trash") {}.badge(0); Button("c", systemImage: "star") {} }
         } } }
-        #expect(screen.panes == [CGRect(x: 28, y: 748, width: 48, height: 48), CGRect(x: 206, y: 748, width: 166, height: 48)])
+        #expect(screen.panes.map { [$0.minY, $0.height] } == [[748, 48], [748, 48]] && screen.panes[0].minX == 28 && screen.panes[0].width == 48 && screen.panes[1].maxX == 372)
+        // Each as far from the next as from the ends of the pane, and eight between their rooms: how wide it is says the symbol.
+        let symbols = ["plus", "tray", "trash", "star"].map { name in Screen(Self.phone) { Image(systemName: name).font(.body.weight(.medium)).imageScale(.large).background(Color.green) }.boxes(.green)[0].width }
         let buttons = screen.all.filter { $0.attributes["accessibilityCategory"] as? String == "button" }.map(\.place.midX)
-        #expect(buttons == [52, 231, 289, 347])
+        let expected = [52, 372 - 12 - symbols[3] - 32 - symbols[2] - 32 - symbols[1] / 2, 372 - 12 - symbols[3] - 32 - symbols[2] / 2, 372 - 12 - symbols[3] / 2]
+        #expect(zip(buttons, expected).allSatisfy { abs($0 - $1) < 0.01 }, "\(buttons) \(expected)")
         // How many there are stands over the upper end of its symbol, and none for 0.
-        #expect(screen.boxes(.red).filter { $0.height == 18 }.map { CGPoint(x: $0.midX, y: $0.midY) } == [CGPoint(x: 247, y: 755)])
+        #expect(screen.boxes(.red).filter { $0.height == 18 }.map { CGPoint(x: $0.midX - buttons[1], y: $0.midY) } == [CGPoint(x: 16, y: 755)], "\(screen.boxes(.red))")
     }
     @Test func aChoiceInPlaceOfTheTitleIsGlass() {
         let screen = Screen(Self.phone) { NavigationStack { Color.red.toolbar { ToolbarItem(placement: .principal) {

@@ -193,18 +193,28 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         var traits = BarTraits()
         traits.hidesTabBar = pages.last?.traits.hidesTabBar
         traits.looks[.tab] = pages.last?.traits.looks[.tab]
+        // And a column how wide the page wants it.
+        traits.columnWidth = pages.last?.traits.columnWidth ?? pages.first?.traits.columnWidth
+        // A split view asks whether there is to be a button for its sidebar.
+        if pages.contains(where: { $0.traits.removed.contains(.sidebarToggle) }) { traits.removed = [.sidebarToggle] }
         traits.isStack = true
         return traits
     }
     /// The page that shows is asked first, and those under it for what that leaves open.
     override var presentationTraits: PresentationTraits { pages.reversed().reduce(PresentationTraits()) { $0.over($1.item.presentationTraits) } }
-    private func bar(_ page: Page, _ index: Int) -> NavigationBar {
+    private func bar(_ page: Page, _ index: Int, _ inspector: InspectorColumn? = nil) -> NavigationBar {
         let state = states[ObjectIdentifier(page.item)] ?? PageState(graph)
         (page.item.bare as? OverlapItem)?.node?.container = state.container
         states[ObjectIdentifier(page.item)] = state
         let back: (() -> Void)? = page.traits.hidesBack == true || page.traits.isStack ? nil : index > 0 ? { [weak self] in self?.leave(index) } : node.view.outerBack
         var traits = page.traits
         if index == 0, traits.search == nil { traits.search = node.view.search?.read?() }
+        if var beside = inspector?.barTraits {
+            let items = traits.items + beside.items
+            beside.fill(from: traits)
+            beside.items = items
+            traits = beside
+        }
         return NavigationBar(page: page.item, traits: traits, mode: page.mode, state: state, back: back, node: node)
     }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
@@ -224,6 +234,17 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
             state.value.unmount()
             return false
         }
+        let around = pass.safeArea, hasInspector = pass.inspector != nil, inspector = pass.inspector?.column, all = frame
+        var frame = frame
+        pass.inspector = nil
+        let besides = inspector?.part(&frame, &pass) ?? 0
+        if let inspector {
+            // Below the pages, over which their bars go on.
+            let top = bar(pages[pages.count - 1], pages.count - 1, inspector).inspectorTop
+            inspector.render(CGRect(x: frame.maxX, y: all.minY + top, width: besides, height: max(all.height - top, 0)), around: around, isUnderBar: top > 0, &pass)
+        }
+        defer { pass.safeArea = around }
+        defer { inspector?.drawLine(at: frame.maxX, frame, around: around, &pass) }
         // A page covers the one before it, with what lies beside the safe area where the stack touches that.
         var whole = frame
         if let safe = pass.safeArea {
@@ -251,17 +272,23 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
             if index > 0 { handlers["onTap"] = { _ in } }
             let canSwipe = isLast && page.traits.hidesBack != true && (index > 0 || node.view.outerBack != nil && !page.traits.isStack)
             if canSwipe, index > 0 { handlers["onDrag"] = { [weak self] in self?.swipe($0) } }
-            pass.add(page.item.elementID("page"), "view", whole, attributes, handlers: handlers, entering: index > 0 ? ["translationX": .number(Double(whole.width))] : [:],
+            // Where its bar goes on over a column beside it, only the rest of it lies on the page below.
+            var place = whole, room: NavigationBar.Room?
+            if hasInspector {
+                let ground = attributes.removeValue(forKey: "background").map { ["background": $0] } ?? [:]
+                room = NavigationBar.Room(frame: CGRect(origin: .zero, size: whole.size), attributes: ground, handlers: handlers)
+                (handlers, place.size.width) = ([:], whole.width + besides)
+            }
+            pass.add(page.item.elementID("page"), "view", place, attributes, handlers: handlers, entering: index > 0 ? ["translationX": .number(Double(whole.width))] : [:],
                      leaving: isLast && index > 0 ? Element.Leaving(attributes: ["translationX": .number(Double(whole.width))], animation: .push, owner: page.node ?? node) : nil) { shown in
-                let bar = bar(page, index)
-                if let (view, owner) = page.traits.ground, let ground = states[ObjectIdentifier(page.item)]?.ground {
+                bar(page, index, inspector).show(inside, besides: besides, in: room, &shown) { [states] shown in
+                    guard let (view, owner) = page.traits.ground, let ground = states[ObjectIdentifier(page.item)]?.ground else { return }
                     // To the edges of the window, under all that is on the page.
                     let safe = shown.safeArea
                     shown.safeArea = nil
                     ground.item(view, .center, owner).render(CGRect(origin: .zero, size: whole.size), ProposedViewSize(whole.size), &shown)
                     shown.safeArea = safe
                 }
-                bar.show(inside, &shown)
                 if !isLast { for index in shown.elements.indices { shown.elements[index].giveUpFocus() } }
                 // Some views are only made, or chosen, once their place is known.
                 if !page.item.barTraits.hasSameBar(as: page.traits) { graph.layOutAgain() }

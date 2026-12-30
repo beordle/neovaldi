@@ -140,8 +140,8 @@ import Testing
     let backend = RecordingBackend()
     let clock = TestClock()
     let session: HostingSession
-    init<V: View>(_ size: CGSize = CGSize(width: 200, height: 400), @ViewBuilder _ view: @escaping () -> V) {
-        session = HostingSession(size: size, backend: backend, now: { [clock] in clock.time }) { view().environment(\.locale, Locale(identifier: "zh_CN")) }
+    init<V: View>(_ size: CGSize = CGSize(width: 200, height: 400), safeArea: EdgeInsets = EdgeInsets(), @ViewBuilder _ view: @escaping () -> V) {
+        session = HostingSession(size: size, safeArea: safeArea, backend: backend, now: { [clock] in clock.time }) { view().environment(\.locale, Locale(identifier: "zh_CN")) }
         session.update()
     }
     var all: [RecordingBackend.Node] {

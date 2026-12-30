@@ -292,6 +292,15 @@ import Testing
         #expect(abs(screen.boxes(.red)[0].width - 10 * 23 / 17) < 0.01)
     }
 
+    /// The older name of the same size, with cases of its own.
+    @Test func theSizeOfTextHasTwoNames() {
+        struct Named: View { @Environment(\.sizeCategory) private var size; var body: some View { Text(verbatim: "\(size) \(size.isAccessibilityCategory)") } }
+        #expect(Screen { Named().dynamicTypeSize(.accessibility2) }.texts == ["accessibilityLarge true"])
+        #expect(Screen { Named().environment(\.sizeCategory, .small) }.texts == ["small false"])
+        #expect(attribute(Screen { Text("a").environment(\.sizeCategory, .extraExtraExtraLarge) }, "a", "font") as? String == "system 23.0")
+        #expect(ContentSizeCategory.allCases.count == DynamicTypeSize.allCases.count && ContentSizeCategory.large < .accessibilityMedium)
+    }
+
     @Test func picturesStandInTheText() {
         let screen = Screen { Text("a \(Image(systemName: "star")) b").font(Self.ten) }
         #expect(screen.texts.filter { ["a ", " b"].contains($0) } == ["a ", " b"])
