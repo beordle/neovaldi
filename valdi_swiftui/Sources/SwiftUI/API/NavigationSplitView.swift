@@ -177,6 +177,8 @@ private enum SplitStyleKey: EnvironmentKey { static let defaultValue: Bool? = ni
 private enum WindowTallKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     var columnLink: ColumnLink? { get { self[ColumnLinkKey.self] } set { self[ColumnLinkKey.self] = newValue } }
+    /// On a page of a stack, also where links open in the column beside it.
+    var isOnPage: Bool { stack != nil || columnLink != nil }
     var columnStack: ColumnStack? { get { self[ColumnStackKey.self] } set { self[ColumnStackKey.self] = newValue } }
     /// Whether the window is higher than wide.
     var isWindowTall: Bool { get { self[WindowTallKey.self] } set { self[WindowTallKey.self] = newValue } }

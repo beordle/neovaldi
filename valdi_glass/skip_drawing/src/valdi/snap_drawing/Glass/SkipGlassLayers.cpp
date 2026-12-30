@@ -439,6 +439,7 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder)
     bindAnimatedFloat(binder, "edrSpecularGain", &SkipOpticalState::edr_specular_gain);
     bindAnimatedFloat(binder, "glassRoughness", &SkipOpticalState::roughness);
     bindAnimatedFloat(binder, "glassBodyInset", &SkipOpticalState::body_inset);
+    bindAnimatedFloat(binder, "mergeRadius", &SkipOpticalState::merge_radius);
 
     binder.bindColorAttribute(
         STRING_LITERAL("glassTint"),

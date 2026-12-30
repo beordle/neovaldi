@@ -162,7 +162,7 @@ struct alignas(16) GlassInstance {
     float rim_intensity;               // Fresnel specular edge highlight strength
     float saturation;                  // 3x4 linear vibrancy saturation boost (e.g. 1.25..1.6)
     float squircle_n;                  // continuous curvature exponent (~4.0)
-    uint32_t merge_group;              // elements sharing merge_group > 0 smoothly fuse (smin)
+    uint32_t merge_group;              // elements sharing merge_group > 0 flow together, see merge_radius
     float inner_bevel_width;           // narrow inner bevel for crisp specular rim & caustic (e.g. 4..8)
     float vibrancy_lift;               // linear luminance lift bias in 3x4 color matrix (e.g. 0.01..0.04)
     float edr_specular_gain;           // EDR specular headroom multiplier (>1.0 glows on XDR)
@@ -174,6 +174,8 @@ struct alignas(16) GlassInstance {
     float roughness = 0.0f;            // of the face: 0 polished, 1 ground glass, which scatters what is behind it and shows its grain
     float body_inset = 0.0f;           // its body (tint, blur, roughness) comes in over this many points from the edge, which is left bare
     uint32_t corners = 0;
+    float merge_radius = 16.0f;        // of the fillet between it and the others of its merge_group
+    uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
 };
 
 // The material part of the flags: what a glass is made of, without where it sits.

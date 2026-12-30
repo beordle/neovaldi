@@ -151,7 +151,10 @@ import Foundation
         switch search.place {
         case .drawer(let isAlways): return isAlways ? .fixedDrawer : .drawer
         case .principal: return .middle
-        case .automatic, .toolbar: return isWide ? .trailing : environment.isInTabs ? .drawer : .bottom
+        case .automatic, .toolbar:
+            // Beside other columns it is above what it searches.
+            if isWide { return environment.columnLink != nil ? .drawer : .trailing }
+            return environment.isInTabs ? .drawer : .bottom
         }
     }
     /// While the user searches at the top, the field takes the place of the title and the buttons.

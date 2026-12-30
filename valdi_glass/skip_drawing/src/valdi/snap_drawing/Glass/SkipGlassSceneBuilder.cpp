@@ -536,6 +536,7 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     g.saturation = 1.0f + (opt.saturation - 1.0f) * effOpacity;
     g.squircle_n = opt.squircle_n;
     g.merge_group = opt.merge_group;
+    g.merge_radius = space.length(std::max(opt.merge_radius, 0.0f));
     g.inner_bevel_width = space.length(opt.inner_bevel_width);
     g.vibrancy_lift = opt.vibrancy_lift * effOpacity;
     g.edr_specular_gain = opt.edr_specular_gain;

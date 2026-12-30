@@ -273,6 +273,10 @@ struct GlassInstance {
     roughness: f32,
     body_inset: f32,
     corners: u32,
+    merge_radius: f32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 };
 
 struct JfaGlassInstance {
@@ -576,15 +580,22 @@ fn apply_holding_tone(col: vec4<f32>, dist: f32, opacity: f32, d0: f32, d1: f32,
     return mix(col, vec4<f32>(scaled_rgb, a_clamped), w);
 }
 
-fn smin_cubic_grad(a: vec3<f32>, b: vec3<f32>, k: f32) -> vec3<f32> {
-    let h = max(k - abs(a.x - b.x), 0.0) / max(k, 1e-4);
-    let d = min(a.x, b.x) - h * h * h * k * (1.0 / 6.0);
-    let t = clamp(0.5 + 0.5 * (b.x - a.x) / max(k, 1e-4), 0.0, 1.0);
-    let w = t * t * (3.0 - 2.0 * t);
-    // Apple soft-regularized normal: smoothly passes through (0,0) at liquid-bridge saddle points (zero X-crease!)
-    let g_mix = mix(b.yz, a.yz, w);
-    let n = g_mix * inverseSqrt(dot(g_mix, g_mix) + 0.04);
-    return vec3<f32>(d, n.x, n.y);
+// The distance to two shapes with a fillet of radius `k` between them: it changes nothing of either
+// further than that from the other.
+fn fused_distance(a: f32, b: f32, k: f32) -> f32 {
+    let u = max(vec2<f32>(k - a, k - b), vec2<f32>(0.0));
+    return max(k, min(a, b)) - length(u);
+}
+
+fn fused_grad(a: vec3<f32>, b: vec3<f32>, k: f32) -> vec3<f32> {
+    let u = max(vec2<f32>(k - a.x, k - b.x), vec2<f32>(0.0));
+    let nearest = select(b.yz, a.yz, a.x < b.x);
+    let both = u.x * a.yz + u.y * b.yz;
+    // Between two that face each other it goes through zero, and turns about there softly.
+    let sum = u.x + u.y;
+    let g = select(nearest, both / max(sum, 1e-4), sum > 1e-4);
+    let n = g * inverseSqrt(dot(g, g) + 0.04);
+    return vec3<f32>(fused_distance(a.x, b.x, k), n.x, n.y);
 }
 
 fn bevel_arc(t: f32) -> f32 {
@@ -2952,7 +2963,7 @@ fn eval_glass_group(pt: vec2<f32>, offset: u32, count: u32) -> GlassGroupPoint {
         let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, sy);
         let rel = pt - center;
         let d_box = max(abs(rel.x) - hs.x, abs(rel.y) - hs.y);
-        if (i > 0u && d_box >= best.x + 28.0) { continue; }
+        if (i > 0u && d_box >= best.x + g.merge_radius) { continue; }
         var dn = sd_box_grad(rel, hs, g.radius, g.corners, max(g.squircle_n, 2.0));
         let aspect = hs.x / max(hs.y, 1.0);
         let dome_n = safe_normalize(vec2<f32>(rel.x, rel.y * aspect), dn.yz);
@@ -2969,7 +2980,7 @@ fn eval_glass_group(pt: vec2<f32>, offset: u32, count: u32) -> GlassGroupPoint {
                 next_raw_d = dn.x; next_local = i;
             }
             if (g.merge_group != 0u && first_mg == g.merge_group) {
-                best = smin_cubic_grad(best, dn, 28.0);
+                best = fused_grad(best, dn, g.merge_radius);
             } else if (dn.x < best.x) {
                 best = dn;
             }
@@ -3439,13 +3450,12 @@ fn eval_glass_shadow_sdf(pt: vec2<f32>, offset: u32, count: u32) -> f32 {
         let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
         let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, 1.0 / sx);
         let d_box = max(abs(rel.x) - hs.x, abs(rel.y) - hs.y);
-        if (i > 0u && d_box >= best + 28.0) { continue; }
+        if (i > 0u && d_box >= best + g.merge_radius) { continue; }
         let d = sd_round_box_fast(rel, hs, corner_radius(g.radius, g.corners, rel));
         if (i == 0u) {
             best = d;
         } else if (g.merge_group != 0u && first_mg == g.merge_group) {
-            let h = max(28.0 - abs(best - d), 0.0) * (1.0 / 28.0);
-            best = min(best, d) - h * h * h * (28.0 / 6.0);
+            best = fused_distance(best, d, g.merge_radius);
         } else {
             best = min(best, d);
         }
@@ -3465,7 +3475,7 @@ fn eval_apple_transmissive_shadow(
 ) -> vec4<f32> {
     var sh_d: f32;
     if (u_glass.batch_count > 1u && g.merge_group != 0u) {
-        // Seamless merged shadow across smin_cubic liquid fusion bridges (fast rounded-box SDF before 8.5pt Gaussian!)
+        // Seamless merged shadow across the necks of a group (fast rounded-box SDF before 8.5pt Gaussian!)
         sh_d = eval_glass_shadow_sdf(world_pt - vec2<f32>(0.0, 5.5), u_glass.batch_offset, u_glass.batch_count);
     } else {
         let sh_center = g.bounds.xy + g.bounds.zw * 0.5 + vec2<f32>(0.0, 5.5);

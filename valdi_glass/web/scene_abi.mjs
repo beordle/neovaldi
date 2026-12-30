@@ -647,8 +647,8 @@ export const PolySpriteInstance = Object.freeze({
   FLAGS: 15,
 });
 export const GlassInstance = Object.freeze({
-  BYTES: 112,
-  WORDS: 28,
+  BYTES: 128,
+  WORDS: 32,
   X: 0,
   Y: 1,
   W: 2,
@@ -677,6 +677,7 @@ export const GlassInstance = Object.freeze({
   ROUGHNESS: 25,
   BODY_INSET: 26,
   CORNERS: 27,
+  MERGE_RADIUS: 28,
 });
 export const JfaGlassInstance = Object.freeze({
   BYTES: 96,

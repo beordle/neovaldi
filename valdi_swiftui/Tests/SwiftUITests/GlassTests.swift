@@ -11,6 +11,7 @@ import Testing
             let screen = Screen { GlassEffectContainer(spacing: spacing) { HStack(spacing: 10) { ForEach(0..<2) { Button("b\($0)") {}.glassEffect() } } } }
             let pieces = glass(screen)
             #expect(pieces.count == 2 && pieces[0].parent === pieces[1].parent && (pieces[0].attributes["mergeGroup"] != nil) == joins)
+            #expect(pieces.allSatisfy { ($0.attributes["mergeRadius"] as? Double) == (joins ? 16 : nil) })
             // Each lies under its own button still.
             for (index, piece) in pieces.enumerated() { #expect(piece.place.contains(screen.text("b\(index)"))) }
         }

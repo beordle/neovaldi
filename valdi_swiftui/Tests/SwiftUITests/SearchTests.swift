@@ -29,6 +29,16 @@ import Testing
         #expect(drawer.minY > 50 && drawer.minY < 170)
         #expect(field(Screen(CGSize(width: 1000, height: 800)) { Names() }).place.minX > 600)
     }
+    @Test func aFieldInAColumnIsThatOfItsBar() {
+        struct Columns: View { @State var text = ""; @State var chosen: Int?
+            var body: some View { NavigationSplitView {
+                List(0..<30, id: \.self, selection: $chosen) { NavigationLink("row \($0)", value: $0) }.navigationTitle("title").searchable(text: $text)
+            } detail: { Color.red } } }
+        let phone = Screen(Self.phone) { Columns() }, list = phone.all.first { $0.attributes["accessibilityCategory"] as? String == "list" }!
+        #expect(field(phone).place.minY > 740 && list.place.minY == 0)
+        let pad = Screen(CGSize(width: 1000, height: 800)) { Columns() }
+        #expect(field(pad).place.minY < 200 && field(pad).place.maxX < 320)
+    }
     /// It is larger than the buttons at the top, and further from the sides, until one writes in it.
     @Test func aFieldAtTheEndIsLarger() {
         func pane(_ screen: Screen) -> CGRect { screen.all.first { $0.name == "LiquidGlassView" && $0.place.width > 200 }!.place }

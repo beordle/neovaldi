@@ -74,6 +74,7 @@ private:
         float radius;
         uint32_t corners;
         float squircle_n;
+        float merge_radius;
     };
     std::vector<Shape> _shapes;
     std::vector<size_t> _group_ends; // of each run of `_shapes` that is one body of glass

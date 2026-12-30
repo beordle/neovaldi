@@ -124,11 +124,16 @@ private struct GlassContainerModifier: PrimitiveModifier, Equatable {
     /// How far two are from each other.
     private func gap(_ a: CGRect, _ b: CGRect) -> CGFloat { hypot(max(a.minX - b.maxX, b.minX - a.maxX, 0), max(a.minY - b.maxY, b.minY - a.maxY, 0)) }
 
-    /// Those that are nearer to each other than the container's spacing are one group for the engine.
+    /// The radius of the neck between two glasses, of the container's spacing, and so how near they begin to reach for each other.
+    /// Measured of one container on iOS 26, with a spacing of 30, whose necks are round to a fifth of a point.
+    private static let shareOfSpacing: CGFloat = 0.8
+    private var reach: CGFloat { max(modifier.spacing, 0) * Self.shareOfSpacing }
+
+    /// Those that are within reach of each other are one group for the engine.
     private func flowing(_ pieces: [Piece]) -> [Element] {
         var groups: [[Piece]] = []
         for piece in pieces {
-            let near = groups.indices.filter { groups[$0].contains { gap($0.frame, piece.frame) < modifier.spacing } }
+            let near = groups.indices.filter { groups[$0].contains { gap($0.frame, piece.frame) < reach } }
             let joined = near.flatMap { groups[$0] } + [piece]
             for index in near.reversed() { groups.remove(at: index) }
             groups.append(joined)
@@ -150,6 +155,7 @@ private struct GlassContainerModifier: PrimitiveModifier, Equatable {
                 lie(piece.frame, &glass.attributes)
                 if group.count > 1 {
                     glass.attributes["mergeGroup"] = .number(Double(index + 1))
+                    glass.attributes["mergeRadius"] = .number(Double(reach))
                     // What flows together casts no shadow that would set it off in light colors, but can have a line along its edge.
                     if glass.attributes["shadowBlur"] != nil { glass.attributes["outerStrokeAlpha"] = .number(0.2) }
                 }

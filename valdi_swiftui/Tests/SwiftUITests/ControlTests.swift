@@ -8,6 +8,7 @@ import Testing
         ("plus", "plus", false, nil, false), ("trash", "trash", false, nil, false), ("star.fill", "star", true, nil, false),
         ("checkmark.circle.fill", "check", true, SymbolDrawing.Plate.circle, false), ("wifi.slash", "wifi", false, nil, true),
         ("record.circle", "record", false, nil, false), ("exclamationmark.triangle.fill", "warning", true, nil, false),
+        ("sparkles", "sparkle", true, nil, false), ("airplane.circle", "airplane", false, SymbolDrawing.Plate.circle, false),
     ])
     func namesOfSymbols(_ name: String, _ icon: String, _ filled: Bool, _ plate: SymbolDrawing.Plate?, _ slashed: Bool) {
         #expect(SymbolDrawing(systemName: name) == SymbolDrawing(icon: icon, isFilled: filled, plate: plate, isSlashed: slashed))

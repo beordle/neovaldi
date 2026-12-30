@@ -40,12 +40,14 @@ extension SymbolDrawing {
             icon = parts.joined(separator: ".")
             if !composed.parts.filled.isEmpty { filled = true }
         }
-        (isFilled, isSlashed, self.plate) = (filled, slashed, plate)
+        (isFilled, isSlashed, self.plate) = (filled || plate == nil && Self.solid.contains(icon), slashed, plate)
     }
 
     /// What a filled symbol is made of: closed parts are filled, what lies inside of one is left out of it, and the rest are lines.
     /// `cut` is what is left out as a whole, `onTop` along its lines, whose width is that of the symbol's or `share` of it.
     struct Parts: Equatable { var filled = "", lines = "", onTop = "", cut = "", share: CGFloat = 1 }
+    /// Those that there are only filled, under a name that does not say it.
+    private static let solid: Set = ["sparkle", "airplane"]
     /// Whether there is a filled one of an icon, which `symbolVariant(.fill)` has to know: a cross stays a cross.
     var hasFill: Bool {
         if let parts = Self.filledIcons[icon] { return !parts.filled.isEmpty }

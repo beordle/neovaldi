@@ -134,7 +134,7 @@ private struct Searchable: ViewModifier {
     @State private var proposals = Proposals()
     @FocusState private var isFocused: Bool
     @Environment(\.searchSettings) private var settings
-    @Environment(\.stack) private var stack
+    @Environment(\.isOnPage) private var isOnPage
     @Environment(\.searchTab) private var searchTab
     @Environment(\.searchScope) private var scope
     nonisolated init(_ text: Binding<String>, _ given: Binding<Bool>?, _ placement: SearchFieldPlacement, _ prompt: String) {
@@ -150,9 +150,9 @@ private struct Searchable: ViewModifier {
             (values.isSearching, values.searchText) = state
             values.dismissSearch = DismissSearchAction(action: close)
             values.searchSettings = SearchSettings()
-            values.searchSlot = values.stack == nil ? slot : nil
+            values.searchSlot = values.isOnPage ? nil : slot
         })
-        .modifier(SearchModifier(place: placement.place, isSearching: isSearching, keepsBar: settings.keepsBar, isMinimized: settings.isMinimized && !isSearching, hasScopes: showsScopes, isInStack: stack != nil, slot: slot, proposals: proposals,
+        .modifier(SearchModifier(place: placement.place, isSearching: isSearching, keepsBar: settings.keepsBar, isMinimized: settings.isMinimized && !isSearching, hasScopes: showsScopes, isInStack: isOnPage, slot: slot, proposals: proposals,
                                  suggestions: suggests ? AnyView(suggestions(tokens.suggested)) : nil) { onGlass in
             AnyView(VStack(spacing: 0) {
                 field.environment(\.searchIsOnGlass, onGlass)

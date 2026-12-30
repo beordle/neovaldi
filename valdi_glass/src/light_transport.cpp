@@ -24,8 +24,6 @@ float strongest(Vec4 c) { return std::max({c.r, c.g, c.b}); }
 
 // ---- the outline, as shaders/valdi_glass.wgsl has it -----------------------------------------
 
-constexpr float kFusion = 28.0f; // smin_cubic_grad's k in eval_glass_group
-
 // The distance of sd_squircle_corner.
 float box_distance(Vec2 p, Vec2 hs, float r_in, float n, bool corners_differ) {
     const float r = std::min(std::fabs(r_in), std::min(hs.x, hs.y));
@@ -58,10 +56,9 @@ float box_distance(Vec2 p, Vec2 hs, float r_in, float n, bool corners_differ) {
     return std::min(std::max(q_edge.x, q_edge.y), 0.0f) + (dx + (dy - dx) * w - 1.0f) * r_ext;
 }
 
-// smin_cubic_grad's distance.
+// The shader's fused_distance.
 float fused(float a, float b, float k) {
-    const float h = std::max(k - std::fabs(a - b), 0.0f) / k;
-    return std::min(a, b) - h * h * h * k * (1.0f / 6.0f);
+    return std::max(k, std::min(a, b)) - std::hypot(std::max(k - a, 0.0f), std::max(k - b, 0.0f));
 }
 
 // ---- tracing ---------------------------------------------------------------------------------
@@ -308,7 +305,7 @@ GlassOutline::GlassOutline(std::span<const GlassInstance> glasses) {
             if (!_shapes.empty()) _group_ends.push_back(_shapes.size());
             group = g.merge_group;
         }
-        _shapes.push_back({{g.x + g.w * 0.5f, g.y + g.h * 0.5f}, {g.w * 0.5f * sx, g.h * 0.5f / sx}, g.radius, g.corners, std::max(g.squircle_n, 2.0f)});
+        _shapes.push_back({{g.x + g.w * 0.5f, g.y + g.h * 0.5f}, {g.w * 0.5f * sx, g.h * 0.5f / sx}, g.radius, g.corners, std::max(g.squircle_n, 2.0f), g.merge_radius});
     }
     if (!_shapes.empty()) _group_ends.push_back(_shapes.size());
 }
@@ -322,11 +319,11 @@ float GlassOutline::distance(Vec2 p) const {
             const Shape& s = _shapes[i];
             const Vec2 q = p - s.center;
             // Too far to matter to the group, which is where the shader stops too.
-            if (i > first && std::max(std::fabs(q.x) - s.half.x, std::fabs(q.y) - s.half.y) >= body + kFusion) continue;
+            if (i > first && std::max(std::fabs(q.x) - s.half.x, std::fabs(q.y) - s.half.y) >= body + s.merge_radius) continue;
             const Corners corners = [&] { Corners c(s.radius); c.shrink = s.corners; return c; }();
             const int corner = q.y >= 0.0f ? (q.x >= 0.0f ? 2 : 3) : (q.x >= 0.0f ? 1 : 0);
             const float d = box_distance(q, s.half, s.corners == 0u ? s.radius : corners.at(corner), s.squircle_n, s.corners != 0u);
-            body = i == first ? d : fused(body, d, kFusion);
+            body = i == first ? d : fused(body, d, s.merge_radius);
         }
         nearest = std::min(nearest, body);
     }
