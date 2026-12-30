@@ -188,6 +188,27 @@ import Testing
         #expect(box.value == 3 && field(screen).attributes["value"] as? String == "3")
     }
 
+    /// A field writes and reads a value as a text beside it does, in the language of the environment.
+    @Test func aValueIsInTheReadersLanguage() {
+        let box = Box(1234.5), euros = FloatingPointFormatStyle<Double>.Currency(code: "EUR")
+        let screen = screen(box) { value in
+            VStack {
+                TextField("Price", value: value, format: euros)
+                Text(value.wrappedValue, format: euros)
+                Text(value.wrappedValue, format: .number.locale(Locale(identifier: "en_US")))
+                Stepper("Price", value: value, format: euros)
+            }.environment(\.locale, Locale(identifier: "de_DE"))
+        }
+        let german = euros.locale(Locale(identifier: "de_DE"))
+        #expect(german.format(1234.5).hasPrefix("1.234,50"))
+        #expect(field(screen).attributes["value"] as? String == german.format(1234.5))
+        #expect(screen.texts.contains(german.format(1234.5)) && screen.texts.contains("1,234.5"))
+        #expect(screen.all.contains { $0.attributes["accessibilityValue"] as? String == german.format(1234.5) })
+        type(screen, german.format(2000.25))
+        screen.session.event(element: field(screen).id, name: "onReturn", arguments: "[{}]")
+        #expect(box.value == 2000.25)
+    }
+
     @Test func aSecretOfDigits() {
         func type(_ field: some View) -> String? { self.field(Screen { field }).attributes["contentType"] as? String }
         let secret = SecureField("PIN", text: .constant(""))

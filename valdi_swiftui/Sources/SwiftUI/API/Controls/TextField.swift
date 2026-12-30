@@ -4,8 +4,8 @@ public struct TextField<Label: View>: View {
     /// Where the text comes from, and where what is typed goes.
     enum Source {
         case text(Binding<String>)
-        /// What is typed becomes the value when the field is left or its return key is used, if it says one.
-        case formatted(show: () -> String, take: (String) -> Void)
+        /// What is typed becomes the value when the field is left or its return key is used, if it says one. Both in the reader's language.
+        case formatted(show: (Locale) -> String, take: (String, Locale) -> Void)
     }
     private let source: Source
     private nonisolated(unsafe) let label: Label
@@ -24,14 +24,14 @@ public struct TextField<Label: View>: View {
         }
     }
     nonisolated private static func formatted<F: ParseableFormatStyle>(_ value: Binding<F.FormatInput>, _ format: F) -> Source where F.FormatOutput == String {
-        .formatted(show: { format.format(value.wrappedValue) }, take: { if let new = try? format.parseStrategy.parse($0) { value.wrappedValue = new } })
+        .formatted(show: { format.read(in: $0).format(value.wrappedValue) }, take: { if let new = try? format.read(in: $1).parseStrategy.parse($0) { value.wrappedValue = new } })
     }
     /// An empty text is no value.
     nonisolated private static func formatted<F: ParseableFormatStyle>(_ value: Binding<F.FormatInput?>, _ format: F) -> Source where F.FormatOutput == String {
-        .formatted(show: { value.wrappedValue.map(format.format) ?? "" }, take: { if $0.isEmpty { value.wrappedValue = nil } else if let new = try? format.parseStrategy.parse($0) { value.wrappedValue = new } })
+        .formatted(show: { value.wrappedValue.map(format.read(in: $0).format) ?? "" }, take: { if $0.isEmpty { value.wrappedValue = nil } else if let new = try? format.read(in: $1).parseStrategy.parse($0) { value.wrappedValue = new } })
     }
     nonisolated private static func formatted<V>(_ value: Binding<V>, _ formatter: Formatter) -> Source {
-        .formatted(show: { formatter.string(for: value.wrappedValue) ?? "" }, take: { text in
+        .formatted(show: { _ in formatter.string(for: value.wrappedValue) ?? "" }, take: { text, _ in
             // Foundation has no way here to ask any formatter for a value, only these two.
             let new: Any? = (formatter as? NumberFormatter)?.number(from: text) ?? (formatter as? DateFormatter)?.date(from: text)
             if let new = new as? V { value.wrappedValue = new }
@@ -200,6 +200,7 @@ private struct FieldParts<Label: View>: View {
     /// What was typed and is no value yet.
     @State private var draft: String?
     @Environment(\.submit) private var submit
+    @Environment(\.locale) private var locale
     @Environment(\.textFieldBorder) private var border
     @Environment(\.textInputBorderShape) private var shape
     @Environment(\.textCapitalization) private var capitalization
@@ -214,7 +215,7 @@ private struct FieldParts<Label: View>: View {
         }
     }
     private var field: some View {
-        let value = switch source { case .text(let text): text.wrappedValue; case .formatted(let show, _): draft ?? show() }
+        let value = switch source { case .text(let text): text.wrappedValue; case .formatted(let show, _): draft ?? show(locale) }
         return TypedText(kind: kind, placeholder: placeholder, name: name, value: value, type: { new in
             let new = capitalization == .characters ? new.uppercased() : new
             if case .text(let text) = source { text.wrappedValue = new } else { draft = new }
@@ -228,7 +229,7 @@ private struct FieldParts<Label: View>: View {
         })
     }
     private func take() {
-        if case .formatted(_, let take) = source, let text = draft { take(text) }
+        if case .formatted(_, let take) = source, let text = draft { take(text, locale) }
         if draft != nil { draft = nil }
     }
 }

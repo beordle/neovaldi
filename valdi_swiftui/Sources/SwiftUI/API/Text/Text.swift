@@ -160,13 +160,20 @@ protocol FormattedInput {
     func content(in locale: Locale) -> Text.Content
     func isSame(as other: any FormattedInput) -> Bool
 }
+extension FormatStyle {
+    /// As the reader's language writes it, unless the format says one of its own.
+    func read(in locale: Locale) -> Self {
+        let isOfTheReader = self == self.locale(.autoupdatingCurrent) || self == self.locale(.current)
+        return isOfTheReader ? self.locale(locale) : self
+    }
+}
 private struct StringInput<F: FormatStyle>: FormattedInput where F.FormatInput: Equatable, F.FormatOutput == String {
     let input: F.FormatInput, format: F
-    func content(in locale: Locale) -> Text.Content { .verbatim(format.locale(locale).format(input)) }
+    func content(in locale: Locale) -> Text.Content { .verbatim(format.read(in: locale).format(input)) }
     func isSame(as other: any FormattedInput) -> Bool { (other as? Self).map { $0.input == input && $0.format == format } ?? false }
 }
 private struct AttributedInput<F: FormatStyle>: FormattedInput where F.FormatInput: Equatable, F.FormatOutput == AttributedString {
     let input: F.FormatInput, format: F
-    func content(in locale: Locale) -> Text.Content { .attributed(format.locale(locale).format(input)) }
+    func content(in locale: Locale) -> Text.Content { .attributed(format.read(in: locale).format(input)) }
     func isSame(as other: any FormattedInput) -> Bool { (other as? Self).map { $0.input == input && $0.format == format } ?? false }
 }

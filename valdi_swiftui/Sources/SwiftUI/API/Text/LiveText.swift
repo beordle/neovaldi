@@ -132,7 +132,7 @@ extension DiscreteFormatStyle {
 private struct AttributedSource<F: DiscreteFormatStyle>: LiveSource where F.FormatOutput == AttributedString {
     let source: TimeDataSource<F.FormatInput>, format: F
     func reading(at now: Date, _ locale: Locale) -> (text: AttributedString, next: Date?) {
-        let format = format.locale(locale)
+        let format = format.read(in: locale)
         return (format.format(source.value(now)), format.next(after: now, of: source))
     }
     func isSame(as other: any LiveSource) -> Bool { (other as? Self).map { $0.source.name == source.name && $0.format == format } ?? false }
@@ -140,7 +140,7 @@ private struct AttributedSource<F: DiscreteFormatStyle>: LiveSource where F.Form
 private struct StringSource<F: DiscreteFormatStyle>: LiveSource where F.FormatOutput == String {
     let source: TimeDataSource<F.FormatInput>, format: F
     func reading(at now: Date, _ locale: Locale) -> (text: AttributedString, next: Date?) {
-        let format = format.locale(locale)
+        let format = format.read(in: locale)
         return (AttributedString(format.format(source.value(now))), format.next(after: now, of: source))
     }
     func isSame(as other: any LiveSource) -> Bool { (other as? Self).map { $0.source.name == source.name && $0.format == format } ?? false }
