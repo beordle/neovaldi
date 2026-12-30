@@ -6,10 +6,13 @@ import OpenCombine
         var value: Value
         /// There since somebody asked for the publisher.
         var subject: CurrentValueSubject<Value, Never>?
-        weak var object: AnyObject?
+        weak var object: AnyObject? { didSet { id = object.map(ObjectIdentifier.init) } }
+        /// Still says which it was when that is gone.
+        private var id: ObjectIdentifier?
         /// What is assigned to the property for as long as that is there.
         var assigned: Set<AnyCancellable> = []
         init(_ value: Value) { self.value = value }
+        deinit { if let id { ObjectPublishers.propertyWent(of: id) } }
         func set(_ new: Value) {
             if let object { ObjectPublishers.known(of: object)?.send() }
             subject?.send(new)

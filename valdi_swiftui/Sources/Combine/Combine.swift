@@ -1,5 +1,6 @@
-// OpenCombine has the interface of Apple's Combine, and `ObservableObjects`, which brings it along, what stands in place of a part of it.
-@_exported import ObservableObjects
+// OpenCombine has the interface of Apple's Combine. What this module declares itself, like `ObservableObject`, stands in place of what
+// OpenCombine has by the same name: a name is looked for in a module before it is in those that the module brings along.
+@_exported import OpenCombine
 #if !os(WASI)
 @_exported import OpenCombineFoundation
 #endif
