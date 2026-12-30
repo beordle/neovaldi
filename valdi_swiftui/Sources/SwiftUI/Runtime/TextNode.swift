@@ -205,6 +205,7 @@ import Foundation
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { layout(proposal).size }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         let isFirst = key.id == ObjectIdentifier(FirstTextBaselineID.self)
+        if key.id == ObjectIdentifier(LeadingTextID.self) { return 0 }
         guard isFirst || key.id == ObjectIdentifier(LastTextBaselineID.self) else { return nil }
         switch layout(dimensions.proposal) {
         case .whole(let whole): return isFirst ? whole.measure.baseline : whole.measure.size.height - lineHeight(whole) + whole.measure.baseline

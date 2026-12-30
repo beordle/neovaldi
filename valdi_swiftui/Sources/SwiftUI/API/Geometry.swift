@@ -107,6 +107,8 @@ private enum BottomID: AlignmentID { static func defaultValue(in d: ViewDimensio
 enum BarButtonsStartID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
 enum BarButtonsEndID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width } }
 enum FirstTextBaselineID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
+/// Where the first text starts that stands in a row, for the line below it.
+enum LeadingTextID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
 enum LastTextBaselineID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
 
 public struct HorizontalAlignment: Equatable, Sendable {
@@ -157,7 +159,7 @@ extension AlignmentKey {
     /// One guide for several views: text lines count from the first and the last line, and so do the buttons of a bar; other guides are averaged.
     func combined(_ values: [CGFloat]) -> CGFloat? {
         guard !values.isEmpty else { return nil }
-        if id == ObjectIdentifier(FirstTextBaselineID.self) || id == ObjectIdentifier(BarButtonsStartID.self) { return values.min() }
+        if id == ObjectIdentifier(FirstTextBaselineID.self) || id == ObjectIdentifier(BarButtonsStartID.self) || id == ObjectIdentifier(LeadingTextID.self) { return values.min() }
         if id == ObjectIdentifier(LastTextBaselineID.self) || id == ObjectIdentifier(BarButtonsEndID.self) { return values.max() }
         return values.reduce(0, +) / CGFloat(values.count)
     }

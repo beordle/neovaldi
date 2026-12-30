@@ -151,4 +151,28 @@ import Testing
             #expect(screen.texts.contains("page 1"), "\(size) \(screen.texts)")
         }
     }
+    /// The line below a row starts where its text does, whatever stands before that; the app may say otherwise.
+    @Test func aLineStartsWithTheText() {
+        func start(@ViewBuilder _ row: @escaping () -> some View) -> CGFloat {
+            let screen = Screen(CGSize(width: 402, height: 874)) { List { ForEach(0..<2) { _ in row() } }.listStyle(.plain) }
+            return screen.boxes(.rowSeparator)[0].minX - 16
+        }
+        #expect(start { HStack(spacing: 10) { Color.red.frame(width: 20, height: 20); VStack(alignment: .leading) { Text(verbatim: "a"); Text(verbatim: "b").padding(.leading, 5) }; Spacer(); Text(verbatim: "c") } } == 30)
+        #expect(start { Color.red.frame(height: 20) } == 0)
+        #expect(start { HStack(spacing: 10) { Color.red.frame(width: 20, height: 20); Text(verbatim: "a") }.alignmentGuide(.listRowSeparatorLeading) { _ in 4 } } == 4)
+    }
+    /// A page keeps 464 beside its inspector, which has the least width that it asks for where that is not left; and a line between columns.
+    @Test func columnsShareTheWindow() {
+        struct Page: View {
+            @State private var isShown = true
+            var body: some View {
+                NavigationSplitView(columnVisibility: .constant(.all)) { Text(verbatim: "side").navigationSplitViewColumnWidth(260) } content: {
+                    Text(verbatim: "rows").navigationSplitViewColumnWidth(324)
+                } detail: { Color.red.inspector(isPresented: $isShown) { Color.green.inspectorColumnWidth(min: 240, ideal: 300, max: 380) } }
+            }
+        }
+        #expect(Screen(Self.level, safeArea: Self.edges) { Page() }.boxes(.green)[0].minX == 1076)
+        let less = Screen(CGSize(width: 1300, height: 1032), safeArea: Self.edges) { Page() }
+        #expect(less.boxes(.green)[0].minX == 1058 && less.boxes(.columnLine).map(\.maxX).sorted() == [594, 1058])
+    }
 }

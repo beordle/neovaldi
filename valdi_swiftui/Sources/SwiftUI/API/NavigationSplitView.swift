@@ -296,8 +296,15 @@ private struct ColumnModifier: PrimitiveModifier {
             inside.underBar = nil
             let size = inner.measure(offered)
             inner.render(CGRect(x: room.minX, y: room.minY, width: size.width, height: size.height), offered, &inside)
+            guard glass == nil, modifier.width != nil else { return }
+            inside.add(elementID("line"), "view", CGRect(x: column.width - 1, y: 0, width: 1, height: column.height), ["background": .string(Color.columnLine.resolved(in: node.environment).css), "touchEnabled": .bool(false)])
         }
     }
+}
+
+extension Color {
+    /// Between two columns that lie in one plane.
+    static let columnLine = Color.primary.opacity(0.09)
 }
 
 /// How wide a column is to be.

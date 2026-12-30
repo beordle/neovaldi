@@ -234,7 +234,7 @@ struct SectionID: Hashable { let element: UInt32 }
         /// Below a row, the line goes as far as that one says.
         func line(_ row: Row, _ purpose: String, _ y: CGFloat, _ x: CGFloat, below above: Row? = nil, _ tint: Color?) {
             let content = above.map { $0.item.dimensions($0.offered) }, origin = above?.place.minX ?? 0
-            let start = content?[explicit: .listRowSeparatorLeading].map { origin + $0 } ?? x, end = content?[explicit: .listRowSeparatorTrailing].map { origin + $0 } ?? row.frame.width - side
+            let start = (content?[explicit: .listRowSeparatorLeading] ?? content?[explicit: HorizontalAlignment(LeadingTextID.self)]).map { origin + $0 } ?? x, end = content?[explicit: .listRowSeparatorTrailing].map { origin + $0 } ?? row.frame.width - side
             card.add(row.item.elementID(purpose), "view", CGRect(x: start, y: y, width: max(end - start, 0), height: thin), ["background": .string((tint ?? Color.rowSeparator).resolved(in: environment).css), "touchEnabled": .bool(false)])
         }
         guard !look.isOpenRows, moved == nil else { return }
