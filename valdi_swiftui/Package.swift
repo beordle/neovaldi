@@ -14,6 +14,11 @@ let package = Package(
         .library(name: "UIKit", targets: ["UIKit"]),
         .library(name: "SceneKit", targets: ["SceneKit"]),
         .library(name: "Charts", targets: ["Charts"]),
+        .library(name: "HostServices", targets: ["HostServices"]),
+        .library(name: "Photos", targets: ["Photos"]),
+        .library(name: "PhotosUI", targets: ["PhotosUI"]),
+        .library(name: "CoreMedia", targets: ["CoreMedia"]),
+        .library(name: "AVFoundation", targets: ["AVFoundation"]),
         .library(name: "NeoValdiHost", targets: ["NeoValdiHost"]),
         .library(name: "XCUITest", targets: ["XCUITest"]),
     ],
@@ -34,8 +39,13 @@ let package = Package(
         .target(name: "CoreTransferable", dependencies: ["Combine", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Colors, and pictures: as lists of drawing steps, as files, or as what the host holds.
         .target(name: "CoreGraphics", swiftSettings: [.swiftLanguageMode(.v5)]),
+        // The way from the modules of the system to what the page can do: camera, photos, files, decoders. The modules above it have Apple's API.
+        .target(name: "HostServices", dependencies: ["CoreGraphics"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Pictures out of their files while an app waits.
+        .target(name: "CPictures", exclude: ["LICENSE.txt"]),
         // Views with recognizers, for what an app shows by `UIViewRepresentable`; and what the host draws meshes with.
-        .target(name: "UIKit", dependencies: ["CoreGraphics", .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "UIKit", dependencies: ["CoreGraphics", "CoreTransferable", "CPictures", "HostServices",
+                                              .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Scenes of nodes in three dimensions.
         .target(name: "SceneKit", dependencies: ["UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Runs in the compiler: `@Entry`, `#Preview` and `@Previewable`.
@@ -46,18 +56,28 @@ let package = Package(
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Charts of marks with scales, axes and a legend, made of SwiftUI's shapes, texts and layouts.
         .target(name: "Charts", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // The user's photos, which they give to an app one by one.
+        .target(name: "Photos", dependencies: ["HostServices"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "PhotosUI", dependencies: ["HostServices", "Photos", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Cameras.
+        .target(name: "CoreMedia"),
+        .target(name: "AVFoundation", dependencies: ["CoreMedia", "HostServices", "UIKit", .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi])),
+                                                      .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // What the system shows for a module that cannot itself, such as UIKit's image picker.
+        .target(name: "SystemScreens", dependencies: ["AVFoundation", "PhotosUI", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.
         .target(name: "CNeoValdi"),
-        .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi", .product(name: "WebTasks", package: "web_system", condition: .when(platforms: [.wasi]))],
+        .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi", "HostServices", "SystemScreens", .product(name: "WebTasks", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Common layouts, drawn by Apple's SwiftUI as well to compare the two (apple_reference/).
         .target(name: "Specimens", dependencies: ["SwiftUI", "Charts"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Charts", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Charts", "Specimens", "PhotosUI", "AVFoundation"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // UI tests of an app on its web page, where Apple's XCUITest does not exist. Runs beside the browser, not in it.
         .target(name: "XCUITest", swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "XCUITestTests", dependencies: ["XCUITest"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "ChartsTests", dependencies: ["Charts", "SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "HostServices", "PhotosUI", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

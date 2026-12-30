@@ -36,13 +36,14 @@ public struct TransferRepresentationVisibility: Equatable, Sendable {
 }
 
 public struct _TransferredContent: Sendable {
-    enum Source { case data(Data), file(URL, isOriginal: Bool) }
+    /// What is there only for now goes away once the item has been made of it.
+    enum Source { case data(Data), file(URL, isOriginal: Bool), fileForNow(URL) }
     let source: Source
     /// What the form that it came in calls it, where that is only known with the content.
     var name: String?
     static func data(_ data: Data) -> Self { Self(source: .data(data)) }
     static func file(_ file: URL, isOriginal: Bool) -> Self { Self(source: .file(file, isOriginal: isOriginal)) }
-    func data() throws -> Data { switch source { case .data(let data): data; case .file(let file, _): try Data(contentsOf: file) } }
+    func data() throws -> Data { switch source { case .data(let data): data; case .file(let file, _), .fileForNow(let file): try Data(contentsOf: file) } }
 }
 public struct _TransferForm<Item: Transferable>: Sendable {
     let type: UTType
@@ -65,7 +66,7 @@ private func newFolder() throws -> URL {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     return folder
 }
-private func newFile(_ name: String) throws -> URL {
+func newFile(_ name: String) throws -> URL {
     // A name is one part of a path.
     try newFolder().appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
 }
@@ -86,6 +87,8 @@ extension Transferable {
 
     public init(importing data: Data, contentType: UTType?) async throws { self = try await Self.form(importing: contentType)(.data(data)) }
     public init(importing file: URL, contentType: UTType?) async throws { self = try await Self.form(importing: contentType)(.file(file, isOriginal: true)) }
+    /// The same of a file that its owner takes away again.
+    public init(_importingForNow file: URL, contentType: UTType?) async throws { self = try await Self.form(importing: contentType)(_TransferredContent(source: .fileForNow(file))) }
     public func exported(as contentType: UTType?) async throws -> Data { try await content(as: contentType).content.data() }
     /// Writes the item as a file into the folder, by the name that it suggests.
     public func export(to destinationDirectory: URL, contentType: UTType?) async throws -> URL {
@@ -162,6 +165,7 @@ public struct FileRepresentation<Item: Transferable>: TransferRepresentation {
             return .file(sent.file, isOriginal: sent.allowAccessingOriginalFile)
         } }, import: importing.map { importing in {
             switch $0.source {
+            case .fileForNow(let file): return try await importing(ReceivedTransferredFile(file: file, isOriginalFile: false))
             case .file(let file, true): return try await importing(ReceivedTransferredFile(file: file, isOriginalFile: true))
             case .file(let file, false):
                 // It gets one that it may keep, whatever becomes of the sender's.

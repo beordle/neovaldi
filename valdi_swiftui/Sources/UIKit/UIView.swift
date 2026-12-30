@@ -4,18 +4,6 @@ import CoreGraphics
     nonisolated public override init() {}
 }
 
-/// What shows a view.
-open class CALayer: NSObject {
-    var changed: () -> Void = {}
-    /// The view's own, which goes with the light and the dark; one that the layer is given stays as it is.
-    var color: UIColor? { didSet { if color != oldValue { changed() } } }
-    open var backgroundColor: CGColor? {
-        get { color?.cgColor }
-        set { color = newValue.map(UIColor.init(cgColor:)) }
-    }
-    open var cornerRadius: CGFloat = 0 { didSet { if cornerRadius != oldValue { changed() } } }
-}
-
 /// A view that a `UIViewRepresentable` brings in. It takes touches and shows its color, its subviews, and
 /// what a subclass draws into a picture of its own.
 @preconcurrency @MainActor open class UIView: UIResponder {
@@ -38,14 +26,24 @@ open class CALayer: NSObject {
     open var isHidden = false { didSet { if isHidden != oldValue { changed() } } }
     open var isOpaque = true
     open var backgroundColor: UIColor? {
-        get { layer.color }
+        get { made?.color }
         set { layer.color = newValue }
     }
-    public private(set) lazy var layer: CALayer = {
-        let layer = CALayer()
-        layer.changed = { [weak self] in MainActor.assumeIsolated { self?.changed() } }
+    /// The class of the layer that shows the view, for a view that is there to show one of its own kind.
+    open class var layerClass: AnyClass { CALayer.self }
+    open var layer: CALayer {
+        if let made { return made }
+        guard let kind = Self.layerClass as? CALayer.Type else { preconditionFailure("\(Self.layerClass) is no layer") }
+        let layer = kind.init()
+        layer.view = self
+        made = layer
         return layer
-    }()
+    }
+    private var made: CALayer?
+    /// Those in its layer, which are shown under its subviews.
+    public var _sublayers: [CALayer] { made?.sublayers ?? [] }
+    /// What its layer shows by itself.
+    public var _layerPicture: (id: UInt32, frame: CGRect, isMirrored: Bool)? { made?._picture }
 
     /// What shows the topmost view is told here that a view is another than it was shown as.
     public var _onChange: () -> Void = {}
@@ -161,6 +159,7 @@ open class CALayer: NSObject {
             needsDisplay = false
             _draw(at: time)
         }
+        made?.display()
         subviews.forEach { $0._display(at: time) }
     }
 }

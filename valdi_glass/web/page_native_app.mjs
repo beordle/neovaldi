@@ -11,9 +11,14 @@
 //   app.start(viewport)    initialises the engine for the app and shows it; throws when it cannot
 //   app.beforeFrame(viewport)  tells the app of a new size and has it bring its elements up to date
 
+import { Cameras } from './page_camera.mjs';
+import { FileExchange } from './page_exchange.mjs';
 import { MemoryFiles } from './page_files.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
 import { hasCommandKey, KeyReader, KEY_UP } from './page_native_keys.mjs';
+import { Photos } from './page_photos.mjs';
+import { Pictures, PictureWork } from './page_pictures.mjs';
+import { Services } from './page_services.mjs';
 import { readersTimeZone, timeZoneFile, timeZoneNames } from './page_time_zones.mjs';
 import { Videos } from './page_video.mjs';
 
@@ -172,26 +177,6 @@ export function transfers(app) {
   };
 }
 
-/** Hands a file to the user: to another app where the system can and `shares` asks for it, else as a download. */
-async function handOver(content, name, shares) {
-  const file = new File([content], name);
-  if (shares && navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] });
-      return;
-    } catch (error) {
-      if (error.name === 'AbortError') return;
-      // Not allowed for this kind of file: a download works for all.
-    }
-  }
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(file);
-  link.download = name;
-  link.click();
-  // The browser reads it after this turn.
-  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-}
-
 /** The reader's languages as the browser has them, where an app's Foundation looks for the user's preferences. */
 function writePreferences(files) {
   const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
@@ -235,19 +220,6 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   for (const [path, content] of Object.entries(contents)) files.write(path, Uint8Array.from(atob(content), (letter) => letter.charCodeAt(0)));
   const bytes = (at, size) => new Uint8Array(app.memory.buffer, at, size);
   const text = (at, size) => new TextDecoder().decode(bytes(at, size));
-  // Puts what the user hands in where the app can read it, each in a folder of its own: they may have the same name.
-  let handedIn = 0;
-  async function takeIn(chosen) {
-    const paths = [];
-    for (const file of chosen) {
-      const path = `/tmp/opened/${++handedIn}/${file.name}`;
-      files.write(path, new Uint8Array(await file.arrayBuffer()));
-      paths.push(path);
-    }
-    return paths;
-  }
-  // Held while the chooser is open: some browsers drop an input that nothing refers to.
-  let chooser = null;
   // Copies bytes into the engine for the time of a call.
   function lend(content, use) {
     const at = mod._malloc(Math.max(content.length, 1));
@@ -255,10 +227,18 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     try { return use(at, content.length); } finally { mod._free(at); }
   }
   const meshes = new MeshRenderer({ rhi, mod, redraw: () => app.swiftui_redraw() });
-  const videos = new Videos((decoder, picture, width, height) => app.swiftui_video_picture(decoder, picture, width, height));
+  const pictures = new Pictures();
+  const exchange = new FileExchange(files);
+  // What the app's modules of the system ask for, each by its name; the page has one file for each.
+  const services = new Services((call, kind, values, content, picture) => {
+    const said = values === undefined || values === null ? '' : JSON.stringify(values);
+    give(said, (at, size) => give(content ?? '', (from, length) => app.swiftui_service_answer(call, kind, at, size, from, length, picture, ...pictures.size(picture))));
+  }, pictures, {
+    camera: new Cameras(pictures), files: exchange, photos: new Photos(files, pictures), pictures: new PictureWork(pictures), video: new Videos(pictures),
+  });
   // A picture as the app hands it over; the numbers are those of `CNeoValdi.h`.
   function picture(kind, at, size) {
-    if (kind === 2) return videos.picture(size >>> 0);
+    if (kind === 2) return pictures.get(size >>> 0);
     if (kind === 3) return files.read(text(at, size)) ?? new Uint8Array();
     return kind === 1 ? bytes(at, size).slice() : JSON.parse(text(at, size));
   }
@@ -300,21 +280,9 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
       // A browser that does not let the page do it, as it may without a touch before, leaves what was there.
       navigator.clipboard?.writeText(text(at, size)).catch(() => app.swiftui_clipboard_was_left());
     },
-    // The browser lets a page do this shortly after a touch, which is when an app asks for it.
-    choose_files(request, extensions, extensionsSize, allowsMultiple) {
-      const answer = async (chosen) => give(JSON.stringify(await takeIn(chosen)), (at, size) => app.swiftui_files_chosen(request, at, size));
-      chooser = document.createElement('input');
-      chooser.type = 'file';
-      chooser.accept = text(extensions, extensionsSize);
-      chooser.multiple = allowsMultiple !== 0;
-      chooser.addEventListener('cancel', () => answer([]));
-      chooser.addEventListener('change', (event) => answer([...event.target.files]));
-      chooser.click();
-    },
-    hand_over_file(at, size, shares) {
-      const path = text(at, size);
-      handOver(files.read(path), path.slice(path.lastIndexOf('/') + 1), shares !== 0);
-    },
+    call_service: (call, name, nameSize, values, valuesSize, content, contentSize) =>
+      services.call(call, text(name, nameSize), JSON.parse(text(values, valuesSize)), bytes(content, contentSize).slice()),
+    cancel_service: (call) => services.cancel(call),
     describe(element, at, size) {
       if (size === 0) {
         details.delete(element);
@@ -330,10 +298,6 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     set_mesh: (id, corners, cornersSize, indices, indicesSize) => meshes.setMesh(id, bytes(corners, cornersSize), bytes(indices, indicesSize)),
     set_picture: (id, kind, at, size) => meshes.setPicture(id, picture(kind, at, size)),
     show_picture: (id, kind, at, size, width, height, smoothing) => meshes.show(id, picture(kind, at, size), width > 0 ? { width, height, smoothing } : null),
-    start_video: (decoder, codec, codecSize, description, size) => videos.start(decoder, text(codec, codecSize), bytes(description, size).slice()),
-    decode_video: (decoder, at, size, isKey) => videos.decode(decoder, bytes(at, size).slice(), isKey !== 0),
-    stop_video: (decoder) => videos.stop(decoder),
-    release_picture: (number) => videos.release(number >>> 0),
     drop: (id) => meshes.drop(id),
     draw_meshes(id, width, height, background, draws, count, uniforms, uniformsSize) {
       const pixels = (points) => Math.max(1, Math.round(points * density));
@@ -366,12 +330,13 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     const { default: own } = await import(new URL(extension, document.baseURI).href);
     Object.assign(imports, own({ files, text, give, exports: () => app }));
   }
+  await services.prepare();
   app = (await WebAssembly.instantiate(module, imports)).exports;
   app._initialize?.();
   app.web_tasks_install?.();
 
-  function give(text, use) {
-    const content = utf8.encode(text);
+  function give(lent, use) {
+    const content = typeof lent === 'string' ? utf8.encode(lent) : lent;
     const at = app.swiftui_alloc(content.length);
     bytes(at, content.length).set(content);
     try { return use(at, content.length); } finally { app.swiftui_free(at); }
@@ -437,6 +402,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   return {
     start(viewport) {
       if (!mod._neovaldi_init_native(viewport.w, viewport.h, viewport.dpr)) throw new Error('neovaldi_init_native returned 0');
+      app.swiftui_prepare();
       app.__main_argc_argv(0, 0);
       if (!app.swiftui_start(...changed(viewport), dark.matches ? 1 : 0, wished())) throw new Error('The app shows nothing');
       dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
@@ -449,7 +415,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
       document.addEventListener('dragover', (event) => event.preventDefault());
       document.addEventListener('drop', async (event) => {
         event.preventDefault();
-        for (const path of await takeIn([...event.dataTransfer.files])) give(path, (at, size) => app.swiftui_open_file(at, size));
+        for (const path of await exchange.takeIn([...event.dataTransfer.files])) give(path, (at, size) => app.swiftui_open_file(at, size));
       });
     },
     beforeFrame(viewport) {

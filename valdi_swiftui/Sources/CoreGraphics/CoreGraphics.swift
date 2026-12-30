@@ -94,6 +94,8 @@ public final class CGImage: @unchecked Sendable {
     }
     /// The picture in a file of the app's, which the host reads itself. A vector has `width` and `height` in points, and is drawn as large as it is shown.
     public convenience init(_path path: String, width: Int, height: Int, isVector: Bool = false) { self.init(width, height, .path(path, isVector: isVector)) }
+    /// How the camera was held that took the picture in a file, as Exif counts it; it is shown upright.
+    public static func _turn(ofFile data: Data) -> Int { PictureFile.turn(of: data) }
     public convenience init(_held picture: _HeldPicture, width: Int, height: Int) { self.init(width, height, .held(picture)) }
 
     /// What the host is handed to show it.
@@ -177,7 +179,7 @@ enum PictureFile {
         } else if bytes.starts(with: "GIF87a".utf8) || bytes.starts(with: "GIF89a".utf8), bytes.count >= 10 {
             size = (Int(bytes[6]) | Int(bytes[7]) << 8, Int(bytes[8]) | Int(bytes[9]) << 8)
         } else if bytes.starts(with: "RIFF".utf8), bytes.count == 30, bytes[8..<12].elementsEqual("WEBP".utf8) { size = webpSize(bytes) }
-        else if bytes.starts(with: [0xFF, 0xD8]) { size = data.withUnsafeBytes(jpegSize) } else { size = nil }
+        else if bytes.starts(with: [0xFF, 0xD8]) { size = data.withUnsafeBytes(jpegSize).map { ($0.0, $0.1) } } else { size = nil }
         guard let size, size.0 > 0, size.1 > 0 else { return nil }
         return size
     }
@@ -191,8 +193,8 @@ enum PictureFile {
         }
     }
     /// A JPEG is a list of segments; the one of the frame has the size, and one before it says whether the camera was held on its side.
-    private static func jpegSize(_ bytes: UnsafeRawBufferPointer) -> (Int, Int)? {
-        var at = 2, isTurned = false
+    private static func jpegSize(_ bytes: UnsafeRawBufferPointer) -> (Int, Int, turn: Int)? {
+        var at = 2, turn = 1
         func number(_ at: Int) -> Int { Int(bytes[at]) << 8 | Int(bytes[at + 1]) }
         while at + 9 <= bytes.count, bytes[at] == 0xFF {
             let kind = bytes[at + 1]
@@ -201,32 +203,34 @@ enum PictureFile {
             case 0xFF: at += 1
             // These have no length.
             case 0x01, 0xD0...0xD8: at += 2
-            case 0xC0...0xCF where ![0xC4, 0xC8, 0xCC].contains(kind): return isTurned ? (number(at + 5), number(at + 7)) : (number(at + 7), number(at + 5))
+            case 0xC0...0xCF where ![0xC4, 0xC8, 0xCC].contains(kind): return turn > 4 ? (number(at + 5), number(at + 7), turn) : (number(at + 7), number(at + 5), turn)
             // The picture itself, or the end: too late for its size.
             case 0xD9, 0xDA: return nil
             default:
                 let end = at + 2 + number(at + 2)
-                if kind == 0xE1, end <= bytes.count, at + 4 < end { isTurned = Self.isTurned(UnsafeRawBufferPointer(rebasing: bytes[(at + 4)..<end])) }
+                if kind == 0xE1, end <= bytes.count, at + 4 < end { turn = Self.turn(UnsafeRawBufferPointer(rebasing: bytes[(at + 4)..<end])) }
                 at = end
             }
         }
         return nil
     }
-    /// What the segment of the camera says: a table, whose entry 0x0112 is from 5 on for a picture that lies on its side.
-    private static func isTurned(_ bytes: UnsafeRawBufferPointer) -> Bool {
-        guard bytes.count >= 16, bytes.starts(with: [0x45, 0x78, 0x69, 0x66, 0, 0]) else { return false }
+    /// How the camera was held that took a JPEG, as Exif counts it: 1 upright, from 5 on on its side.
+    static func turn(of data: Data) -> Int { data.starts(with: [0xFF, 0xD8]) ? data.withUnsafeBytes(jpegSize)?.turn ?? 1 : 1 }
+    /// What the segment of the camera says: a table, whose entry 0x0112 is that.
+    private static func turn(_ bytes: UnsafeRawBufferPointer) -> Int {
+        guard bytes.count >= 16, bytes.starts(with: [0x45, 0x78, 0x69, 0x66, 0, 0]) else { return 1 }
         let isLittle = bytes[6] == 0x49
         func number(_ at: Int, _ count: Int) -> Int? {
             guard at >= 0, at + count <= bytes.count else { return nil }
             return (0..<count).reduce(0) { $0 << 8 | Int(bytes[at + (isLittle ? count - 1 - $1 : $1)]) }
         }
         // More than a segment can hold is no place in it.
-        guard let table = number(12, 2).flatMap({ high in number(10, 2).map { isLittle ? (high, $0) : ($0, high) } }), table.0 == 0, let count = number(6 + table.1, 2) else { return false }
+        guard let table = number(12, 2).flatMap({ high in number(10, 2).map { isLittle ? (high, $0) : ($0, high) } }), table.0 == 0, let count = number(6 + table.1, 2) else { return 1 }
         for entry in 0..<count {
             let at = 8 + table.1 + entry * 12
-            guard let tag = number(at, 2) else { return false }
-            if tag == 0x0112 { return (5...8).contains(number(at + 8, 2) ?? 0) }
+            guard let tag = number(at, 2) else { return 1 }
+            if tag == 0x0112 { return number(at + 8, 2).flatMap { (1...8).contains($0) ? $0 : nil } ?? 1 }
         }
-        return false
+        return 1
     }
 }
