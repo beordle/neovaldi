@@ -232,4 +232,21 @@ import Testing
         #expect(containers.contains("list") && containers.contains("navigation-bar") && !containers.contains("scroll"))
         #expect(Screen { ScrollView { Text(verbatim: "a") } }.all.contains { $0.attributes["accessibilityCategory"] as? String == "scroll" })
     }
+    @Test func choicesMayStandInSections() {
+        struct Page<Style: PickerStyle>: View {
+            let style: Style
+            var body: some View {
+                Form {
+                    Picker("Topping", selection: .constant("b" as String?)) {
+                        Section { Text(verbatim: "None").tag(nil as String?) }
+                        Section("More") { ForEach(["a", "b"], id: \.self) { Text(verbatim: $0).tag($0 as String?) } }
+                    }.pickerStyle(style)
+                }
+            }
+        }
+        let size = CGSize(width: 400, height: 800)
+        #expect(Screen(size) { Page(style: .menu) }.texts == ["Topping", "b"])
+        #expect(Screen(size) { Page(style: .navigationLink) }.texts == ["Topping", "b"])
+        #expect(Screen(size) { Page(style: .segmented) }.texts == ["None", "a", "b"])
+    }
 }

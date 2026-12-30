@@ -54,4 +54,18 @@ import Testing
         screen.send("onTap", to: "Bo")
         #expect(screen.texts == ["Bo", "Cy", "Al"])
     }
+    /// What a cell would have before its neighbours, and what is in it, moves no column.
+    @Test func columnsStandBelowEachOtherWhateverIsInThem() throws {
+        let screen = Screen(Self.wide) {
+            Table(TableTests.people) {
+                TableColumn("Name") { Text(verbatim: $0.name).frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1) }
+                TableColumn("Age") { Text(verbatim: "\($0.age)") }
+                TableColumn("More") { _ in Label("more", systemImage: "star") }.width(60)
+            }
+        }
+        for (name, cell) in [("Name", "Al"), ("Age", "40")] { #expect(abs(screen.text(name).minX - screen.text(cell).minX) < 1) }
+        // The line between two rows goes under all of them.
+        let line = try #require(screen.all.first { $0.place.height <= 1 && $0.place.height > 0 && $0.place.minY > 40 })
+        #expect(abs(line.place.minX - screen.text("Al").minX) < 1 && line.place.maxX > 900, "\(line.place)")
+    }
 }

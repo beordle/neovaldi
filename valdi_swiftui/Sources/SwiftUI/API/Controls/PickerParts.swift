@@ -11,8 +11,8 @@ struct PickerChoice {
 func plainTag(_ tag: AnyHashable) -> AnyHashable { (tag.base as? any OptionalTag)?.value ?? tag }
 private protocol OptionalTag { var value: AnyHashable? { get } }
 extension Optional: OptionalTag where Wrapped: Hashable { fileprivate var value: AnyHashable? { map { plainTag(AnyHashable($0)) } } }
-/// Without the titles of its sections.
-@MainActor func choices(_ items: [LayoutItem]) -> [LayoutItem] { items.filter { $0.tag() != nil } }
+/// Without the titles of its sections, which in a form and in a menu are one item each.
+@MainActor func choices(_ items: [LayoutItem]) -> [LayoutItem] { items.flatMap { ($0 as? SectionItem).map { choices($0.parts) } ?? ($0.tag() == nil ? [] : [$0]) } }
 
 /// The one of its views that is chosen.
 struct ChosenView<Content: View>: ContainerView {
@@ -20,7 +20,7 @@ struct ChosenView<Content: View>: ContainerView {
     let content: Content
     var body: Never { fatalError() }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem {
-        OverlapItem(node.graph) { [unowned node] in node.content.items.filter { node.view.choice.has($0) } }
+        OverlapItem(node.graph) { [unowned node] in choices(node.content.items).filter { node.view.choice.has($0) } }
     }
 }
 

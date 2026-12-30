@@ -89,7 +89,8 @@ public struct _TableColumnPart<Value> {
 }
 struct TableCell: ViewModifier {
     let least, most: CGFloat, alignment: Alignment
-    func body(content: Content) -> some View { content.frame(minWidth: least, maxWidth: most, alignment: alignment) }
+    // What a cell would have before its neighbours does not count: a column is as wide in each row.
+    func body(content: Content) -> some View { content.frame(minWidth: least, maxWidth: most, alignment: alignment).layoutPriority(0) }
 }
 struct TableRowView<Value>: View {
     let value: Value
@@ -98,6 +99,8 @@ struct TableRowView<Value>: View {
         HStack(spacing: _TableColumns<Value>.gap) {
             ForEach(columns.parts.indices, id: \.self) { index in columns.parts[index].cell(value).modifier(columns.parts[index].place(among: columns.parts)) }
         }
+        // The line below a row goes under all its columns.
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 }
 
