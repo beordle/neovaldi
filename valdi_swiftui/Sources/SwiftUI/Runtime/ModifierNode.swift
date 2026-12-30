@@ -144,15 +144,16 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
     private func wrap(_ item: LayoutItem, _ used: inout [ObjectIdentifier: LayoutItem]) -> LayoutItem {
         let key = ObjectIdentifier(item)
         if view.modifier.hasItem {
-            if wrappers[key] == nil {
-                let wrapper = view.modifier.makeItem(item, self)
-                (wrapper as? any ModifierUpdatable)?.bring()
-                wrappers[key] = wrapper
-            }
+            if wrappers[key] == nil { wrappers[key] = (item.bare as? SectionItem).map { ModifiedSectionItem($0) { [unowned self] in make($0) } } ?? make(item) }
         } else if wrappers[key] == nil { wrappers[key] = DirectionItem(item) }
         let wrapper = wrappers[key]!
         (wrapper as? DirectionItem)?.isRightToLeft = inside.layoutDirection == .rightToLeft
         used[key] = wrapper
+        return wrapper
+    }
+    private func make(_ item: LayoutItem) -> LayoutItem {
+        let wrapper = view.modifier.makeItem(item, self)
+        (wrapper as? any ModifierUpdatable)?.bring()
         return wrapper
     }
     private func keep(_ used: [ObjectIdentifier: LayoutItem]) {

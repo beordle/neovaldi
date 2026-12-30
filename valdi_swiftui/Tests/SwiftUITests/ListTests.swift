@@ -270,6 +270,26 @@ import Testing
         screen.send("onTap", to: "about [2]")
         #expect(screen.texts == ["asked", "row 1", "row 2"])
     }
+    @Observable final class ColoredRows { var isRed = false; var rows = 1 }
+    struct ColoredList: View {
+        let model: ColoredRows
+        var body: some View {
+            List { Section("a") { ForEach(0..<model.rows, id: \.self) { Text(verbatim: "row \($0)") } }.listRowBackground(model.isRed ? Color.red : nil).padding(.leading, 10) }
+        }
+    }
+    @Test func whatIsSaidOfASectionIsSaidOfItsRows() {
+        let model = ColoredRows(), red = Color.red.resolved(in: EnvironmentValues()).css
+        let screen = Screen(CGSize(width: 390, height: 700)) { ColoredList(model: model) }
+        func cards() -> Int { screen.all.filter { $0.attributes["borderRadius"] as? Double == 26 }.count }
+        func reds() -> Int { screen.all.filter { $0.attributes["background"] as? String == red }.count }
+        #expect(cards() == 1 && reds() == 0)
+        (model.isRed, model.rows) = (true, 2)
+        screen.session.update()
+        #expect(cards() == 1 && reds() == 2)
+        let places = screen.all.filter { ($0.attributes["value"] as? String)?.hasPrefix("row") == true }.map(\.place.minX)
+        #expect(places == [46, 46])
+    }
+
     @Test func theSymbolsOfRowsAreTinted() {
         let screen = Screen(CGSize(width: 400, height: 600)) { List { Label("a", systemImage: "star"); Label("b", systemImage: "star").listItemTint(.red) } }
         let colors = screen.all.filter { $0.name == "shape" }.compactMap { ($0.attributes["fillColor"] ?? $0.attributes["strokeColor"]) as? String }

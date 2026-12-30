@@ -178,21 +178,24 @@ struct SplitColumn<Content: View>: View {
     var isShown = true
     /// It goes on behind the pane beside it, which takes room from it as the edges of the window do.
     var isBehindPane = false
+    /// Its window has a pane with buttons, whether that shows or not.
+    var isBesidePane = true
     @ViewBuilder let content: Content
     var body: some View {
         if isGlass {
             // The sidebar is a pane that floats over what is beside it.
-            content.environment(\.isInGlassColumn, true).padding(.vertical, 8).modifier(ColumnModifier(width: width, isGlass: true, isShown: isShown, isBehindPane: false))
-        } else { content.modifier(ColumnModifier(width: width, isGlass: false, isShown: isShown, isBehindPane: isBehindPane)) }
+            content.environment(\.isInGlassColumn, true).padding(.vertical, ColumnItem.beside).modifier(ColumnModifier(width: width, isGlass: true, isShown: isShown, isBehindPane: false, isBesidePane: true))
+        } else { content.modifier(ColumnModifier(width: width, isGlass: false, isShown: isShown, isBehindPane: isBehindPane, isBesidePane: isBesidePane)) }
     }
 }
 private struct ColumnModifier: PrimitiveModifier {
     let width: CGFloat?
-    let isGlass, isShown, isBehindPane: Bool
+    let isGlass, isShown, isBehindPane, isBesidePane: Bool
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { ColumnItem(self, inner, node) }
 }
 @MainActor private final class ColumnItem: ModifierItem<ColumnModifier> {
-    private let beside: CGFloat = 8
+    static let beside: CGFloat = 8
+    private var beside: CGFloat { Self.beside }
     /// The width that the content asks for, where it does.
     private var width: CGFloat? { modifier.width.map { ideal in inner.columnWidth.map { min(max($0.ideal, $0.min ?? 0), $0.max ?? .infinity) } ?? ideal } }
     private var wasHidden = false
@@ -210,10 +213,11 @@ private struct ColumnModifier: PrimitiveModifier {
         }
         let around = pass.safeArea, outer = around?.outer ?? frame
         var column = CGRect(x: frame.minX, y: outer.minY, width: frame.width, height: outer.height), room = frame
+        // What the pane holds keeps off its edges also where the system takes no room from the window, and the buttons beside it stand in one line with its own.
+        let top = max(frame.minY, column.minY + 2 * beside)
+        if modifier.isBesidePane { room = CGRect(x: frame.minX, y: top + beside, width: frame.width, height: max(0, frame.maxY - top - beside)) }
         if modifier.isGlass {
             column = column.insetBy(dx: beside, dy: beside)
-            // What it holds keeps off its edges also where the system takes no room from the window.
-            let top = max(frame.minY, column.minY + beside)
             room = CGRect(x: column.minX, y: top, width: column.width, height: max(0, min(frame.maxY, column.maxY) - top))
         }
         // To the edge of the window, where the column lies at it.

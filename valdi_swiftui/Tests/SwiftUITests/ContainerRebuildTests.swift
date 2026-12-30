@@ -78,7 +78,7 @@ import Testing
                     OutlineGroup(model.rows, children: \.children) { Text(verbatim: "leaf \($0.name)").listRowSeparator(model.look == 1 ? .hidden : .automatic).selectionDisabled(model.badge > 1) }
                     Text(verbatim: "swipe").swipeActions(edge: .leading) { Button("lead") {} }.swipeActions { if model.badge == 0 { Button("trail") {} } }
                         .popover(isPresented: shows(.popover)) { Text(verbatim: "popover") }
-                }.headerProminence(model.badge == 1 ? .increased : .standard)
+                }.headerProminence(model.badge == 1 ? .increased : .standard).listRowBackground(model.badge == 2 ? Color.red : nil).listRowInsets(model.look == 1 ? EdgeInsets() : nil)
             }.listRowSpacing(model.badge == 2 ? 6 : nil)
             switch model.look { case 0: list; case 1: list.listStyle(.plain); default: list.listStyle(.sidebar) }
         }

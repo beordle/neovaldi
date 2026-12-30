@@ -187,7 +187,7 @@ private struct InspectorModifier<Inspector: View>: ViewModifier {
             content.frame(maxWidth: isWide ? .infinity : nil, maxHeight: isWide ? .infinity : nil)
             if isWide, isPresented.wrappedValue {
                 Color.separator.frame(width: 0.5).ignoresSafeArea()
-                SplitColumn(width: 280, isGlass: false) { view }
+                SplitColumn(width: 280, isGlass: false, isBesidePane: false) { view }
             }
         }
         .sheet(isPresented: Binding(get: { !isWide && isPresented.wrappedValue }, set: { isPresented.wrappedValue = $0 })) { view }

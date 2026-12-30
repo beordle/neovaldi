@@ -37,9 +37,10 @@ public struct Table<Value, Rows: TableRowContent, Columns: TableColumnContent>: 
             return (given == .automatic ? part.visibility : given) != .hidden
         }
         let shown = _TableColumns(parts: isWide ? all : Array(all.prefix(1)))
+        let inset: CGFloat = isInset && isWide ? 16 : 0
         VStack(spacing: 0) {
-            if isWide, headers != .hidden { TableHeader(columns: shown, sort: sort) }
-            List<AnyHashable, AnyView>(selection, rows._rows(shown)).listStyle(PlainListStyle()).padding(.horizontal, isInset && isWide ? 16 : 0)
+            if isWide, headers != .hidden { TableHeader(columns: shown, sort: sort, inset: inset) }
+            List<AnyHashable, AnyView>(selection, rows._rows(shown)).listStyle(PlainListStyle()).padding(.horizontal, inset)
         }
     }
 }
@@ -49,6 +50,8 @@ struct TableSort { let order: SortOrder?; let act: () -> Void }
 private struct TableHeader<Value: Identifiable>: View {
     let columns: _TableColumns<Value>
     let sort: ((_TableColumnPart<Value>) -> TableSort?)?
+    /// How much further in than usual the rows stand.
+    let inset: CGFloat
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: _TableColumns<Value>.gap) {
@@ -64,7 +67,7 @@ private struct TableHeader<Value: Identifiable>: View {
                     } else { part.label.modifier(part.place(among: columns.parts)) }
                 }
             }
-            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.secondary).lineLimit(1).padding(.horizontal, 16).frame(height: 36)
+            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.secondary).lineLimit(1).padding(.horizontal, 16 + inset).frame(height: 36)
             Color.separator.frame(height: 0.5)
         }
     }

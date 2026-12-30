@@ -91,6 +91,7 @@ extension Section where Parent == Text, Content: View, Footer == EmptyView {
         if environment.isInForm || environment.isInMenu {
             note.font = .footnote
             note.foreground = AnyShapeStyle(Color.secondary)
+            note.foregroundLevels.isAsked = false
         }
         var title = note
         if environment.isInForm, environment.headerProminence == .increased {

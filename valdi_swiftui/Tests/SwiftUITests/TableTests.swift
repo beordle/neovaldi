@@ -64,6 +64,8 @@ import Testing
             }
         }
         for (name, cell) in [("Name", "Al"), ("Age", "40")] { #expect(abs(screen.text(name).minX - screen.text(cell).minX) < 1) }
+        let inset = Screen(Self.wide) { Table(TableTests.people) { TableColumn("Name", value: \.name) }.tableStyle(.inset) }
+        #expect(abs(inset.text("Name").minX - inset.text("Al").minX) < 1)
         // The line between two rows goes under all of them.
         let line = try #require(screen.all.first { $0.place.height <= 1 && $0.place.height > 0 && $0.place.minY > 40 })
         #expect(abs(line.place.minX - screen.text("Al").minX) < 1 && line.place.maxX > 900, "\(line.place)")

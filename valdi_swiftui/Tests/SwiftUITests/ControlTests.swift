@@ -232,6 +232,18 @@ import Testing
         #expect(containers.contains("list") && containers.contains("navigation-bar") && !containers.contains("scroll"))
         #expect(Screen { ScrollView { Text(verbatim: "a") } }.all.contains { $0.attributes["accessibilityCategory"] as? String == "scroll" })
     }
+    @Test func aButtonWritesInTheStyleThatTheAppSets() {
+        func color(@ViewBuilder _ view: @escaping () -> some View) -> String? { Screen { view() }.all.first { $0.attributes["value"] as? String == "go" }?.attributes["color"] as? String }
+        func css(_ color: Color) -> String { color.resolved(in: EnvironmentValues()).css }
+        let button = Button {} label: { Text(verbatim: "go") }
+        #expect(color { button } == css(.blue) && color { button.foregroundStyle(.red) } == css(.red) && color { VStack { button }.foregroundColor(.red) } == css(.red))
+        #expect(color { button.buttonStyle(.borderedProminent) } == css(.white) && color { button.buttonStyle(.borderedProminent).foregroundColor(.red) } == css(.red))
+        #expect(color { button.buttonStyle(.bordered).foregroundStyle(.red) } == css(.red) && color { button.buttonStyle(.glassProminent).foregroundStyle(.red) } == css(.red))
+        // The gray of a header is not the app's, and what cannot be pressed looks so.
+        #expect(color { List { Section { Text(verbatim: "a") } header: { button } } } == css(.blue))
+        #expect(color { button.disabled(true).foregroundStyle(.red) } == css(.tertiary))
+    }
+
     @Test func choicesMayStandInSections() {
         struct Page<Style: PickerStyle>: View {
             let style: Style

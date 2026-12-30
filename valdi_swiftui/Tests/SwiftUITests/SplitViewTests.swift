@@ -49,6 +49,10 @@ import Testing
         let screen = Screen(Self.wide) { Deep() }, pane = try #require(screen.all.first { $0.name == "LiquidGlassView" && $0.frame.width == 304 })
         let button = try #require(screen.all.first { $0.attributes["accessibilityLabel"] as? String == "边栏" })
         #expect(button.place.minY >= pane.place.minY + 8)
+        // The buttons of the page beside it stand in one line with it.
+        let beside = Screen(Self.wide) { NavigationSplitView { Text(verbatim: "side") } detail: { Text(verbatim: "page").toolbar { Button("Go") {} } } }
+        let middles = try ["边栏", "Go"].map { name in try #require(beside.all.first { $0.attributes["accessibilityLabel"] as? String == name }).place.midY }
+        #expect(middles[0] == middles[1])
     }
     @Test func whatIsBesideTheSidebarGoesOnBehindIt() throws {
         let screen = Screen(Self.wide) {

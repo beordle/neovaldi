@@ -68,11 +68,37 @@ struct SectionStack<Content: View>: ContainerView {
     }
 }
 
+/// A section with a modifier around it: in a form or a menu it stays a section, and the modifier is one of each view in it.
+@MainActor final class ModifiedSectionItem: SectionItem, ModifierUpdatable {
+    private var wrappers: [ObjectIdentifier: LayoutItem] = [:]
+    private let section: SectionItem
+    private let wrap: (LayoutItem) -> LayoutItem
+    init(_ section: SectionItem, _ wrap: @escaping (LayoutItem) -> LayoutItem) {
+        (self.section, self.wrap) = (section, wrap)
+        super.init(section.graph, { section.settings }) { ([], [], []) }
+        read = { [unowned self] in modified() }
+    }
+    private func modified() -> (header: [LayoutItem], rows: [LayoutItem], footer: [LayoutItem]) {
+        let (header, rows, footer) = section.read()
+        var used: [ObjectIdentifier: LayoutItem] = [:]
+        for item in header + rows + footer { used[ObjectIdentifier(item)] = wrappers[ObjectIdentifier(item)] ?? wrap(item) }
+        for (key, wrapper) in wrappers where used[key] == nil { wrapper.unmount() }
+        wrappers = used
+        return (header.map { used[ObjectIdentifier($0)]! }, rows.map { used[ObjectIdentifier($0)]! }, footer.map { used[ObjectIdentifier($0)]! })
+    }
+    func take(_ modifier: Any) { for case let wrapper as any ModifierUpdatable in wrappers.values { wrapper.take(modifier) } }
+    func bring() { for case let wrapper as any ModifierUpdatable in wrappers.values { wrapper.bring() } }
+    override func unmount() {
+        super.unmount()
+        wrappers.values.forEach { $0.unmount() }
+    }
+}
+
 /// A section that the index of its list leads to.
 struct SectionID: Hashable { let element: UInt32 }
 
 /// A header, rows on one card with lines between them, and a footer.
-@MainActor final class SectionItem: LayoutItem {
+@MainActor class SectionItem: LayoutItem {
     /// Above and below what a row shows.
     private static let inset: CGFloat = 15, headerGap: CGFloat = 6, footerGap: CGFloat = 8
     /// What stands before and after the rows while they are edited.

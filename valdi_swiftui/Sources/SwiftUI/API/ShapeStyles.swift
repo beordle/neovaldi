@@ -67,6 +67,8 @@ struct ForegroundLevels {
     var styles: [AnyShapeStyle] = []
     /// Which of them is the foreground now.
     var level = 0
+    /// Whether the app has set them, and not only the place that the view stands in, such as a header.
+    var isAsked = true
     func resolve(_ level: Int, in environment: EnvironmentValues) -> _ResolvedStyle {
         guard let last = styles.last else { return Color.primary._level(level, in: environment) }
         return level < styles.count ? styles[level]._resolve(in: environment) : last._level(level - styles.count + 1, in: environment)
