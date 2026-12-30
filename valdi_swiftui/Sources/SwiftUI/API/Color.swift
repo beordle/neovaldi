@@ -146,7 +146,8 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
 
     nonisolated func resolved(in environment: EnvironmentValues) -> RGBA {
         let shades = environment.colorSchemeContrast == .increased ? contrasted ?? Contrasted(light: light, dark: dark) : Contrasted(light: light, dark: dark)
-        let color = environment.colorScheme == .dark ? shades.dark : shades.light
+        var color = environment.colorScheme == .dark ? shades.dark : shades.light
+        if isTint, let accent = environment.accent, !accent.isTint { color = accent.resolved(in: environment).opacity(color.opacity) }
         return isTint && environment.isTintDimmed ? color.withoutHue : color
     }
     nonisolated private var asTint: Color { var color = self; color.isTint = true; return color }
@@ -208,7 +209,8 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
     static let rowSeparator = Color(0x3C3C43, 0x545458, (0.13, 0.5))
     static let separator = Color(0x3C3C43, 0x545458, (0.29, 0.6))
     static let groupedBackground = Color(0xF2F2F7, 0x000000), card = Color(0xFFFFFF, 0x1C1C1E), boxGround = Color(0xF2F2F7, 0x1C1C1E), innerBoxGround = Color(0xFFFFFF, 0x2C2C2E), thumb = Color(0xFFFFFF, 0xFFFFFF, (1, 0.27))
-    /// The tint of the environment, where nothing set one: that of the app's catalog, if it has one.
+    /// What `accentColor(_:)` says around the view. It is the tint as well, where nothing set one: that of the app's
+    /// catalog, if it has one.
     public static let accentColor = (_AssetCatalog.main.accent.map { Color($0) } ?? blue).asTint
 
     public var description: String {

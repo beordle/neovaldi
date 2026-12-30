@@ -26,7 +26,8 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `API/Effects`：对一块内容整体做的事（模糊、调色、混合、遮罩、立体旋转、玻璃相融）。它们都是引擎里一个元素组的属性；引擎没有的写在声明旁边。
   - `Runtime/ResolvedText.swift`、`Typesetter.swift`、`TextNode.swift`：文字。`Text` 先变成一段段带样式的字，只有一种样式时交给引擎自己排，有几种样式、链接或图时再分段。会走的时间（计时、倒数）由 `API/Text/LiveText.swift` 说下一次什么时候变。
   - `Runtime/Drags.swift`：拖放。手指下的东西、能放的地方都在这里；放的地方在布局时登记，位置按滚动后的算，滚出去看不见的不算。只在 App 里面拖。
-  - `HostPreferences`：系统里的「减弱动态效果」「降低透明度」「增强对比度」「反转颜色」，由宿主用 `swiftui_set_preferences` 告诉。
+  - `HostPreferences`：系统里的「减弱动态效果」「降低透明度」「增强对比度」「反转颜色」、屏幕没有颜色、有没有读屏一类的工具在用，由宿主用 `swiftui_set_preferences` 告诉。网页问不出有没有读屏，要等镜像上来了一次不是指针也不是键盘的点击才知道。
+  - `API/Accessibility/AccessibilityActions.swift`、`API/Data/Keyboard.swift`、`API/App/Commands.swift`：不用手指时能做的事。引擎的无障碍树说不了的（动作、标题级别、别的叫法、快捷键、谁听按键）放在元素的 `SpokenDetails` 里，由 `neovaldi_app_describe` 交给页面；页面按名字做事用 `swiftui_perform`，告诉焦点在哪用 `swiftui_focus`，每个按键先用 `swiftui_key` 问 App（浏览器的按键事件由 `valdi_glass/web/page_native_keys.mjs` 读）。没有 Command 键的键盘上，Control 既当 Command 也当 Control：`HostPreferences.lacksCommandKey`。App 把 `FocusState` 改掉就是把焦点拿走，运行时和页面各自放开。鼠标的位置用 `swiftui_hover` 告诉。
 - **`Sources/SwiftUIMacros`**：`@Entry`、`#Preview` 的编译器插件，自己说编译器的 JSON 协议，不依赖 swift-syntax。预览在 App 里不留下东西。
 - **`Sources/CoreTransferable`**：`Transferable`、各种表示和 `NSItemProvider`，分享和拖放共用。
 - **`Sources/CoreGraphics`**、**`Sources/UIKit`**：SwiftUI 的 App 直接用到的那部分：颜色、画图（记成步骤，由页面画出来）、图片文件（PNG、JPEG、GIF 的第一帧、WebP、SVG；显示时由页面解码，按看到的大小（算上 `scaleEffect` 这类放大）缩小，不占原图那么多内存）、资源目录（`Assets.swift`）、`UIView`、屏幕和窗口、触感、剪贴板、点按和拖动手势。`UIViewRepresentable` 把它们放进 SwiftUI。剪贴板读不到别的 App 复制的东西：网页只许在用户粘贴时看。
@@ -87,6 +88,7 @@ App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` �
 - 新的视图、修饰符或状态加进 `RebuildTests` 的模型：它随机改状态，每一步都要求画面和「同样状态从零建」的一样。改运行时之后用 `REBUILD_SEEDS=200` 多跑一些。
 - `python3 tools/api_coverage.py --missing` 按苹果文档的目录说出还缺哪些声明；iPhone App 用不到的（别的系统、别的框架、小组件）和理由写在 `tools/api_scope.json`。
 - 自动化测试靠无障碍信息找控件：`accessibilityIdentifier`、名称、值、选中和禁用都要到网页的镜像上（`data-testid`、`aria-label`、`data-value`、`aria-pressed`、`aria-disabled`）。新控件要有名称，只有图标的按钮由 `SymbolNames` 命名。
+- 读屏、按键、快捷键和鼠标悬停由 `node tools/assisted_check.mjs <网址>` 守着：它打开 Demo 的 `--gallery assisted`，用镜像上的元素和真的键盘操作。引擎只把手指碰得到的控件当控件，碰不到的（`accessibilityRepresentation` 里的）它当普通视图，由页面按 `SpokenDetails` 说明它是什么。
 - 控件的外观照 iOS 26：系统颜色、标签栏、导航栏按钮、面板的尺寸和深浅是从真机截图上量的（402×874 的窗口，深浅两色）。玻璃在浅色里另有一套参数（`GlassPaint.isBright`）：白底上看不见边上的光，所以四周有一圈细的影子，融在一起的玻璃则描一条淡边。列表的行高、边距、分隔线、段头段尾、角标、开关和滑块，还有菜单、整页的面板和窗口底部的栏，也照浅色截图量过；浅色的弹窗和浮着的面板用菜单的参数，还没有对过真机。
 - 滚到导航栏后面的内容由引擎的 `ValdiVariableBlurView` 模糊掉（`EdgeBlur`），停在栏下的段头也垫一层；停在开头时不画。窗口底部的按钮和搜索框比顶部的大一圈（48），离三边都是 28，键盘上方和标签页里除外。
 - 菜单从点开它的控件里展开、盖住它（控件的玻璃这时就是菜单的玻璃；从导航栏的按钮里展开时和按钮顶端对齐），菜单里的菜单盖在它那一行上，尺寸和深浅量自真机的截图和录屏。弹窗的排法还没有对过真机。

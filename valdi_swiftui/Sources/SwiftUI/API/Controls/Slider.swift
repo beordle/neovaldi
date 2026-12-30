@@ -22,7 +22,7 @@ public struct Slider<Label: View, ValueLabel: View>: View {
         // A slider with steps marks them, unless it is told what to mark.
         let count = step > 0 && span > 0 ? (span / step).rounded(.down) : 0
         let marks = ticks.map { $0.map { SliderScale.Mark(place: place($0.value), label: $0.label) } } ?? (1...100 ~= count ? (0...Int(count)).map { SliderScale.Mark(place: Double($0) * step / span, label: nil) } : [])
-        scale = SliderScale(neutral: neutral.map(place) ?? 0, enabled: enabled.map { place($0.lowerBound)...place($0.upperBound) } ?? 0...1, marks: marks, areGiven: ticks != nil)
+        scale = SliderScale(neutral: neutral.map(place) ?? 0, enabled: enabled.map { place($0.lowerBound)...place($0.upperBound) } ?? 0...1, marks: marks, areGiven: ticks != nil, step: step > 0 && span > 0 ? step / span : 0.1)
         fraction = Binding(get: { place(value.wrappedValue) }, set: { new in
             var result = low + min(max(new, 0), 1) * span
             if step > 0 { result = min(low + ((result - low) / step).rounded() * step, low + span) }
@@ -85,6 +85,12 @@ public struct Slider<Label: View, ValueLabel: View>: View {
             // To the engine an input that edits no text is a slider.
             .accessibility(["accessibilityCategory": .string("input"), "accessibilityLabel": .string(name), "accessibilityStateDisabled": .bool(!isEnabled),
                             "accessibilityValue": .string(spokenValue ?? "\(Int((fraction.wrappedValue * 100).rounded()))%")])
+            .accessibilityAdjustableAction { direction in
+                onEditingChanged(true)
+                fraction.wrappedValue += direction == .increment ? scale.step : -scale.step
+                onEditingChanged(false)
+            }
+            .focusableControl()
         }
         .frame(height: areLabeled ? height + 24 : height).padding(.bottom, scale.marks.isEmpty || areLabeled ? 0 : 6).opacity(isEnabled ? 1 : 0.5)
     }
@@ -96,6 +102,8 @@ private struct SliderScale: @unchecked Sendable {
     let enabled: ClosedRange<Double>
     let marks: [Mark]
     let areGiven: Bool
+    /// How far it goes at once without a finger.
+    let step: Double
 }
 private enum SliderThumbKey: EnvironmentKey { static let defaultValue = Visibility.automatic }
 extension EnvironmentValues { fileprivate var sliderThumbVisibility: Visibility { get { self[SliderThumbKey.self] } set { self[SliderThumbKey.self] = newValue } } }

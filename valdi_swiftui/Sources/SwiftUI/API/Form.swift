@@ -6,9 +6,41 @@ extension EnvironmentValues { var isInForm: Bool { get { self[IsInFormKey.self] 
 
 public struct Form<Content: View>: View {
     nonisolated(unsafe) let content: Content
+    @Environment(\.formStyle) private var styles
     nonisolated public init(@ViewBuilder content: () -> Content) { self.content = content() }
-    public var body: some View { GroupedRows(content: content) }
+    public var body: some View { styled(styles.style) }
+    private func styled<S: FormStyle>(_ style: S) -> AnyView {
+        let configuration = FormStyleConfiguration(content: .init(view: AnyView(content.inside(FormStyleKey.self, styles))))
+        return AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(FormStyleKey.self))
+    }
 }
+extension Form where Content == FormStyleConfiguration.Content {
+    nonisolated public init(_ configuration: FormStyleConfiguration) { self.init { configuration.content } }
+}
+
+@MainActor @preconcurrency public protocol FormStyle {
+    associatedtype Body: View
+    typealias Configuration = FormStyleConfiguration
+    @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body
+}
+public struct FormStyleConfiguration {
+    @MainActor @preconcurrency public struct Content: View, ErasedLabel { nonisolated let view: AnyView; public var body: some View { view } }
+    public let content: Content
+}
+private enum FormStyleKey: StyleKey { typealias Style = any FormStyle; static var defaultValue: StyleChain<any FormStyle> { StyleChain(AutomaticFormStyle()) } }
+extension EnvironmentValues { fileprivate var formStyle: StyleChain<any FormStyle> { self[FormStyleKey.self] } }
+extension View { nonisolated public func formStyle<S: FormStyle>(_ style: S) -> some View { styled(FormStyleKey.self, style) } }
+/// Rows in groups, as everywhere on iOS.
+public struct GroupedFormStyle: FormStyle {
+    nonisolated public init() {}
+    public func makeBody(configuration: Configuration) -> some View { GroupedRows(content: configuration.content) }
+}
+public struct AutomaticFormStyle: FormStyle {
+    nonisolated public init() {}
+    public func makeBody(configuration: Configuration) -> some View { GroupedRows(content: configuration.content) }
+}
+extension FormStyle where Self == GroupedFormStyle { nonisolated public static var grouped: GroupedFormStyle { GroupedFormStyle() } }
+extension FormStyle where Self == AutomaticFormStyle { @MainActor @preconcurrency public static var automatic: AutomaticFormStyle { AutomaticFormStyle() } }
 
 struct GroupedRows<Content: View>: View {
     let content: Content

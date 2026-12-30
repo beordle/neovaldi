@@ -51,6 +51,10 @@ import SwiftUI
         var path = file.path
         path.withUTF8 { neovaldi_app_hand_over_file($0.baseAddress, Int32($0.count), shares ? 1 : 0) }
     }
+    func describe(_ element: UInt32, _ details: String?) {
+        var details = details ?? ""
+        details.withUTF8 { neovaldi_app_describe(element, $0.baseAddress, Int32($0.count)) }
+    }
 }
 
 /// The engine's mesh renderer behind the C functions.
@@ -178,13 +182,15 @@ public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top
 @_expose(wasm, "swiftui_set_dark_mode") @_cdecl("swiftui_set_dark_mode")
 public func swiftuiSetDarkMode(_ dark: Int32) { MainActor.assumeIsolated { Host.session?.setColorScheme(dark != 0 ? .dark : .light) } }
 
-/// What the user asked of the whole system: less motion 1, less transparency 2, more contrast 4, inverted colors 8.
+/// What the user asked of the whole system: less motion 1, less transparency 2, more contrast 4, inverted colors 8. And what the host
+/// has seen: a screen without colors of the app's 16, an app that is used by something for the user 32, a keyboard without a Command key 64.
 @_expose(wasm, "swiftui_set_preferences") @_cdecl("swiftui_set_preferences")
 public func swiftuiSetPreferences(_ preferences: UInt32) { MainActor.assumeIsolated { Host.session?.setPreferences(wishes(preferences)) } }
 private func wishes(_ preferences: UInt32) -> HostPreferences {
     var wishes = HostPreferences()
     (wishes.reducesMotion, wishes.reducesTransparency) = (preferences & 1 != 0, preferences & 2 != 0)
     (wishes.increasesContrast, wishes.invertsColors) = (preferences & 4 != 0, preferences & 8 != 0)
+    (wishes.lacksColors, wishes.isAssisted, wishes.lacksCommandKey) = (preferences & 16 != 0, preferences & 32 != 0, preferences & 64 != 0)
     return wishes
 }
 
@@ -200,6 +206,31 @@ public func swiftuiClipboardWasLeft() { MainActor.assumeIsolated { UIPasteboard.
 public func swiftuiEvent(_ element: UInt32, _ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ arguments: UnsafePointer<UInt8>, _ argumentsSize: Int32) {
     let name = text(name, nameSize), arguments = text(arguments, argumentsSize)
     MainActor.assumeIsolated { Host.session?.event(element: element, name: name, arguments: arguments) }
+}
+
+/// The element that has the focus of the keys or of a screen reader now, 0 for none.
+@_expose(wasm, "swiftui_focus") @_cdecl("swiftui_focus")
+public func swiftuiFocus(_ element: UInt32) { MainActor.assumeIsolated { Host.session?.focus(on: element == 0 ? nil : element) } }
+
+/// A pointer that touches nothing is at this point of the window.
+@_expose(wasm, "swiftui_hover") @_cdecl("swiftui_hover")
+public func swiftuiHover(_ x: Double, _ y: Double) { MainActor.assumeIsolated { Host.session?.hover(at: CGPoint(x: x, y: y)) } }
+
+/// Something is done to an element by its name: pressed 0, left 1, raised 2, lowered 3, or its action number `index` 4. 1 if the app has done it.
+@_expose(wasm, "swiftui_perform") @_cdecl("swiftui_perform")
+public func swiftuiPerform(_ element: UInt32, _ request: Int32, _ index: Int32) -> Int32 {
+    guard let request = AccessibilityRequest(rawValue: request) else { return 0 }
+    return MainActor.assumeIsolated { Host.session?.perform(request, on: element, index: Int(index)) == true ? 1 : 0 }
+}
+
+/// A key by its name in a browser and what it types, with the modifiers and the phase as `EventModifiers` and `KeyPress.Phases` count
+/// them. 1 if that was for the app, and is to have no other effect.
+@_expose(wasm, "swiftui_key") @_cdecl("swiftui_key")
+public func swiftuiKey(_ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ typed: UnsafePointer<UInt8>, _ typedSize: Int32, _ modifiers: Int32, _ phase: Int32) -> Int32 {
+    let name = text(name, nameSize), typed = text(typed, typedSize)
+    return MainActor.assumeIsolated {
+        Host.session?.key(name, characters: typed, modifiers: EventModifiers(rawValue: Int(modifiers)), phase: KeyPress.Phases(rawValue: Int(phase))) == true ? 1 : 0
+    }
 }
 
 private func text(_ start: UnsafePointer<UInt8>, _ size: Int32) -> String { String(decoding: UnsafeBufferPointer(start: start, count: Int(size)), as: UTF8.self) }

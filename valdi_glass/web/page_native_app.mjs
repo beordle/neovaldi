@@ -13,10 +13,14 @@
 
 import { MemoryFiles } from './page_files.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
+import { hasCommandKey, KeyReader, KEY_UP } from './page_native_keys.mjs';
 import { readersTimeZone, timeZoneFile, timeZoneNames } from './page_time_zones.mjs';
 import { Videos } from './page_video.mjs';
 
 const utf8 = new TextEncoder();
+
+/** What is done to an element by its name; the numbers are those of `AccessibilityRequest`. */
+const REQUESTS = { activate: 0, escape: 1, increment: 2, decrement: 3, named: 4 };
 
 // Where the app lies in its files: what it is delivered with is beside its program.
 const PROGRAM = '/app/app';
@@ -258,6 +262,14 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     return kind === 1 ? bytes(at, size).slice() : JSON.parse(text(at, size));
   }
   let updateAsked = true;
+  // What the app says of its elements that the engine's accessibility tree has no words for: `SpokenDetails.json`.
+  const details = new Map();
+  let detailsRevision = 0;
+  // Where the focus is, as the app was told, and what was noticed of how it is used.
+  let focused = 0;
+  let isAssisted = false;
+  let lastKeyTime = -Infinity;
+  const keys = new KeyReader(hasCommandKey);
   const measured = mod._malloc(12);
   const engine = {
     submit(at, size) {
@@ -301,6 +313,16 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     hand_over_file(at, size, shares) {
       const path = text(at, size);
       handOver(files.read(path), path.slice(path.lastIndexOf('/') + 1), shares !== 0);
+    },
+    describe(element, at, size) {
+      if (size === 0) {
+        details.delete(element);
+      } else {
+        const said = JSON.parse(text(at, size));
+        if (!hasCommandKey && !said.shortcut?.includes('Control')) said.shortcut = said.shortcut?.replace('Meta', 'Control');
+        details.set(element, said);
+      }
+      detailsRevision += 1;
     },
     draws_meshes: () => (meshes.isAvailable ? 1 : 0),
     set_program: (id, at, size) => meshes.setProgram(id, text(at, size)),
@@ -353,13 +375,52 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     bytes(at, content.length).set(content);
     try { return use(at, content.length); } finally { app.swiftui_free(at); }
   }
+  const perform = (element, request, index = 0) => app.swiftui_perform(element, request, index) !== 0;
   mod.nativeApp = {
     event(element, name, args) {
       give(name, (n, nSize) => give(args, (a, aSize) => app.swiftui_event(element, n, nSize, a, aSize)));
     },
+    detailsRevision: () => detailsRevision,
+    details: (element) => details.get(element),
+    /** Presses an element, or does the action of this number to it, by its name. Whether the app knew how. */
+    activate: (element) => perform(element, REQUESTS.activate),
+    act: (element, index) => perform(element, REQUESTS.named, index),
+    /** Where a pointer is that touches nothing. The engine then says what it came over. */
+    hover: (x, y) => app.swiftui_hover(x, y),
+    /** The focus came to an element, or to none, which is 0. */
+    focus(element) {
+      if (element === focused) return;
+      focused = element;
+      app.swiftui_focus(element);
+    },
+    /** The element that the app was last told has the focus; 0 for none. */
+    focusedElement: () => focused,
+    /** Asks the app about a key event before anything else hears it. Whether it was for the app. */
+    key(ev) {
+      if (ev.type === 'keydown') lastKeyTime = ev.timeStamp;
+      const { key, typed, modifiers, phase } = keys.read(ev);
+      const taken = give(key, (name, nameSize) => give(typed, (at, size) => app.swiftui_key(name, nameSize, at, size, modifiers, phase))) !== 0;
+      if (taken) return true;
+      // The arrows step a value that has the focus.
+      const step = { ArrowUp: REQUESTS.increment, ArrowRight: REQUESTS.increment, ArrowDown: REQUESTS.decrement, ArrowLeft: REQUESTS.decrement }[ev.key];
+      const isPlain = !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey;
+      return phase !== KEY_UP && isPlain && step !== undefined && details.get(focused)?.adjusts === true && perform(focused, step);
+    },
+    /** A click came to an element that no pointer reaches: from the keys, or else from what uses the app for the user. */
+    noticeClick(ev) {
+      if (isAssisted || !ev.isTrusted || ev.timeStamp - lastKeyTime < 1000) return;
+      isAssisted = true;
+      tellWishes();
+    },
   };
 
   const dark = window.matchMedia('(prefers-color-scheme: dark)');
+  // What the user asked the system for, in the order of the bits that the app reads.
+  const wishes = [['(prefers-reduced-motion: reduce)'], ['(prefers-reduced-transparency: reduce)'], ['(prefers-contrast: more)'], ['(inverted-colors: inverted)'],
+    ['(monochrome)', '(forced-colors: active)']].map((queries) => queries.map((query) => window.matchMedia(query)));
+  const wished = () => wishes.reduce((bits, queries, bit) => bits | (queries.some((query) => query.matches) ? 1 << bit : 0),
+    (isAssisted ? 1 << wishes.length : 0) | (hasCommandKey ? 0 : 2 << wishes.length));
+  const tellWishes = () => app.swiftui_set_preferences(wished());
   let shown = '';
   // Pixels to a point.
   let density = 1;
@@ -375,13 +436,10 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   return {
     start(viewport) {
       if (!mod._neovaldi_init_native(viewport.w, viewport.h, viewport.dpr)) throw new Error('neovaldi_init_native returned 0');
-      // What the user asked the system for, in the order of the bits that the app reads.
-      const wishes = ['(prefers-reduced-motion: reduce)', '(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)', '(inverted-colors: inverted)'].map((query) => matchMedia(query));
-      const wished = () => wishes.reduce((bits, wish, bit) => bits | (wish.matches ? 1 << bit : 0), 0);
       app.__main_argc_argv(0, 0);
       if (!app.swiftui_start(...changed(viewport), dark.matches ? 1 : 0, wished())) throw new Error('The app shows nothing');
       dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
-      for (const wish of wishes) wish.addEventListener('change', () => app.swiftui_set_preferences(wished()));
+      for (const query of wishes.flat()) query.addEventListener('change', tellWishes);
       // The user may copy something else here, and anywhere else.
       for (const event of ['copy', 'cut']) document.addEventListener(event, () => app.swiftui_clipboard_was_left());
       window.addEventListener('blur', () => app.swiftui_clipboard_was_left());

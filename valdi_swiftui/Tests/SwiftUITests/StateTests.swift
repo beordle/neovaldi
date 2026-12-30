@@ -41,6 +41,22 @@ private struct Counter: View {
         #expect(screen.text("c 1").minY < screen.text("a 0").minY)
     }
 
+    /// A view builder's kind of several views, made by hand.
+    @Test func aTupleOfViewsIsThoseViews() {
+        struct Either: View {
+            @Binding var isFirst: Bool
+            var body: some View {
+                HStack { TupleView<(Text?, Color?)>(isFirst ? (Text("a"), nil) : (nil, Color.red)) }
+                TupleView((Text("b"), VStack { Text("c") }))
+                TupleView(Text("d"))
+            }
+        }
+        var isFirst = true
+        let screen = Screen { VStack { Either(isFirst: Binding(get: { isFirst }, set: { isFirst = $0 })); Button("turn") { isFirst.toggle() } } }
+        #expect(screen.texts == ["a", "b", "c", "d", "turn"] && screen.boxes(.red).isEmpty)
+        let other = Screen { VStack { Either(isFirst: .constant(false)) } }
+        #expect(other.texts == ["b", "c", "d"] && other.boxes(.red).count == 1)
+    }
     @Test func aBranchBeginsAnew() {
         struct Switcher: View {
             @State var isFirst = true

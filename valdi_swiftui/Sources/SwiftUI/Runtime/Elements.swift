@@ -16,6 +16,8 @@ import Foundation
     func handOver(_ file: URL, shares: Bool)
     /// What the text field that is typed in now is for, by a browser's names (`autocomplete`), so that it can offer to fill it in.
     func describeField(_ purpose: String)
+    /// What else there is to say of an element to those who do not see it, as `SpokenDetails` writes it; nil for nothing.
+    func describe(_ element: UInt32, _ details: String?)
 }
 
 public struct TextMeasure: Equatable, Sendable {
@@ -86,6 +88,12 @@ struct Element {
     /// How large it was before, if that is what changes about its content: it is drawn as large as that at first, about its middle.
     var growth: Double?
     var children: [Element]
+    /// What a screen reader is told of it that the engine has no words for, and what it can have done to it.
+    var details = SpokenDetails()
+    /// Asked about each key while the focus is in here.
+    var hearsKey: ((KeyPress) -> KeyPress.Result)?
+    /// Whether something lies over it that keeps everything from it.
+    var isBehind = false
     /// The symbol it draws, which names a control that shows nothing else.
     var symbolName: String?
     /// For the glass that a view stands on, which other glass may flow into.
@@ -133,18 +141,100 @@ struct Element {
 
     /// Says these attributes of the one thing in here that a screen reader stops at: the only control, or the only text where
     /// there is no control. Where there are several, they are said of this element, around them.
-    mutating func describe(_ given: [String: AttributeValue], removing: [(String, AttributeValue)] = []) {
+    mutating func describe(_ given: [String: AttributeValue], removing: [(String, AttributeValue)] = [], _ details: SpokenDetails = SpokenDetails()) {
+        var details = details
+        if let activate = details.activate, let name = nameAroundControl {
+            // The control does what it is for, and what the view around it does is one more thing to do with it.
+            details.activate = nil
+            details.actions.insert((name, activate), at: 0)
+        }
         let isOne = controlCount == 1 ? \Element.controlCount : controlCount == 0 && textCount == 1 ? \Element.textCount : nil
         if let isOne, !isControl, !isText, let index = children.firstIndex(where: { $0[keyPath: isOne] == 1 }) {
-            children[index].describe(given, removing: removing)
+            details.goInside(children[index])
+            children[index].describe(given, removing: removing, details)
         } else if attributes["accessibilityId"] == nil, children.count == 1, children[0].isNamed {
             // What was said of the same view just before went to an element of its own.
-            children[0].describe(given, removing: removing)
+            details.goInside(children[0])
+            children[0].describe(given, removing: removing, details)
         } else {
             for (name, value) in removing where attributes[name] == value { attributes[name] = nil }
             attributes.merge(given) { _, new in new }
+            guard !details.isEmpty else { return }
+            self.details.add(details)
+            takeRole()
         }
     }
+    /// What the view says that is around its only control, if it says more than the control is called: a row with a button in it.
+    private var nameAroundControl: String? {
+        guard !isControl, controlCount == 1 else { return nil }
+        let control = controlInside?.controlName ?? ""
+        return textsAround.contains { !control.contains($0) } ? spokenText : nil
+    }
+    private var controlInside: Element? { isIgnored || isText ? nil : isControl ? self : children.lazy.compactMap(\.controlInside).first }
+    private var textsAround: [String] { isIgnored || isControl ? [] : isText ? [spokenText ?? ""] : children.flatMap(\.textsAround) }
+    /// Takes over what is said of what is in it, and what can be done to that: it is read as one with it.
+    mutating func combine() {
+        if let text = spokenText { attributes["accessibilityLabel"] = .string(text) }
+        let controls = children.flatMap(\.controls)
+        for child in children { child.gather(into: &details) }
+        if controls.count == 1, details.activate == nil { details.activate = controls[0].press } else if controls.count > 1 { details.actions += controls.map { ($0.name, $0.press) } }
+        takeRole()
+    }
+    private func gather(into details: inout SpokenDetails) {
+        if isIgnored { return }
+        var own = self.details
+        // What a control does is taken over apart from this, and where and what it is belongs to it alone.
+        (own.activate, own.point, own.shortcut, own.role, own.isKeyTarget, own.responds, own.level) = (nil, nil, nil, nil, false, nil, nil)
+        own.focus.removeAll { !$0.isAskedFor }
+        own.inputLabels = details.inputLabels + own.inputLabels
+        details.add(own)
+        for child in children { child.gather(into: &details) }
+    }
+    /// Takes the focus as a whole, unless there is one control in it: then that does.
+    mutating func takeKeys(_ details: SpokenDetails) {
+        if controlCount == 1 { return describe([:], details) }
+        self.details.add(details)
+        takeRole()
+    }
+    /// Is something that a screen reader stops at, and does with it what can be done.
+    mutating func takeRole(isDisabled: Bool = false) {
+        guard !details.isEmpty else { return }
+        let category = attributes["accessibilityCategory"], isPlain = category == nil || category == .string("text") || category == .string("image")
+        if details.adjust != nil || details.isKeyTarget && isPlain {
+            // To the engine an input that edits no text is a slider. What can be used in it is still there by itself.
+            if category == nil, !isControl, controlCount > 0 { attributes["accessibilityNavigation"] = .string("group") }
+            if elementClass != "textfield" { attributes["accessibilityCategory"] = .string("input") }
+        } else if isPlain, elementClass != "textfield", details.activate != nil || details.responds == true { attributes["accessibilityCategory"] = .string("button") } else if category == nil, !isText, !isControl {
+            attributes["accessibilityNavigation"] = .string(controlCount + textCount > 1 ? "group" : "leaf")
+        }
+        guard attributes["accessibilityCategory"] != category else { return }
+        // The engine takes a control for one only where a touch gets to it, and a touch goes past what listens to nothing.
+        if handlers.isEmpty { (handlers["onHoverChange"], attributes["onHoverChange"]) = ({ _ in }, .event) }
+        if attributes["accessibilityLabel"] == nil, let name = controlName { attributes["accessibilityLabel"] = .string(name) }
+        if isDisabled { attributes["accessibilityStateDisabled"] = .bool(true) }
+    }
+    /// Has the controls in here used by a screen reader without a touch, which does not reach them. The engine has no such
+    /// controls: to it they are views, and the page is told what they are.
+    mutating func actWithoutTouch() {
+        if isIgnored { return }
+        if isControl, case .string(let category)? = attributes["accessibilityCategory"], let role = Self.roles[category] {
+            details.role = role
+            if attributes["accessibilityStateDisabled"] != .bool(true), details.activate == nil, let tap = handlerInside("onTap") { details.activate = { tap(ElementEvent(json: "[{}]")) } }
+            if attributes["accessibilityLabel"] == nil, let name = controlName { attributes["accessibilityLabel"] = .string(name) }
+            attributes["accessibilityCategory"] = .string("view")
+            attributes["accessibilityNavigation"] = attributes["accessibilityNavigation"] ?? .string("leaf")
+        }
+        for index in children.indices { children[index].actWithoutTouch() }
+    }
+    typealias Control = (name: String, press: () -> Void, shortcut: KeyboardShortcut?)
+    /// What in here can be pressed.
+    var controls: [Control] {
+        if isControl, let press = details.activate ?? handlerInside("onTap").map({ tap in { tap(ElementEvent(json: "[{}]")) } }) {
+            return isIgnored || attributes["accessibilityStateDisabled"] == .bool(true) ? [] : [(controlName ?? "", press, details.shortcut?.keys)]
+        }
+        return children.flatMap(\.controls)
+    }
+    private func handlerInside(_ name: String) -> Handler? { handlers[name] ?? children.lazy.compactMap { $0.handlerInside(name) }.first }
     /// Takes the first identifier in it away from what has it, but not from another control.
     mutating func takeInnerIdentifier() -> AttributeValue? {
         for index in children.indices where !children[index].isControl {
@@ -162,11 +252,15 @@ struct Element {
     /// A screen reader does not know of it: a mask, a shadow, what the app hides.
     private var isIgnored: Bool { attributes["accessibilityNavigation"] == .string("ignored") }
     /// A text, whether the engine laid it out as one label or it is several.
-    private var isText: Bool { elementClass == "label" || attributes["accessibilityCategory"] == .string("text") }
+    private var isText: Bool { attributes["accessibilityCategory"] == .string("text") || elementClass == "label" && !Self.used.contains(attributes["accessibilityCategory"]) }
+    /// What the page calls each kind of control.
+    private static let roles = ["button": "button", "link": "link", "checkbox": "checkbox", "radio": "radio", "input": "slider"]
+    /// What can be done something with, which a text may be as well.
+    private static let used: [AttributeValue?] = [.string("button"), .string("link"), .string("checkbox"), .string("input")]
     private var textCount: Int { isIgnored ? 0 : isText ? 1 : children.reduce(0) { $0 + $1.textCount } }
     /// Also what is read as one: `accessibilityElement(children:)`.
-    private var isControl: Bool { !isText && (attributes["accessibilityCategory"] != nil || attributes["accessibilityNavigation"] != nil || elementClass == "textfield") }
-    private var controlCount: Int { isIgnored || isText ? 0 : isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
+    private var isControl: Bool { !isText && (attributes["accessibilityCategory"] != nil || attributes["accessibilityNavigation"] != nil && attributes["accessibilityNavigation"] != .string("passthrough") || elementClass == "textfield") }
+    fileprivate var controlCount: Int { isIgnored || isText ? 0 : isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
 
     /// Whether it is a box that shows: it fills or cuts to its outline, so a shadow is that outline's.
     var isBox: Bool { isGlass || attributes["background"] != nil || attributes["slowClipping"] == .bool(true) }
@@ -193,6 +287,14 @@ struct Element {
         guard case .number(let width)? = attributes["width"], case .number(let height)? = attributes["height"],
               case .number(let outerWidth)? = other.attributes["width"], case .number(let outerHeight)? = other.attributes["height"] else { return false }
         return width >= outerWidth - 0.5 && height >= outerHeight - 0.5
+    }
+}
+
+extension ArraySlice<Element> {
+    /// Says it of the only control in these.
+    mutating func describeControl(_ details: SpokenDetails) {
+        guard reduce(0, { $0 + $1.controlCount }) == 1, let index = firstIndex(where: { $0.controlCount == 1 }) else { return }
+        self[index].describe([:], details)
     }
 }
 

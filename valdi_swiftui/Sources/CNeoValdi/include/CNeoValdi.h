@@ -56,6 +56,10 @@ void neovaldi_app_choose_files(int32_t request, const char* extensions, int32_t 
 NEOVALDI_IMPORT("hand_over_file")
 void neovaldi_app_hand_over_file(const char* path, int32_t size, int32_t shares);
 
+/// What a screen reader is told of an element beside the engine's own tree, as JSON (`SpokenDetails.json`); empty for nothing.
+NEOVALDI_IMPORT("describe")
+void neovaldi_app_describe(uint32_t element, const char* details, int32_t size);
+
 // Meshes, as valdi_swiftui's `_MeshRenderer` has them.
 
 /// Whether there is something that draws them.

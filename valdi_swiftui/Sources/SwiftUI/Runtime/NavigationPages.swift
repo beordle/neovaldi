@@ -57,14 +57,14 @@ extension _ViewNode {
 private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
 /// What a page keeps while it is there.
 @MainActor final class PageState {
-    let page = SideView(), titleMenu = SideView(), titleField = SideView()
+    let page = SideView(), titleMenu = SideView(), titleField = SideView(), ground = SideView()
     /// Whether the large title has scrolled away under the bar.
     var isCollapsed = false
     var isRenaming = false
     /// What on it is sized by the page.
     let container: LayoutContainer
     init(_ graph: ViewGraph) { container = LayoutContainer(graph) }
-    func unmount() { [page, titleMenu, titleField].forEach { $0.unmount() } }
+    func unmount() { [page, titleMenu, titleField, ground].forEach { $0.unmount() } }
 }
 
 @MainActor private final class BarredItem: LayoutItem, StackPages {
@@ -250,11 +250,20 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
             if canSwipe, index > 0 { handlers["onDrag"] = { [weak self] in self?.swipe($0) } }
             pass.add(page.item.elementID("page"), "view", whole, attributes, handlers: handlers, entering: index > 0 ? ["translationX": .number(Double(whole.width))] : [:],
                      leaving: isLast && index > 0 ? Element.Leaving(attributes: ["translationX": .number(Double(whole.width))], animation: .push, owner: page.node ?? node) : nil) { shown in
-                bar(page, index).show(inside, &shown)
+                let bar = bar(page, index)
+                if let (view, owner) = page.traits.ground, let ground = states[ObjectIdentifier(page.item)]?.ground {
+                    // To the edges of the window, under all that is on the page.
+                    let safe = shown.safeArea
+                    shown.safeArea = nil
+                    ground.item(view, .center, owner).render(CGRect(origin: .zero, size: whole.size), ProposedViewSize(whole.size), &shown)
+                    shown.safeArea = safe
+                }
+                bar.show(inside, &shown)
                 if !isLast { for index in shown.elements.indices { shown.elements[index].giveUpFocus() } }
                 // Some views are only made, or chosen, once their place is known.
                 if !page.item.barTraits.hasSameBar(as: page.traits) { graph.layOutAgain() }
             }
+            pass.elements[pass.elements.count - 1].isBehind = !isLast
         }
     }
     /// The page follows a finger that moves to the right, wherever it lies on it.

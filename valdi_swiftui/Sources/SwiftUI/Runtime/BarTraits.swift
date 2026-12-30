@@ -34,6 +34,8 @@ struct BarLook {
     var isStack = false
     var search: SearchTraits?
     var columnWidth: ColumnWidth?
+    /// What the page stands on, and whose view that is.
+    var ground: (view: any View, owner: _ViewNode)?
 
     struct Destination {
         let owner: _ViewNode
@@ -59,6 +61,7 @@ struct BarLook {
         isStack = isStack || other.isStack
         search = search ?? other.search
         columnWidth = columnWidth ?? other.columnWidth
+        ground = ground ?? other.ground
     }
 }
 extension BarTraits {
@@ -69,7 +72,7 @@ extension BarTraits {
     func hasSameBar(as other: BarTraits) -> Bool {
         func words(_ traits: BarTraits) -> [String?] { [traits.title, traits.subtitle] }
         func flags(_ traits: BarTraits) -> [Bool?] {
-            [traits.hidesBar, traits.hidesBottomBar, traits.hidesTabBar, traits.hidesBack, traits.isStack, traits.renames == nil, traits.titleMenu == nil, traits.search?.isSearching, traits.search?.isMinimized]
+            [traits.hidesBar, traits.hidesBottomBar, traits.hidesTabBar, traits.hidesBack, traits.isStack, traits.renames == nil, traits.titleMenu == nil, traits.search?.isSearching, traits.search?.isMinimized, traits.ground == nil]
         }
         func parts(_ traits: BarTraits) -> [[ObjectIdentifier]] { traits.items.map { $0.known.map { ObjectIdentifier($0) } } }
         return words(self) == words(other) && flags(self) == flags(other) && parts(self) == parts(other) && mode == other.mode && removed == other.removed && next?.page === other.next?.page
@@ -107,6 +110,7 @@ struct BarModifier: PrimitiveModifier {
     var colorScheme: ColorScheme?
     var role: ToolbarRole?
     var removed: Set<ToolbarDefaultItemKind> = []
+    nonisolated(unsafe) var ground: (any View)?
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { BarModifierItem(self, inner, node) }
 }
 @MainActor private final class BarModifierItem: ModifierItem<BarModifier> {
@@ -121,6 +125,7 @@ struct BarModifier: PrimitiveModifier {
         own.subtitle = modifier.subtitle
         own.renames = modifier.renames
         own.titleMenu = modifier.titleMenu.map { ($0, node) }
+        own.ground = modifier.ground.map { ($0, node) }
         own.mode = modifier.mode
         (own.hidesBar, own.hidesBottomBar, own.hidesTabBar, own.hidesBack) = (modifier.hidesBar, modifier.hidesBottomBar, modifier.hidesTabBar, modifier.hidesBack)
         for bar in modifier.bars { own.looks[bar] = BarLook(background: modifier.background?._resolve(in: node.environment).paint, showsBackground: modifier.showsBackground, colorScheme: modifier.colorScheme) }

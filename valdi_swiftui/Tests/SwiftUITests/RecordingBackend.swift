@@ -8,6 +8,8 @@ import Testing
         let id: UInt32, name: String
         var attributes: [String: Any] = [:]
         var children: [Node] = []
+        /// What was said of it beside its attributes.
+        var details: String?
         weak var parent: Node?
         init(_ id: UInt32, _ name: String) { self.id = id; self.name = name }
         func number(_ name: String) -> CGFloat { CGFloat(attributes[name] as? Double ?? 0) }
@@ -42,6 +44,13 @@ import Testing
     func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) { asked.append((extensions, allowsMultiple, completion)) }
     private(set) var handedOver: [(name: String, content: String, shares: Bool)] = []
     func handOver(_ file: URL, shares: Bool) { handedOver.append((file.lastPathComponent, (try? String(contentsOf: file, encoding: .utf8)) ?? "", shares)) }
+
+    /// What was said of an element beside its attributes.
+    private(set) var details: [UInt32: String] = [:]
+    func describe(_ element: UInt32, _ details: String?) {
+        self.details[element] = details
+        nodes[element]?.details = details
+    }
 
     /// Every character is half as wide as the font is high, and wraps at any character.
     func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure {

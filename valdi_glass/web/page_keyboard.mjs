@@ -22,6 +22,11 @@ export function createKeyboardInput({ mod, textInput, mirrorRoot }) {
   window.addEventListener('keydown', (ev) => {
     // While the input method is composing, every key is the input method's.
     if (ev.isComposing || ev.keyCode === 229) return;
+    // What the app acts on by itself has no other effect.
+    if (mod.nativeApp?.key(ev)) {
+      ev.preventDefault();
+      return;
+    }
     // A key named by one character types it; Object.hasOwn, since `ev.key` is the browser's text.
     const typed = [...ev.key].length === 1;
     const key = Object.hasOwn(KEYS, ev.key) ? KEYS[ev.key] : (typed ? KEY_TEXT : undefined);
@@ -34,9 +39,22 @@ export function createKeyboardInput({ mod, textInput, mirrorRoot }) {
     if (ev.target instanceof HTMLButtonElement && mirrorRoot.contains(ev.target) && (key === KEY_ENTER || key === KEY_SPACE)) return;
     const modifiers = (ev.shiftKey ? MODIFIER_SHIFT : 0) |
       (ev.ctrlKey || ev.altKey || ev.metaKey ? MODIFIER_OTHER : 0);
+    const press = () => mod._neovaldi_key_event(key, modifiers, key === KEY_TEXT ? ev.key.codePointAt(0) : 0);
+    let taken = press();
+    // Tab goes past what the app says does not answer to the user, unless there is nothing else.
+    if (key === KEY_TAB) {
+      const first = mod._neovaldi_focused_node();
+      while (mod.nativeApp?.details(mod._neovaldi_focused_node())?.responds === false) {
+        taken = press();
+        if (mod._neovaldi_focused_node() === first) break;
+      }
+    }
     // What the engine acted on, the browser does not act on too: its own Tab order is the
     // mirror's, which is the engine's.
-    if (mod._neovaldi_key_event(key, modifiers, key === KEY_TEXT ? ev.key.codePointAt(0) : 0)) ev.preventDefault();
+    if (taken) ev.preventDefault();
     else if (inField) textInput.moveCaretByLine(ev);
+  });
+  window.addEventListener('keyup', (ev) => {
+    if (!ev.isComposing && mod.nativeApp?.key(ev)) ev.preventDefault();
   });
 }

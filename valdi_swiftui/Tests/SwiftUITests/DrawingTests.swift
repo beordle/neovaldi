@@ -24,6 +24,15 @@ import Testing
         #expect(css(Color.red.opacity(0.5)) == css(AnyShapeStyle(Color.red).opacity(0.5)))
         #expect(css(LinearGradient(colors: [.black, .white], startPoint: .top, endPoint: .bottom).opacity(0.5)).contains("0.5)"))
     }
+    @Test func anglesAreReckonedWith() {
+        var angle = Angle.degrees(30) + .degrees(20)
+        angle += .degrees(10)
+        angle -= .degrees(40)
+        #expect(abs(angle.degrees - 20) < 1e-9 && abs((-angle).degrees + 20) < 1e-9 && abs((.zero - angle).magnitude - angle.radians) < 1e-9)
+        angle *= 3
+        angle /= 2
+        #expect(abs(angle.degrees - 30) < 1e-9 && angle * 2 / 4 < angle)
+    }
     @Test func huesAreColors() {
         #expect(Color(hue: 1.0 / 3, saturation: 1, brightness: 1).resolved(in: environment) == Color(red: 0, green: 1, blue: 0).resolved(in: environment))
         #expect(Color(hue: 0, saturation: 0, brightness: 0.5).resolved(in: environment) == Color(white: 0.5).resolved(in: environment))

@@ -84,6 +84,7 @@ export function createPointerInput({ mod, canvas, viewport }) {
       tellPair(PAIR_MOVED, 0, move.time);
       return;
     }
+    if (move.action === POINTER_HOVER) mod.nativeApp?.hover(move.x, move.y);
     mod._neovaldi_pointer_event(move.action, move.x, move.y, move.time);
   };
 
