@@ -33,6 +33,8 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
     struct Shown { let view: AnyView; let id = UUID() }
     @State private var stacks = [ColumnStack(), ColumnStack(), ColumnStack()]
     @State private var side = SidebarColumn()
+    /// The columns are the same ones in a wide window and in a narrow one.
+    @State private var places = [KeptPlace(), KeptPlace(), KeptPlace()]
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.splitStyleIsProminent) private var isProminent
     @Environment(\.isWindowTall) private var isTall
@@ -56,7 +58,7 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
             let change = { (columns: NavigationSplitViewVisibility) in withAnimation(.snappy(duration: 0.35)) { visible.wrappedValue = columns } }
             let hide = { change(hasContent && !isOver ? .doubleColumn : .detailOnly) }, show = { change(hasContent && isOver && !showsContent ? .doubleColumn : .all) }
             SplitLayout(isOver: isOver) {
-                SplitColumn(width: 320, isGlass: true, isShown: showsSidebar, side: side) { NavigationStack(link: link(0, column)) { sidebar }.environment(\.sidebarToggle, SidebarToggle(isAtEnd: true, column: side, toggle: hide)) }.zIndex(2)
+                SplitColumn(width: 320, isGlass: true, isShown: showsSidebar, side: side) { NavigationStack(link: link(0, column)) { kept(sidebar, 0) }.environment(\.sidebarToggle, SidebarToggle(isAtEnd: true, column: side, toggle: hide)) }.zIndex(2)
                 if hasContent {
                     SplitColumn(width: 320, isGlass: false, isShown: showsContent, isBehindPane: showsSidebar) {
                         NavigationStack(link: link(1, column)) { replaced(content, 1) }.environment(\.sidebarToggle, showsSidebar ? nil : SidebarToggle(column: side, toggle: show)).environment(\.isInListColumn, true)
@@ -74,7 +76,7 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
         let first = hasContent ? NavigationSplitViewColumn.content : .detail
         let isPast = Binding(get: { column.wrappedValue != .sidebar }, set: { if !$0 { column.wrappedValue = .sidebar } })
         let isLast = Binding(get: { column.wrappedValue == .detail }, set: { if !$0 { column.wrappedValue = first == .detail ? .sidebar : .content } })
-        linked(sidebar, 0, column).navigationDestination(isPresented: isPast) {
+        linked(kept(sidebar, 0), 0, column).navigationDestination(isPresented: isPast) {
             if hasContent {
                 linked(replaced(content, 1), 1, column).navigationDestination(isPresented: isLast) { replaced(detail, 2) }
             } else { replaced(detail, 2) }
@@ -97,9 +99,10 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
             go()
         }, isSidebar: order == 0, opened: opened[order], open: { opened[order] = $0 })
     }
-    @ViewBuilder private func replaced<V: View>(_ view: V, _ order: Int) -> some View {
-        if let page = shown[order] { page.view.id(page.id) } else { view.environment(\.columnStack, stacks[order]) }
+    private func replaced<V: View>(_ view: V, _ order: Int) -> some View {
+        kept(Group { if let page = shown[order] { page.view.id(page.id) } else { view.environment(\.columnStack, stacks[order]) } }, order)
     }
+    private func kept<V: View>(_ view: V, _ order: Int) -> some View { KeptView(place: places[order], arrangement: width == .compact ? 0 : 1, content: view) }
 
     nonisolated init(_ sidebar: Sidebar, _ content: Content, _ detail: Detail, _ visibility: Binding<NavigationSplitViewVisibility>?, _ compact: Binding<NavigationSplitViewColumn>?) {
         (self.sidebar, self.content, self.detail, self.visibility, self.compact) = (sidebar, content, detail, visibility, compact)
@@ -296,8 +299,15 @@ private struct ColumnModifier: PrimitiveModifier {
             inside.underBar = nil
             let size = inner.measure(offered)
             inner.render(CGRect(x: room.minX, y: room.minY, width: size.width, height: size.height), offered, &inside)
+            guard glass == nil, modifier.width != nil else { return }
+            inside.add(elementID("line"), "view", CGRect(x: column.width - 1, y: 0, width: 1, height: column.height), ["background": .string(Color.columnLine.resolved(in: node.environment).css), "touchEnabled": .bool(false)])
         }
     }
+}
+
+extension Color {
+    /// Between two columns that lie in one plane.
+    static let columnLine = Color.primary.opacity(0.09)
 }
 
 /// How wide a column is to be.

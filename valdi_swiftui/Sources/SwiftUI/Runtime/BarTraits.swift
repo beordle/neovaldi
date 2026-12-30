@@ -153,9 +153,10 @@ struct BarModifier: PrimitiveModifier {
             sides[place] = side
             used.insert(place)
             let make = { [unowned self] (scheme: ColorScheme?) in
-                let outside = OutsideBar(labelStyle: node.environment.labelStyle, colorScheme: node.environment.colorScheme), scheme = scheme ?? outside.colorScheme
+                let outside = OutsideBar(labelStyle: node.environment.labelStyle, colorScheme: node.environment.colorScheme, dynamicTypeSize: node.environment.dynamicTypeSize), scheme = scheme ?? outside.colorScheme
                 schemes[place] = scheme
-                _ = side.item(AnyView(anyView: dressed(entry)).environment(\.colorScheme, scheme).environment(\.outsideBar, outside), .center, node, token: scheme)
+                // A bar is as high in every size of the text, and so is what stands in it.
+                _ = side.item(AnyView(anyView: dressed(entry)).environment(\.colorScheme, scheme).environment(\.dynamicTypeSize, .large).environment(\.outsideBar, outside), .center, node, token: scheme)
                 return side.parts
             }
             own.items.append(BarEntry(placement: entry.placement, kind: .view, hasPane: entry.hasPane, isSidebarToggle: entry.isSidebarToggle, known: make(schemes[place]), make: make))
@@ -191,6 +192,7 @@ extension View {
 struct OutsideBar {
     let labelStyle: any LabelStyle
     let colorScheme: ColorScheme
+    let dynamicTypeSize: DynamicTypeSize
 }
 private enum OutsideBarKey: EnvironmentKey { static var defaultValue: OutsideBar? { nil } }
 extension EnvironmentValues { var outsideBar: OutsideBar? { get { self[OutsideBarKey.self] } set { self[OutsideBarKey.self] = newValue } } }

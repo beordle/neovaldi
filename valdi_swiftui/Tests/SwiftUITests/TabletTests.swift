@@ -35,6 +35,25 @@ import Testing
         #expect(screen.text("Title").minX == 290 && screen.text("Title").maxY == 130)
         #expect(screen.panes.filter { $0.height == 44 }.map(\.maxX) == [1022])
     }
+    /// Large text leaves a bar as it is; the menu that comes out of it is written in it, with room for its words.
+    @Test func largeTextLeavesABarAsItIs() {
+        func screen(_ size: DynamicTypeSize) -> Screen {
+            Screen(Self.upright, safeArea: Self.edges) {
+                NavigationStack {
+                    Text("text").navigationTitle("Title").toolbar {
+                        Menu { Button("Extraordinary") {}; Button("b") {} } label: { Text("AM") }
+                    }
+                }.dynamicTypeSize(size)
+            }
+        }
+        let usual = screen(.large), large = screen(.accessibility2)
+        #expect(large.text("AM") == usual.text("AM") && large.text("text").height > 1.5 * usual.text("text").height)
+        #expect(large.panes == usual.panes)
+        for each in [usual, large] { each.send("onTap", to: "AM"); each.settle() }
+        #expect(usual.panes.map(\.width).max() == 250)
+        #expect(large.text("Extraordinary").height > 1.5 * usual.text("Extraordinary").height && large.text("Extraordinary").height == large.text("b").height)
+        #expect(large.panes.map(\.width).max()! > 250 && large.panes.allSatisfy { $0.maxX <= 1032 })
+    }
     @Test func theRowsOfASidebarStandOpen() {
         let screen = Screen(Self.upright, safeArea: Self.edges) { Shell() }
         #expect(screen.boxes(.green) == [CGRect(x: 26, y: 86, width: 228, height: 52), CGRect(x: 26, y: 138, width: 228, height: 52)])
@@ -135,5 +154,54 @@ import Testing
         #expect(Screen(Self.level) { Color.red.fullScreenCover(isPresented: .constant(true)) { Says() } }.texts == ["regular"])
         let nested = Screen(Self.level) { Color.red.sheet(isPresented: .constant(true)) { Color.green.sheet(isPresented: .constant(true)) { Color.blue } } }
         #expect(nested.boxes(.blue)[0].width == nested.boxes(.green)[0].width && nested.boxes(.blue)[0].width < 800)
+    }
+    /// What a page keeps is kept when the window is turned, or made as narrow as a phone and wide again.
+    @Test func aPageKeepsItsStateInEveryWidth() {
+        struct Counter: View { let name: String; @State private var count = 0; var body: some View { Button("\(name) \(count)") { count += 1 } } }
+        struct Page: View {
+            @State private var column = NavigationSplitViewColumn.detail
+            var body: some View { NavigationSplitView(preferredCompactColumn: $column) { Text(verbatim: "side") } detail: { Counter(name: "page") } }
+        }
+        let screen = Screen(Self.level, safeArea: Self.edges) { Page() }
+        screen.send("onTap", to: "page 0")
+        #expect(screen.texts.contains("page 1"))
+        for size in [Self.upright, CGSize(width: 440, height: 1032), Self.level] {
+            screen.session.resize(size, safeArea: Self.edges); screen.session.update(); screen.settle()
+            #expect(screen.texts.contains("page 1"), "\(size) \(screen.texts)")
+        }
+    }
+    /// The line below a row starts where its text does, whatever stands before that; the app may say otherwise.
+    @Test func aLineStartsWithTheText() {
+        func start(@ViewBuilder _ row: @escaping () -> some View) -> CGFloat {
+            let screen = Screen(CGSize(width: 402, height: 874)) { List { ForEach(0..<2) { _ in row() } }.listStyle(.plain) }
+            return screen.boxes(.rowSeparator)[0].minX - 16
+        }
+        #expect(start { HStack(spacing: 10) { Color.red.frame(width: 20, height: 20); VStack(alignment: .leading) { Text(verbatim: "a"); Text(verbatim: "b").padding(.leading, 5) }; Spacer(); Text(verbatim: "c") } } == 30)
+        #expect(start { Color.red.frame(height: 20) } == 0)
+        #expect(start { HStack(spacing: 10) { Color.red.frame(width: 20, height: 20); Text(verbatim: "a") }.alignmentGuide(.listRowSeparatorLeading) { _ in 4 } } == 4)
+        // The title of a label is a text like another: the first one decides, wherever the label stands.
+        let alone = start { Label("a", systemImage: "star") }
+        #expect(alone > 24)
+        #expect(start { HStack { Text(verbatim: "a"); Spacer(); Label("3", systemImage: "star") } } == 0)
+        #expect(start { HStack { Label("a", systemImage: "star"); Spacer(); Label("b", systemImage: "star") } } == alone)
+        #expect(start { VStack(alignment: .leading) { Text(verbatim: "a"); Label("b", systemImage: "star") } } == 0)
+        #expect(start { Label { Text(verbatim: "a") } icon: { Text(verbatim: "1") } } == alone)
+        #expect(start { Label("a", systemImage: "star").alignmentGuide(.listRowSeparatorLeading) { _ in 4 } } == 4)
+        #expect(start { HStack { Text(verbatim: "a"); Text(verbatim: "b").alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }; Label("c", systemImage: "star") } } > 0)
+    }
+    /// A page keeps 464 beside its inspector, which has the least width that it asks for where that is not left; and a line between columns.
+    /// The first window is as Apple's; the narrower one only locks what is done here (`InspectorColumn.page`).
+    @Test func columnsShareTheWindow() {
+        struct Page: View {
+            @State private var isShown = true
+            var body: some View {
+                NavigationSplitView(columnVisibility: .constant(.all)) { Text(verbatim: "side").navigationSplitViewColumnWidth(260) } content: {
+                    Text(verbatim: "rows").navigationSplitViewColumnWidth(324)
+                } detail: { Color.red.inspector(isPresented: $isShown) { Color.green.inspectorColumnWidth(min: 240, ideal: 300, max: 380) } }
+            }
+        }
+        #expect(Screen(Self.level, safeArea: Self.edges) { Page() }.boxes(.green)[0].minX == 1076)
+        let less = Screen(CGSize(width: 1300, height: 1032), safeArea: Self.edges) { Page() }
+        #expect(less.boxes(.green)[0].minX == 1058 && less.boxes(.columnLine).map(\.maxX).sorted() == [594, 1058])
     }
 }

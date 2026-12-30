@@ -30,8 +30,10 @@ struct InspectorPlace { let column: InspectorColumn? }
 @MainActor struct InspectorColumn {
     let content: LayoutItem
     fileprivate let owner: InspectorItem
-    /// The page keeps this much of the window, as long as the column has what it needs at the least.
-    private static let pageShare: CGFloat = 0.45
+    /// The page keeps this much, as long as the column has what it needs at the least. Measured in one window only, 1032 wide with a sidebar of
+    /// 270, where the column got 298 of the 330 that it asked for. Another one, 1376 wide, says that the page is not kept at 45% of the window: beside
+    /// a column that got all of its 300 it had 492. Whether it is 464 in every window, or a share of what the two have, neither says.
+    private static let page: CGFloat = 464
     private static let usual: CGFloat = 280, line: CGFloat = 1
     /// What the column says of the bar over both goes before what the page says.
     var barTraits: BarTraits { var traits = content.barTraits; traits.columnWidth = nil; return traits }
@@ -40,7 +42,7 @@ struct InspectorPlace { let column: InspectorColumn? }
     func width(in room: CGFloat) -> CGFloat {
         let asked = content.barTraits.columnWidth ?? ColumnWidth(ideal: Self.usual)
         let ideal = min(max(asked.ideal, asked.min ?? 0), asked.max ?? .infinity)
-        return max(min(ideal, room - Self.pageShare * UIScreen.main.bounds.width), asked.min ?? min(ideal, Self.usual)).rounded()
+        return max(min(ideal, room - Self.page), asked.min ?? min(ideal, Self.usual)).rounded()
     }
     /// Takes its room from that of the page.
     func part(_ frame: inout CGRect, _ pass: inout RenderPass) -> CGFloat {
@@ -71,7 +73,7 @@ struct InspectorPlace { let column: InspectorColumn? }
     func drawLine(at x: CGFloat, _ frame: CGRect, around: SafeArea?, _ pass: inout RenderPass) {
         let top = min(around?.outer.minY ?? frame.minY, frame.minY), bottom = max(around?.outer.maxY ?? frame.maxY, frame.maxY)
         let aside: [String: AttributeValue] = ["opacity": .number(0)]
-        pass.add(owner.elementID("inspector line"), "view", CGRect(x: x - Self.line, y: top, width: Self.line, height: bottom - top), ["background": .string(Color.primary.opacity(0.09).resolved(in: owner.node.environment).css), "touchEnabled": .bool(false)],
+        pass.add(owner.elementID("inspector line"), "view", CGRect(x: x - Self.line, y: top, width: Self.line, height: bottom - top), ["background": .string(Color.columnLine.resolved(in: owner.node.environment).css), "touchEnabled": .bool(false)],
                  entering: aside, leaving: Element.Leaving(attributes: aside, animation: .snappy(duration: 0.35), owner: owner.node))
     }
 }
