@@ -18,6 +18,8 @@ struct PlotGeometry {
     }
     let model: ChartModel
     let size: CGSize
+    /// How large a pixel is: bars on top of each other and rectangles meet at one, or a line of what is behind would be seen between them. Nil where nothing is drawn.
+    var pixel: CGFloat?
     /// All of the plot, seen from where the scales lie: larger by the room that annotations need.
     let plot: CGRect
     let x: PositionScale?, y: PositionScale?
@@ -30,7 +32,7 @@ struct PlotGeometry {
     }
 
     /// Other marks on the same scales.
-    init(_ model: ChartModel, _ other: PlotGeometry) { (self.model, size, plot, x, y, xGap, yGap) = (model, other.size, other.plot, other.x, other.y, other.xGap, other.yGap) }
+    init(_ model: ChartModel, _ other: PlotGeometry) { (self.model, size, plot, x, y, xGap, yGap, pixel) = (model, other.size, other.plot, other.x, other.y, other.xGap, other.yGap, other.pixel) }
 
     // MARK: Along one dimension
 
@@ -276,7 +278,17 @@ struct PlotGeometry {
                 // The symbols of a line lie on it.
                 for (place, form) in zip(all, forms) { if let form, case .line(let point) = form { draw(symbolOf: marks[place], at: point) } }
             case .bar, .rectangle:
-                guard case .rect(let rect)? = form(index), rect.width > 0, rect.height > 0 else { continue }
+                guard case .rect(var rect)? = form(index), rect.width > 0, rect.height > 0 else { continue }
+                if let pixel {
+                    func atPixels(_ start: inout CGFloat, _ length: inout CGFloat) {
+                        let end = ((start + length) / pixel).rounded() * pixel
+                        start = (start / pixel).rounded() * pixel
+                        length = max(end - start, pixel)
+                    }
+                    let isStacked = model.stacked[index] != nil
+                    if mark.kind == .rectangle || (isStacked && model.valueAxes[index] == .horizontal) { atPixels(&rect.origin.x, &rect.size.width) }
+                    if mark.kind == .rectangle || (isStacked && model.valueAxes[index] == .vertical) { atPixels(&rect.origin.y, &rect.size.height) }
+                }
                 draw(mark.kind == .bar ? "bar" : "box", box(rect, mark), mark)
             case .rule:
                 guard case .rule(let a, let b)? = form(index) else { continue }

@@ -146,8 +146,14 @@ struct PlotView: View {
 /// All marks, of one size.
 struct Marks: View {
     let geometry: PlotGeometry
+    @Environment(\.displayScale) private var displayScale
+    private var drawn: PlotGeometry {
+        var drawn = geometry
+        drawn.pixel = 1 / max(displayScale, 1)
+        return drawn
+    }
     var body: some View {
-        Pieces(pieces: geometry.pieces(), geometry: geometry)
+        Pieces(pieces: drawn.pieces(), geometry: drawn)
             .allowsHitTesting(false)
             .accessibilityChildren { MarkElements(geometry: geometry) }
     }

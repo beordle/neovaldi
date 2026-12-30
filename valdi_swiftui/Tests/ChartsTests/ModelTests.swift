@@ -126,6 +126,16 @@ import Testing
         let angles = ChartModel(ForEach([1, .nan, 3, -2], id: \.self) { SectorMark(angle: .value("Share", $0)) })
         #expect(angles.angleTotal == 4 && angles.turns[1] == nil && angles.turns[3] == nil)
     }
+    @Test func whatMeetsDoesAtPixels() {
+        var drawn = geometry(ChartModel(ForEach(0..<7) { BarMark(x: .value("x", "a"), y: .value("y", 3.3 + Double($0) / 7)).foregroundStyle(by: .value("s", "\($0)")) }))
+        drawn.pixel = 0.5
+        let boxes = drawn.pieces().compactMap { piece in if case .path(let path, _, _) = piece.content { path.boundingRect } else { nil } }
+        #expect(boxes.count == 7 && zip(boxes, boxes.dropFirst()).allSatisfy { $0.minY == $1.maxY } && boxes.allSatisfy { ($0.minY * 2).rounded() == $0.minY * 2 })
+        var map = geometry(ChartModel(ForEach(0..<7) { RectangleMark(x: .value("x", "\($0)"), y: .value("y", "a"), width: .ratio(1)) }))
+        map.pixel = 0.5
+        let cells = map.pieces().compactMap { piece in if case .path(let path, _, _) = piece.content { path.boundingRect } else { nil } }
+        #expect(cells.reduce(CGRect.null) { $0.union($1) }.width == size.width && cells.allSatisfy { ($0.minX * 2).rounded() == $0.minX * 2 && ($0.maxX * 2).rounded() == $0.maxX * 2 })
+    }
     @Test func hugeNumbers() {
         let content = ForEach([Int64(5_000_000_000), 9_000_000_000_000], id: \.self) { BarMark(x: .value("n", "\($0)"), y: .value("Bytes", $0)) }
         let model = ChartModel(content)

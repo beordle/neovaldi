@@ -61,6 +61,19 @@ import Testing
         let shape = screen.all.first { $0.name == "shape" }!
         #expect(shape.place.size == CGSize(width: 40, height: 40) && shape.attributes["fillRule"] as? String == "evenodd")
     }
+    /// A view of the engine is sharp at any size, where a large path is drawn coarser.
+    @Test func boxesInOnePathAreViews() {
+        func drawn(_ color: Color, _ boxes: [CGRect]) -> [RecordingBackend.Node] {
+            let screen = Screen { Path { path in boxes.forEach { path.addRect($0) } }.fill(color).frame(width: 400, height: 40) }
+            return screen.all.filter { $0.attributes["background"] as? String == color.resolved(in: EnvironmentValues()).css || $0.name == "shape" }
+        }
+        let apart = [CGRect(x: 0, y: 0, width: 10, height: 40), CGRect(x: 380, y: 0, width: 10, height: 40)], meeting = [CGRect(x: 0, y: 0, width: 100, height: 40), CGRect(x: 50, y: 0, width: 100, height: 40)]
+        let two = drawn(.red.opacity(0.5), apart)
+        #expect(two.map(\.name) == ["view", "view"] && two[1].place.minX - two[0].place.minX == 380 && two.allSatisfy { $0.place.size == apart[0].size })
+        #expect(drawn(.red, meeting).map(\.name) == ["view", "view"])
+        // Where both lie over each other it would be darker.
+        #expect(drawn(.red.opacity(0.5), meeting).map(\.name) == ["shape"])
+    }
     @Test func aRotatedShapeHasItsPointsTurned() {
         let path = Rectangle().rotation(.degrees(90)).path(in: CGRect(x: 0, y: 0, width: 20, height: 10))
         let box = path.boundingRect

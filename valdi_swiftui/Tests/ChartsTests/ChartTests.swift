@@ -151,6 +151,14 @@ import Testing
         #expect(screen.text("4").minX > scroll.place.maxX, "The other axis stays")
         screen.scroll(to: CGPoint(x: page * 2, y: 0))
         #expect(model.start == 40)
+        let before = screen.all.first { $0.name == "scroll" }!.number("contentOffsetX")
+        for step in 1...6 {
+            screen.scroll(to: CGPoint(x: page * 2 + CGFloat(step) * 7, y: 0))
+            screen.session.update()
+            screen.settle()
+            let sent = screen.all.first { $0.name == "scroll" }!.number("contentOffsetX")
+            #expect(sent == before && model.start == Int((40 + Double(step) * 7 * 20 / page).rounded()), "It is not brought back from where the user has it: \(sent)")
+        }
         model.start = 0
         screen.session.update()
         screen.settle()
