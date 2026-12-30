@@ -471,6 +471,7 @@ export const GroupLook = Object.freeze({
   PARENT: 3, // the group it is in, by number; 0 for none
   LEVEL: 4, // how many groups it is in
   RECOLORS: 5, // 1 when `recolor` is to be used
+  CLIP_ID: 6, // an upright rectangle that cuts the picture once it has its look (GlassScene::is_rect_clip); 0 for none
   RECOLOR: 8, // array<vec4<f32>, 5>
 });
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.

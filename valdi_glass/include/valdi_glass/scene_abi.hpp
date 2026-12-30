@@ -481,7 +481,7 @@ struct GroupLook {
     uint32_t parent;                // [3] the group it is in, by number; 0 for none
     uint32_t level;                 // [4] how many groups it is in
     uint32_t recolors;              // [5] 1 when `recolor` is to be used
-    uint32_t _pad0;                 // [6]
+    uint32_t clip_id;               // [6] an upright rectangle that cuts the picture once it has its look (GlassScene::is_rect_clip); 0 for none
     uint32_t _pad1;                 // [7]
     float recolor[5][4];            // [8] each color becomes r, g, b and a times the first four, and the fifth, held to 0 to 1; in the values that a display is sent, not premultiplied
 };

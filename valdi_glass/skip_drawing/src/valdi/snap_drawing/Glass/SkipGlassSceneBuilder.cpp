@@ -293,13 +293,23 @@ bool isSealed(const SkipOpticalState& opt) {
 // faded and is in a group that is only faded needs none: its opacity goes into what is pushed, which
 // shows the same but where that lies over itself.
 struct GroupedLayer {
-    GroupedLayer(valdi_glass::GlassScene& scene, const Layer& layer, float inherited) : _scene(scene) {
+    GroupedLayer(valdi_glass::GlassScene& scene, const Layer& layer, float inherited, uint32_t clipId) : clip(clipId), _scene(scene) {
         const float own = layer.getOpacity();
         const SkipOpticalState& opt = layer.optical();
         valdi_glass::GroupLook look = groupLookOf(opt);
         look.opacity = own;
+        // The blur is of what is there, and the clip cuts the picture that has it. What is out of reach
+        // of the clip still is not drawn.
+        const bool cutsBlurred = clipId != 0 && look.blur > 0.0f && opt.blend_mode != valdi_glass::BlendMode::DestinationIn && scene.is_rect_clip(clipId);
+        if (cutsBlurred) look.clip_id = clipId;
         const bool needs = isSealed(opt) || !valdi_glass::is_only_faded(look) || (own < 0.999f && scene.open_group == 0);
         _opened = needs && scene.begin_group(look);
+        if (_opened && cutsBlurred) {
+            constexpr float kReach = 2.0f;  // Of a blur, in its spreads: four standard deviations.
+            const float reach = look.blur * kReach;
+            const valdi_glass::Rect seen = scene.clip_bounds(clipId);
+            clip = scene.push_clip({seen.x - reach, seen.y - reach, seen.w + 2.0f * reach, seen.h + 2.0f * reach});
+        }
         content = _opened ? inherited : inherited * own;
         // A mask that cannot be one is not something to look at.
         drawn = _opened || opt.blend_mode != valdi_glass::BlendMode::DestinationIn;
@@ -312,6 +322,8 @@ struct GroupedLayer {
 
     // The opacity left for what is pushed to have of its own.
     float content = 1.0f;
+    // The clip for what is in it.
+    uint32_t clip = 0;
     bool drawn = true;
 
 private:
@@ -923,13 +935,13 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     const bool masks = layer.optical().blend_mode == valdi_glass::BlendMode::DestinationIn;
     if (!shows && !masks) return;
     // A layer that is faded fades as one with what is in it.
-    const GroupedLayer grouped(_scene, layer, parent.opacity);
+    const GroupedLayer grouped(_scene, layer, parent.opacity, parent.clip);
     if (!grouped.drawn) return;
     if (masks) {
         // There is a mask also where nothing is drawn in it: it leaves nothing.
         valdi_glass::QuadInstance nothing{};
         valdi_glass::set_place(nothing, parent.space.place({0.0f, 0.0f, 1.0f, 1.0f}));
-        nothing.clip_id = parent.clip;
+        nothing.clip_id = grouped.clip;
         _scene.push_quad(nothing);
         if (!shows) return;
     }
@@ -938,6 +950,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
 
     Place at = parent;
     at.space = skipLayerSpace(layer, parent.space);
+    at.clip = grouped.clip;
     at.opacity = grouped.content;
     at.sealed = parent.sealed || isSealed(layer.optical());
     if (layer.optical().vibrancy != 0) at.vibrancy = layer.optical().vibrancy;
@@ -945,11 +958,11 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     // instances have no angle: the plane is turned for it. At a quarter turn those are exact as they are.
     const valdi_glass::Rect frame{0.0f, 0.0f, layer.getFrame().width(), layer.getFrame().height()};
     float turn = 0.0f;
-    if (hasNoAngle(layer, parent) && !at.space.is_square_on() && !_scene.in_plane(parent.clip)) {
+    if (hasNoAngle(layer, parent) && !at.space.is_square_on() && !_scene.in_plane(grouped.clip)) {
         turn = at.space.rotation;
         at.space = at.space.unturned(frame);
     }
-    at.clip = _scene.push_plane(parent.clip,
+    at.clip = _scene.push_plane(grouped.clip,
                                 at.space.bounds(frame),
                                 valdi_glass::Tilt::sine(layer.optical().tilt_x),
                                 valdi_glass::Tilt::sine(layer.optical().tilt_y),
@@ -964,7 +977,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     // A layer that clips holds its whole subtree inside its box, so the subtree goes with it; under
     // any other layer the children may reach past the box, and only what the layer draws itself is
     // dropped.
-    const bool culled = isOutsideClip(d, parent.clip);
+    const bool culled = isOutsideClip(d, grouped.clip);
     if (culled && (clips || layer.getChildrenSize() == 0)) return;
     if (scrollLayer != nullptr && scrollLayer->isActivelyScrolling()) _scrollIsMoving = true;
 
@@ -1055,10 +1068,11 @@ void SceneWriter::drawFusedGlass(Layer& parent, size_t first, size_t end, const 
         Place within = inside;
         within.space = skipLayerSpace(*member, inside.space);
         ++within.glassDepth;
-        if (member->clipsToBounds()) within.clip = clipToBox(*member, within);
         if (member->optical().vibrancy != 0) within.vibrancy = member->optical().vibrancy;
-        const GroupedLayer grouped(_scene, *member, inside.opacity);
+        const GroupedLayer grouped(_scene, *member, inside.opacity, inside.clip);
         within.opacity = grouped.content;
+        within.clip = grouped.clip;
+        if (member->clipsToBounds()) within.clip = clipToBox(*member, within);
         drawChildren(*member, within);
     }
     _scene.push_glass_fg(firstGlass, static_cast<uint32_t>(end - first));

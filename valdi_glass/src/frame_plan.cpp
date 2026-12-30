@@ -645,6 +645,20 @@ FramePlanner::PixelRect FramePlanner::held_to(PixelRect rect, const PixelRect& h
     return rect;
 }
 
+// `rect` inside the clip of a look, which lets a pixel through when it does the middle of it.
+FramePlanner::PixelRect FramePlanner::clipped(const GlassScene& scene, const GroupLook& look, PixelRect rect) {
+    if (!rect.any || look.clip_id == 0) return rect;
+    const Rect clip = scene.clip_bounds(look.clip_id);
+    const float scale = static_cast<float>(scale_of(scene));
+    const auto edge = [scale](float at) { return static_cast<uint32_t>(std::max(0.0f, std::ceil(at * scale - 0.5f))); };
+    rect.x0 = std::max(rect.x0, edge(clip.x));
+    rect.y0 = std::max(rect.y0, edge(clip.y));
+    rect.x1 = std::min(rect.x1, edge(clip.x + clip.w));
+    rect.y1 = std::min(rect.y1, edge(clip.y + clip.h));
+    rect.any = rect.x1 > rect.x0 && rect.y1 > rect.y0;
+    return rect;
+}
+
 // Where the picture of a group that is put on `into` can have something: batches [first, end) are the
 // group's, which is in `level` others. A mask says something everywhere.
 FramePlanner::PixelRect FramePlanner::group_bounds(const GlassScene& scene, size_t first, size_t end, uint32_t level, const DrawInto& into) const {
@@ -675,7 +689,9 @@ bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, siz
     if (batch_index < drawn.drawn_end) return false; // With the first of its run.
     const size_t run_end = group_run_end(scene, batch_index, end, level);
     drawn.drawn_end = run_end;
-    const PixelRect place = held_to(group_bounds(scene, batch_index, run_end, level, into), into.rect);
+    const uint32_t group = scene.group_at(scene.batches[batch_index].group, level);
+    const GroupLook look = scene.group_look(group);
+    const PixelRect place = clipped(scene, look, held_to(group_bounds(scene, batch_index, run_end, level, into), into.rect));
     if (!place.any) return false;
 
     if (batch_index >= drawn.held_end) {
@@ -691,7 +707,8 @@ bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, siz
             const PixelRect bounds = group_bounds(scene, bi, next, level, into);
             if (bounds.any) {
                 // All that is read when it is put on the target, which is nothing where nothing is drawn.
-                const PixelRect read = spread(held_to(bounds, into.rect), group_spread(scene, scene.group_at(scene.batches[bi].group, level)));
+                const uint32_t of = scene.group_at(scene.batches[bi].group, level);
+                const PixelRect read = spread(clipped(scene, scene.group_look(of), held_to(bounds, into.rect)), group_spread(scene, of));
                 const bool taken = std::any_of(drawn.runs.begin(), drawn.runs.end(), [&](const GroupRun& run) {
                     return pixels_intersect(run.bounds, read) || pixels_intersect(run.read, bounds);
                 });
@@ -720,8 +737,6 @@ bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, siz
         }
     }
 
-    const uint32_t group = scene.group_at(scene.batches[batch_index].group, level);
-    const GroupLook look = scene.group_look(group);
     if (look.blend != static_cast<uint32_t>(BlendMode::Normal)) {
         FramePlanStep under = make_step(FrameStepKind::CopyTarget);
         under.src = static_cast<uint32_t>(into.target);

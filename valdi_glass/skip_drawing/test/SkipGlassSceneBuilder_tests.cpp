@@ -377,6 +377,31 @@ TEST_F(SkipGlassSceneBuilderTests, AClipTurnsWithItsLayer) {
     expectDrawnWhereTheLayerIs({{clip.x, clip.y, clip.w, clip.h}, clip.rotation}, card);
 }
 
+// What is just beyond the edge spreads over it; what is out of reach is not drawn.
+TEST_F(SkipGlassSceneBuilderTests, WhatIsBlurredIsCutOnceItIs) {
+    auto window = box(_content, 100, 100, 100, 100, Color::transparent());
+    window->setClipsToBounds(true);
+    auto soft = box(window, 0, 0, 400, 100, Color::transparent());
+    soft->optical().content_blur = 10.0f;
+    box(soft, 0, 0, 100, 100);
+    box(soft, 110, 0, 50, 100);
+    box(soft, 200, 0, 50, 100);
+
+    const auto scene = build();
+    ASSERT_EQ(2u, scene.quads.size());
+    ASSERT_EQ(1u, scene.group_looks.size());
+    const auto cut = scene.clip_bounds(scene.group_looks[0].clip_id);
+    EXPECT_FLOAT_EQ(100.0f, cut.x);
+    EXPECT_FLOAT_EQ(100.0f, cut.w);
+    const auto drawn = scene.clip_bounds(scene.quads[1].clip_id);
+    EXPECT_FLOAT_EQ(80.0f, drawn.x);
+    EXPECT_FLOAT_EQ(140.0f, drawn.w);
+
+    // Corners cannot be the cut of a picture: what is in it is cut by them as it is drawn.
+    window->setBorderRadius(BorderRadius::makeOval(20, false));
+    EXPECT_EQ(0u, build().group_looks.at(0).clip_id);
+}
+
 TEST_F(SkipGlassSceneBuilderTests, WhatATransformMovesIsCulledWhereItLands) {
     auto holder = box(_content, 0, 0, 400, 800, Color::transparent());
     box(holder, 0, 900, 50, 50);

@@ -331,6 +331,7 @@ private:
     };
     bool draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, uint32_t level, const DrawInto& into);
     PixelRect spread(PixelRect rect, double pad) const;
+    static PixelRect clipped(const GlassScene& scene, const GroupLook& look, PixelRect rect);
     static PixelRect held_to(PixelRect rect, const PixelRect& held);
     PixelRect group_bounds(const GlassScene& scene, size_t first, size_t end, uint32_t level, const DrawInto& into) const;
     PixelRect instance_bounds(const GlassScene& scene, BatchKind kind, uint32_t index) const;

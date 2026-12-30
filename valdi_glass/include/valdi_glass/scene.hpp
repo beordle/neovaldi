@@ -439,6 +439,8 @@ struct GlassScene {
     // The upright rectangle that contains everything clip `clip_id` lets through, in the plane it
     // lies in. A plane has no bounds of its own.
     Rect clip_bounds(uint32_t clip_id) const;
+    // Whether what a clip lets through is `clip_bounds` and nothing less: no corner, turn or plane in its chain.
+    bool is_rect_clip(uint32_t clip_id) const;
     void push_shadow(const ShadowInstance& s);
     void push_quad(const QuadInstance& q);
     void push_mono_sprite(const MonoSpriteInstance& sp);
@@ -463,6 +465,9 @@ struct GlassScene {
     // instances. A group can be in another, kMaxGroupLevels deep; `parent` and `level` are filled in here.
     // False, and nothing begins, where that is reached, and for a mask (BlendMode::DestinationIn) that is
     // not in a group: it would take from everything there is.
+    //
+    // A blur carries over an edge what a clip has taken away beyond it, so what is in a blurred group is not
+    // to be cut by the clip the group is in: that is the look's `clip_id`, when it is a rectangle.
     //
     // What reads the backdrop (a glass, a blur, a vibrant glyph) cannot be drawn apart from it and
     // is never in a group: a glyph is given the opacity here, and for a glass, which fades in more

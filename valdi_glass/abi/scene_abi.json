@@ -684,7 +684,7 @@
         { "name": "parent", "type": "u32", "doc": "the group it is in, by number; 0 for none" },
         { "name": "level", "type": "u32", "doc": "how many groups it is in" },
         { "name": "recolors", "type": "u32", "doc": "1 when `recolor` is to be used" },
-        { "name": "_pad0", "type": "u32" },
+        { "name": "clip_id", "type": "u32", "doc": "an upright rectangle that cuts the picture once it has its look (GlassScene::is_rect_clip); 0 for none" },
         { "name": "_pad1", "type": "u32" },
         { "name": "recolor", "type": "array<vec4f,5>", "doc": "each color becomes r, g, b and a times the first four, and the fifth, held to 0 to 1; in the values that a display is sent, not premultiplied" }
       ]

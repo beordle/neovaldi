@@ -2869,6 +2869,21 @@ TEST(FramePlan, ABlurredGroupIsDrawnAsFarAsItSpreads) {
     EXPECT_EQ(countOf(plan, "draw Groups [9,9 131,81] of group 1 blurred by 4"), 1u);
 }
 
+// Its clip cuts it where it lands, and not what is drawn of it to be blurred.
+TEST(FramePlan, ABlurredGroupIsCutAfterItsBlur) {
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Content;
+    GroupLook look = kPlainGroupLook;
+    look.blur = 4.0f;
+    look.clip_id = scene.push_clip({0, 0, 60, 60});
+    scene.begin_group(look);
+    scene.push_quad(quadAt(20, 20, 100, 50));
+    scene.end_group();
+    const Lines plan = planOf(scene);
+    EXPECT_EQ(countOf(plan, "draw Groups [9,9 60,60] of group 1 blurred by 4"), 1u);
+    EXPECT_EQ(countOf(plan, "clear into Groups in [1,1 68,68]"), 1u);
+}
+
 // Where the picture of one is put reads around itself, and must not find the other's there.
 TEST(FramePlan, BlurredGroupsThatWouldReadEachOtherAreDrawnApart) {
     for (const auto& [y, clears] : {std::pair<float, uint32_t>{89.0f, 2u}, {110.0f, 1u}}) {
@@ -3257,18 +3272,20 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
         float x = 0, y = 0, w = 0, h = 0, fill = 0;
         BlendMode blend = BlendMode::Normal;
         float blur = 0;
+        bool cut = false; // A blurred group, by the place it has.
         std::vector<Node> inside; // Of a group; a quad has none.
     };
-    size_t deep = 0, masks = 0, inPart = 0;
+    size_t deep = 0, masks = 0, cut = 0, inPart = 0;
     for (uint32_t seed = 1; seed <= 40; ++seed) {
         std::mt19937 random(seed);
         const auto upTo = [&random](int n) { return static_cast<int>(random() % static_cast<uint32_t>(n)); };
         const std::function<Node(uint32_t, bool)> grown = [&](uint32_t level, bool mayMask) {
-            Node n{static_cast<float>(upTo(kW) - 10), static_cast<float>(upTo(kH) - 10), 6.0f + upTo(50), 6.0f + upTo(50), 0.1f + 0.001f * upTo(800), BlendMode::Normal, 0, {}};
+            Node n{static_cast<float>(upTo(kW) - 10), static_cast<float>(upTo(kH) - 10), 6.0f + upTo(50), 6.0f + upTo(50), 0.1f + 0.001f * upTo(800), BlendMode::Normal, 0, false, {}};
             if (level > 4 || upTo(5) > 2) return n;
             const int kind = upTo(4);
             n.blur = upTo(3) == 0 ? static_cast<float>(3 + upTo(12)) : 0.0f;
             n.blend = kind == 0 ? BlendMode::Multiply : kind == 1 && mayMask ? BlendMode::DestinationIn : BlendMode::Normal;
+            n.cut = n.blend == BlendMode::Normal && n.blur > 0 && upTo(2) == 0;
             for (int i = 1 + upTo(3); i > 0; --i) n.inside.push_back(grown(level + 1, true));
             return n;
         };
@@ -3292,6 +3309,8 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
                 look.opacity = n.fill;
                 look.blend = static_cast<uint32_t>(n.blend);
                 look.blur = n.blur;
+                if (n.cut) look.clip_id = s.push_clip({n.x, n.y, n.w * 2, n.h * 2});
+                cut += look.clip_id != 0;
                 const bool begun = s.begin_group(look);
                 ASSERT_TRUE(begun);
                 deep += s.group_look(s.open_group).level > 1;
@@ -3320,8 +3339,10 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
                             for (int y = 0; y < half.h; ++y) for (int x = 0; x < half.w; ++x) half.ref(x, y) = PlanRunner::halved(apart, x, y);
                             apart = half;
                         }
+                        const Rect seen = s.clip_bounds(look.clip_id);
                         for (int y = 0; y < kH; ++y) {
                             for (int x = 0; x < kW; ++x) {
+                                if (look.clip_id != 0 && (x < seen.x || y < seen.y || x >= seen.x + seen.w || y >= seen.y + seen.h)) continue;
                                 into.ref(x, y) = PlanRunner::put(look, into.at(x, y), PlanRunner::blurred(apart, x, y, kW, blur.radius));
                             }
                         }
@@ -3374,6 +3395,7 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
     }
     EXPECT_GT(deep, 100u);
     EXPECT_GT(masks, 100u);
+    EXPECT_GT(cut, 50u);
     EXPECT_GT(inPart, 50u);
 }
 
