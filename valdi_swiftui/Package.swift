@@ -26,7 +26,7 @@ let package = Package(
                                                  .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // What Apple's Foundation has and the open one has not: texts looked up in the app's languages, and Markdown.
-        .target(name: "FoundationAdditions", dependencies: [.product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)], linkerSettings: [.linkedLibrary("_FoundationICU", .when(platforms: [.linux, .wasi, .android]))]),
+        .target(name: "FoundationAdditions", dependencies: [.product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi])), .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)], linkerSettings: [.linkedLibrary("_FoundationICU", .when(platforms: [.linux, .wasi, .android]))]),
         // Kinds of files by their identifiers, for systems that have no such module.
         .target(name: "UniformTypeIdentifiers"),
         // What can be given from one place to another, and in which forms.

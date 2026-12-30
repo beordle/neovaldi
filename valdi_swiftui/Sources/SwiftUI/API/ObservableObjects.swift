@@ -1,4 +1,8 @@
-@_exported import Combine
+import Combine
+// Of Combine an app only gets these with SwiftUI, and imports it for the rest: a type of its own may be called `Subscription`.
+@_exported import protocol OpenCombine.ObservableObject
+@_exported import class OpenCombine.ObservableObjectPublisher
+@_exported import struct OpenCombine.Published
 import Foundation
 
 /// Has the view evaluated again whenever its object says that it will change.
