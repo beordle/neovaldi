@@ -255,6 +255,8 @@ struct RenderPass {
         attributes["width"] = .number(max(0, frame.width))
         attributes["height"] = .number(max(0, frame.height))
         for name in handlers.keys { attributes[name] = .event }
+        // Glass gives way as it moves. A pane that holds something cuts it to its box, and has to stay as that is.
+        if elementClass == "LiquidGlassView", attributes["slowClipping"] == .bool(true) { attributes["glassRigid"] = .bool(true) }
         elements.append(Element(id: id, elementClass: elementClass, attributes: attributes, handlers: handlers, entering: entering, leaving: leaving, transaction: elementTransaction, children: inside.elements))
         if let leaving { ghosts?.mayLeave[id] = leaving }
     }

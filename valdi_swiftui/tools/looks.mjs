@@ -6,6 +6,8 @@
 //
 //   baseUrl   where a folder made by stage_web.sh is served (valdi_glass/tools/serve_webgpu.py)
 //   --out     where the screenshots go
+import { writeFileSync } from 'node:fs';
+
 import { Session, decodePng, launchBrowser } from '../../valdi_glass/tools/visual/smoke_lib.mjs';
 
 const args = process.argv.slice(2);
@@ -20,17 +22,28 @@ const scale = 3;
 const browser = await launchBrowser();
 const logs = [];
 let tree, width, channels, pixels;
+/** What the page shows once two pictures half a second apart are the same, however slow the computer. */
+async function pictureAtRest(session) {
+  let last;
+  return session.waitFor(async () => {
+    await session.draw();
+    const before = last;
+    last = await session.page.screenshot({ timeout: 120000 });
+    return before?.equals(last) && last;
+  }, 90000, 500, 'the page to come to rest');
+}
 async function open(name, size, options, query, tapped) {
-  // Drawn once, when all has come to rest: a whole window takes long to draw without a graphics card.
+  // Drawn only when asked: a whole window takes long to draw without a graphics card.
   const session = await Session.open(browser, args[0], { ...size, touch: true, scale }, { query, appLaunch: { options }, settles: false, drawsOnlyWhenAsked: true });
-  await session.page.waitForTimeout(2000);
   if (tapped) {
+    await session.waitFor(() => session.has(tapped), 60000, 200, tapped);
+    await pictureAtRest(session);
     await session.tap(tapped);
-    await session.page.waitForTimeout(2000);
   }
-  await session.draw();
+  const picture = await pictureAtRest(session);
+  if (outDir) writeFileSync(`${outDir}/${name}.png`, picture);
   tree = await session.tree();
-  ({ width, channels, pixels } = decodePng(await session.page.screenshot({ timeout: 120000, ...(outDir ? { path: `${outDir}/${name}.png` } : {}) })));
+  ({ width, channels, pixels } = decodePng(picture));
   logs.push(...session.badLogs());
   await session.page.close();
 }

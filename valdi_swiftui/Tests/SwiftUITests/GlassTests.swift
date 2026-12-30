@@ -24,6 +24,13 @@ import Testing
         #expect(light["hasShadow"] as? Bool == true && light["borderWidth"] != nil && light["outerStrokeAlpha"] == nil && looks(.light, spacing: 20)["outerStrokeAlpha"] != nil)
         #expect(dark["hasShadow"] as? Bool == false && dark["borderWidth"] == nil && dark["rimIntensity"] as? Double == 1 && looks(.dark, spacing: 20)["outerStrokeAlpha"] == nil)
     }
+    /// What gives way as it moves shows beyond the box that its content is cut to.
+    @Test func onlyGlassThatHoldsNothingGivesWay() {
+        #expect(glass(Screen { Button("alone") {}.glassEffect() })[0].attributes["glassRigid"] == nil)
+        let screen = Screen { Menu("menu") { Button("first") {} } }
+        screen.send("onTap", to: "menu")
+        #expect(glass(screen).last?.attributes["glassRigid"] as? Bool == true)
+    }
     @Test func aUnionIsOneGlass() {
         struct Page: View {
             @Namespace private var space
