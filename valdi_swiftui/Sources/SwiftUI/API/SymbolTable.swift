@@ -162,6 +162,18 @@ extension SymbolDrawing {
         "checkmark.icloud": "cloudCheck", "exclamationmark.icloud": "cloudAlert", "hourglass.tophalf.filled": "hourglassTop", "hourglass.bottomhalf.filled": "hourglassBottom", "arrow.trianglehead.clockwise": "refresh",
         "arrow.trianglehead.counterclockwise": "rewind", "arrow.trianglehead.2.clockwise": "sync", "arrow.trianglehead.2.clockwise.rotate.90": "sync", "arrow.trianglehead.2.counterclockwise": "sync", "arrow.trianglehead.2.counterclockwise.rotate.90": "sync",
         "arrow.trianglehead.branch": "arrowBranch", "arrow.trianglehead.merge": "arrowMerge", "arrow.trianglehead.swap": "arrowsVertical", "arrow.trianglehead.turn.up.right.diamond": "turnSign", "calendar.day.timeline.left": "calendar",
+        "dial.medium": "dialMedium", "dial.high": "dialHigh", "thermometer.low": "thermometerLow", "thermometer.high": "thermometerHigh",
+        "align.horizontal.left": "alignLeadingEdges", "align.horizontal.right": "alignTrailingEdges", "align.horizontal.center": "alignMiddles", "align.vertical.top": "alignTopEdges",
+        "align.vertical.bottom": "alignBottomEdges", "align.vertical.center": "alignCenters", "arrow.swap": "swap", "ipad.landscape": "tabletLandscape",
+        "ipad.gen2.landscape": "tabletLandscape", "iphone.landscape": "phoneLandscape", "iphone.gen3.landscape": "phoneLandscape", "visionpro": "goggles",
+        "appletv": "setTopBox", "arrow.triangle.branch": "arrowSplit", "arrow.triangle.merge": "arrowMerge", "arrow.up.and.down.and.left.and.right": "arrowsMove",
+        "arrow.up.forward.app": "squareArrowUpRight", "arrow.up.right.square": "squareArrowUpRight", "arrow.up.app": "squareArrowUp", "arrowshape.up": "blockArrowUp",
+        "arrowshape.down": "blockArrowDown", "button.horizontal": "buttonWide", "button.vertical": "buttonTall", "crop.rotate": "cropRotate",
+        "cube.box": "cube", "dot.circle": "circleDot", "pencil.tip.crop": "pencilTip", "questionmark.square.dashed": "questionDashed",
+        "rectangle.3.group": "rectanglesThree", "rectangle.and.hand.point.up.left": "framePointer", "rectangle.portrait.on.rectangle.portrait": "rectanglesTallOverlap", "sparkle.magnifyingglass": "searchSparkle",
+        "sparkles.rectangle.stack": "rectangleStackSparkle", "table": "table", "slash.circle": "forbidden", "gauge.with.dots.needle.bottom.50percent": "gaugeHalf",
+        "gauge.with.dots.needle.bottom.0percent": "gaugeHalfEmpty", "gauge.with.dots.needle.bottom.100percent": "gaugeHalfFull", "swipe.left": "swipeLeft", "swipe.right": "swipeRight",
+        "swipe.up": "swipeUp", "swipe.down": "swipeDown",
     ]
 
     /// Those whose lines do not tell what is to be filled.
@@ -296,6 +308,9 @@ extension SymbolDrawing {
         "selectionZoom": Parts(lines: "M3.5 8 L3.5 6 C 3.5 4.6 4.6 3.5 6 3.5 L8 3.5 M16 3.5 L18 3.5 C 19.4 3.5 20.5 4.6 20.5 6 L20.5 8 M20.5 16 L20.5 18 C 20.5 19.4 19.4 20.5 18 20.5 L16 20.5 M8 20.5 L6 20.5 C 4.6 20.5 3.5 19.4 3.5 18 L3.5 16 M8.2 15.8 L15.8 8.2 M12.8 8.2 L15.8 8.2 L15.8 11.2 M8.2 12.8 L8.2 15.8 L11.2 15.8"),
         "squareDashed": Parts(lines: "M3.5 7 L3.5 6 C 3.5 4.6 4.6 3.5 6 3.5 L7 3.5 M17 3.5 L18 3.5 C 19.4 3.5 20.5 4.6 20.5 6 L20.5 7 M20.5 17 L20.5 18 C 20.5 19.4 19.4 20.5 18 20.5 L17 20.5 M7 20.5 L6 20.5 C 4.6 20.5 3.5 19.4 3.5 18 L3.5 17 M10.6 3.5 L13.4 3.5 M10.6 20.5 L13.4 20.5 M3.5 10.6 L3.5 13.4 M20.5 10.6 L20.5 13.4"),
         "squareHalf": Parts(filled: "M12 3.5 L6.5 3.5 Q 3.5 3.5 3.5 6.5 L3.5 17.5 Q 3.5 20.5 6.5 20.5 L12 20.5 Z", lines: "R 3.5 3.5 17 17 3"),
+        "cropRotate": Parts(lines: "M8.6 5.4 L8.6 13.8 Q 8.6 15.4 10.2 15.4 L18.6 15.4 M5.4 8.6 L13.8 8.6 Q 15.4 8.6 15.4 10.2 L15.4 18.6 M12.4 2.8 C 17.4 2.8 21 6.2 21.2 11 M19 9.2 L21.2 11 L22.6 8.6 M11.6 21.2 C 6.6 21.2 3 17.8 2.8 13 M5 14.8 L2.8 13 L1.4 15.4"),
+        "questionDashed": Parts(lines: "M3.5 7 L3.5 6 C 3.5 4.6 4.6 3.5 6 3.5 L7 3.5 M17 3.5 L18 3.5 C 19.4 3.5 20.5 4.6 20.5 6 L20.5 7 M20.5 17 L20.5 18 C 20.5 19.4 19.4 20.5 18 20.5 L17 20.5 M7 20.5 L6 20.5 C 4.6 20.5 3.5 19.4 3.5 18 L3.5 17 M10.6 3.5 L13.4 3.5 M10.6 20.5 L13.4 20.5 M3.5 10.6 L3.5 13.4 M20.5 10.6 L20.5 13.4 M9.6 9.6 C 9.6 6.6 14.4 6.6 14.4 9.6 C 14.4 11.5 12 11.5 12 13.6 M12 16.2 L12 16.3"),
+        "contrast": Parts(filled: "M12 3.5 C 7.3 3.5 3.5 7.3 3.5 12 C 3.5 16.7 7.3 20.5 12 20.5 Z", lines: "O 12 12 8.5"),
         "circleInset": Parts(filled: "O 12 12 8.5", onTop: "O 12 12 6"),
         "circleStriped": Parts(filled: "O 12 12 8.5", cut: "M2 7.8 L12 7.8 L12 9.4 L2 9.4 Z M2 11.2 L12 11.2 L12 12.8 L2 12.8 Z M2 14.6 L12 14.6 L12 16.2 L2 16.2 Z"),
         "squareDot": Parts(filled: "R 3.5 3.5 17 17 3", cut: "O 12 12 2.1"),

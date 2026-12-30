@@ -104,7 +104,7 @@ extension Image.Orientation {
 extension UIImage {
     /// A symbol, as large as it is beside the text of a body. Nil if there is none of that name.
     public convenience init?(systemName name: String) {
-        guard let symbol = SymbolDrawing(systemName: name), iconOutlines[symbol.icon] != nil else { return nil }
+        guard let symbol = SymbolDrawing(systemName: name), SymbolDrawing.outline(of: symbol.icon) != nil else { return nil }
         self.init(_content: .symbol(name, symbol.metrics(line: symbol.line(.regular)).size(em: 17)))
     }
 }

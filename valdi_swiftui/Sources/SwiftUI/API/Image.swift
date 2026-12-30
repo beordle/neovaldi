@@ -16,7 +16,8 @@ extension SymbolDrawing {
         var filled = false, slashed = false
         var plate: Plate?
         // The whole name first: `circle` belongs to the name of `record.circle`.
-        while Self.icons[parts.joined(separator: ".")] == nil {
+        var composed: ComposedSymbol? { ComposedSymbol(parts.joined(separator: ".")) }
+        while Self.icons[parts.joined(separator: ".")] == nil, composed == nil {
             guard parts.count > 1, let last = parts.popLast() else { return nil }
             switch last {
             case "fill" where !filled: filled = true
@@ -30,9 +31,16 @@ extension SymbolDrawing {
                 parts.removeSubrange(badge...)
             }
         }
-        icon = Self.icons[parts.joined(separator: ".")]!
-        // Here it is part of the name, not a variant of it.
-        (isFilled, isSlashed, self.plate) = (filled || name == "square.2.layers.3d.top.filled", slashed, plate)
+        if let known = Self.icons[parts.joined(separator: ".")] {
+            icon = known
+            // Here it is part of the name, not a variant of it: what is filled of it is written down.
+            if parts.contains("filled"), Self.filledIcons[icon] != nil || icon == "layersTwo" { filled = true }
+        } else {
+            guard let composed, plate != nil || !composed.needsPlate else { return nil }
+            icon = parts.joined(separator: ".")
+            if !composed.parts.filled.isEmpty { filled = true }
+        }
+        (isFilled, isSlashed, self.plate) = (filled, slashed, plate)
     }
 
     /// What a filled symbol is made of: closed parts are filled, what lies inside of one is left out of it, and the rest are lines.
@@ -41,10 +49,12 @@ extension SymbolDrawing {
     /// Whether there is a filled one of an icon, which `symbolVariant(.fill)` has to know: a cross stays a cross.
     var hasFill: Bool {
         if let parts = Self.filledIcons[icon] { return !parts.filled.isEmpty }
-        guard let outline = iconOutlines[icon], !["search", "sliders", "scissors", "checklist", "wifi", "antenna", "swap", "orbit"].contains(icon) else { return false }
+        guard let outline = Self.outline(of: icon), !["search", "sliders", "scissors", "checklist", "wifi", "antenna", "swap", "orbit"].contains(icon) else { return false }
         return icon == "house" || outline.contains { "ORZ".contains($0) }
     }
-    static func parts(of icon: String, _ outline: String) -> Parts { filledIcons[icon] ?? parts(outline) }
+    static func parts(of icon: String, _ outline: String) -> Parts { filledIcons[icon] ?? ComposedSymbol(icon)?.parts ?? parts(outline) }
+    /// The lines of an icon, of the engine's or put together from its name.
+    static func outline(of icon: String) -> String? { iconOutlines[icon] ?? ComposedSymbol(icon)?.outline }
     static func parts(_ outline: String) -> Parts {
         var single: [String] = []
         for token in outline.split(separator: " ") {
@@ -73,7 +83,7 @@ extension SymbolDrawing {
     var box: CGRect {
         let grid = CGRect(x: 0, y: 0, width: 24, height: 24)
         if let plate { return Self.path(Self.outline(of: plate), in: grid).boundingRect }
-        let outline = iconOutlines[icon] ?? "", parts = isFilled ? Self.parts(of: icon, outline) : Parts(lines: outline)
+        let outline = Self.outline(of: icon) ?? "", parts = isFilled ? Self.parts(of: icon, outline) : Parts(lines: outline)
         let box = [parts.filled, parts.lines].filter { !$0.isEmpty }.map { Self.path($0, in: grid).boundingRect }.reduce(CGRect.null) { $0.union($1) }
         return isSlashed ? box.union(CGRect(x: 4, y: 4, width: 16, height: 16)) : box
     }
@@ -481,7 +491,7 @@ public struct Image: View, Equatable {
         return fontSize * scale
     }
     private var symbol: SymbolDrawing? {
-        guard let symbol = SymbolDrawing(systemName: name)?.with(node.environment.symbolVariants), iconOutlines[symbol.icon] != nil else { return nil }
+        guard let symbol = SymbolDrawing(systemName: name)?.with(node.environment.symbolVariants), SymbolDrawing.outline(of: symbol.icon) != nil else { return nil }
         return symbol
     }
     /// The width of the lines, of an em.
@@ -507,7 +517,7 @@ public struct Image: View, Equatable {
         return metrics.ink.width > 0 && metrics.ink.height > 0
     }
     override func draw(_ pose: SymbolPose?, _ frame: CGRect, _ pass: inout RenderPass) {
-        guard let symbol, let outline = iconOutlines[symbol.icon] else { return }
+        guard let symbol, let outline = SymbolDrawing.outline(of: symbol.icon) else { return }
         let metrics = metrics, (ink, room, box) = (metrics.ink, metrics.room, metrics.box), bearing = SymbolDrawing.Metrics.bearing
         // Where an em is drawn as so many points, the drawing is as large as the frame lets it.
         let em = min(frame.width / (ink.width + 2 * bearing), frame.height / (ink.height + room.above + room.below)), unit = em / SymbolDrawing.em, line = line * em

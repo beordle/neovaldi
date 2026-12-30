@@ -16,6 +16,26 @@ import Testing
         #expect(SymbolDrawing(systemName: "no.such.symbol") == nil)
         #expect(SymbolDrawing(systemName: "") == nil)
     }
+    /// Many symbols are told by their names alone.
+    @Test(arguments: ["a.circle.fill", "z.square", "0.circle", "09.circle", "50.square.fill", "rectangle.bottomhalf.filled", "rectangle.portrait.leftthird.inset.filled",
+                      "rectangle.center.inset.filled", "square.trailinghalf.filled", "circle.tophalf.filled", "square.righthalf.filled"])
+    func symbolsThatAreComposed(_ name: String) throws {
+        let symbol = try #require(SymbolDrawing(systemName: name)), outline = try #require(SymbolDrawing.outline(of: symbol.icon))
+        // All of it is inside of the grid.
+        #expect(CGRect(x: 0, y: 0, width: 24, height: 24).contains(SymbolDrawing.path(outline, in: CGRect(x: 0, y: 0, width: 24, height: 24)).boundingRect))
+        #expect(symbol.isFilled == name.contains("fill"))
+    }
+    @Test(arguments: ["a", "12", "51.circle", "123.circle", "ab.circle", "rectangle.bottomhalf", "rectangle.middle.filled", "circle.leftthird.inset.filled", "plus.tophalf.filled"])
+    func symbolsThatAreNotThere(_ name: String) { #expect(SymbolDrawing(systemName: name) == nil) }
+    @Test func whatIsFilledOfASymbolLiesWhereItsNameSays() throws {
+        let grid = CGRect(x: 0, y: 0, width: 24, height: 24)
+        func filled(_ name: String) throws -> CGRect { SymbolDrawing.path(try #require(ComposedSymbol(name)).parts.filled, in: grid).boundingRect }
+        #expect(try filled("rectangle.bottomhalf.filled") == CGRect(x: 3, y: 12, width: 18, height: 7))
+        #expect(try filled("rectangle.lefthalf.filled").maxX == 12 && filled("rectangle.trailinghalf.filled").minX == 12)
+        #expect(try filled("rectangle.tophalf.inset.filled").maxY == 12 && filled("rectangle.tophalf.inset.filled").minY > 5)
+        // A name that has its half in the table is filled as well, though nothing said `.fill`.
+        #expect(SymbolDrawing(systemName: "circle.lefthalf.filled")?.isFilled == true && SymbolDrawing(systemName: "circle")?.isFilled == false)
+    }
     @Test func outlinesFillTheirPlace() {
         #expect(SymbolDrawing.path("M12 5 L12 19 O 12 12 4 Z", in: CGRect(x: 0, y: 0, width: 48, height: 24)).segments == [
             .element(.move(to: CGPoint(x: 24, y: 5))), .element(.line(to: CGPoint(x: 24, y: 19))),
