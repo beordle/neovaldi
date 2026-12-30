@@ -49,6 +49,7 @@ import Foundation
     private unowned let node: TextNode
     private lazy var change = ContentChange(graph)
     override var isText: Bool { true }
+    override var spacing: ViewSpacing { .text }
     init(_ node: TextNode) {
         self.node = node
         super.init(node.graph)

@@ -220,6 +220,8 @@ private struct SearchModifier: PrimitiveModifier {
         let item = hints.item(view, .center, node)
         return modifier.proposals.isEmpty ? nil : item
     }
+    /// Whether the suggestions are shown here, and not by the bar of a stack.
+    private var covers: Bool { (modifier.isInStack || !inner.barTraits.isStack) && suggestions != nil }
     override var barTraits: BarTraits {
         var traits = inner.barTraits
         if modifier.isInStack { traits.search = search }
@@ -234,15 +236,15 @@ private struct SearchModifier: PrimitiveModifier {
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         leave()
         let size = inner.measure(inside(proposal))
-        return CGSize(width: size.width, height: size.height + height)
+        // The suggestions take all the room that there is, however little what they lie over does.
+        let room = covers ? proposal.replacingUnspecifiedDimensions(by: .zero) : .zero
+        return CGSize(width: max(size.width, room.width), height: max(size.height + height, room.height))
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         leave()
-        inner.render(CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height), inside(proposal), &pass)
-        if modifier.isInStack || !inner.barTraits.isStack, let suggestions {
-            let place = CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height)
-            suggestions.render(place, ProposedViewSize(place.size), &pass)
-        }
+        let below = CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height), size = covers ? inner.measure(inside(proposal)) : below.size
+        inner.render(CGRect(x: below.midX - size.width / 2, y: below.midY - size.height / 2, width: size.width, height: size.height), inside(proposal), &pass)
+        if covers, let suggestions { suggestions.render(below, ProposedViewSize(below.size), &pass) }
         guard !isInBar else { return }
         let place = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height)
         side.item(modifier.field(false), .top, node, token: false).render(place, ProposedViewSize(place.size), &pass)

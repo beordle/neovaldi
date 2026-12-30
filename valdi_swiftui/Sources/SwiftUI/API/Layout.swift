@@ -48,18 +48,32 @@ public protocol LayoutValueKey {
 public struct ViewSpacing: Sendable {
     /// None where it keeps no distance, whatever stands there: a spacer's sides.
     private var top, leading, bottom, trailing: CGFloat?
+    /// Whether a text ends there: lines of text follow each other without more room between them, whoever they belong to.
+    private var topIsText = false, bottomIsText = false
     private init(all length: CGFloat?) { (top, leading, bottom, trailing) = (length, length, length, length) }
+    static let text = { var spacing = ViewSpacing(); (spacing.topIsText, spacing.bottomIsText) = (true, true); return spacing }()
+    /// The same for a view that keeps something between itself and those edges.
+    func away(from edges: Edge.Set) -> ViewSpacing {
+        var spacing = self
+        if edges.contains(.top) { spacing.topIsText = false }
+        if edges.contains(.bottom) { spacing.bottomIsText = false }
+        return spacing
+    }
     public init() { self.init(all: 8) }
     public static let zero = ViewSpacing(all: 0)
     static let none = ViewSpacing(all: nil)
 
     public func distance(to next: ViewSpacing, along axis: Axis) -> CGFloat {
         let sides = axis == .horizontal ? (trailing, next.leading) : (bottom, next.top)
-        guard let own = sides.0, let other = sides.1 else { return 0 }
+        guard let own = sides.0, let other = sides.1, axis == .horizontal || !(bottomIsText && next.topIsText) else { return 0 }
         return max(own, other)
     }
     public mutating func formUnion(_ other: ViewSpacing, edges: Edge.Set = .all) {
         func larger(_ a: CGFloat?, _ b: CGFloat?) -> CGFloat? { a.map { max($0, b ?? $0) } ?? b }
+        // One that keeps no distance does not count.
+        func isText(_ a: CGFloat?, _ isA: Bool, _ b: CGFloat?, _ isB: Bool) -> Bool { a == nil ? isB : b == nil ? isA : isA && isB }
+        if edges.contains(.top) { topIsText = isText(top, topIsText, other.top, other.topIsText) }
+        if edges.contains(.bottom) { bottomIsText = isText(bottom, bottomIsText, other.bottom, other.bottomIsText) }
         if edges.contains(.top) { top = larger(top, other.top) }
         if edges.contains(.leading) { leading = larger(leading, other.leading) }
         if edges.contains(.bottom) { bottom = larger(bottom, other.bottom) }

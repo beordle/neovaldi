@@ -8,6 +8,42 @@ import Testing
     private func attribute(_ screen: Screen, _ text: String, _ name: String) -> Any? { screen.all.first { $0.attributes["value"] as? String == text }?.attributes[name] }
     private static let ten = Font.system(size: 10)
 
+    /// How long something takes.
+    @Test func durations() {
+        func say(_ seconds: Double, _ style: DateComponentsFormatter.UnitsStyle, _ locale: String = "en_US", _ change: (DateComponentsFormatter) -> Void = { _ in }) -> String {
+            let formatter = DateComponentsFormatter()
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.calendar!.locale = Locale(identifier: locale)
+            formatter.calendar!.timeZone = .gmt
+            formatter.unitsStyle = style
+            change(formatter)
+            return formatter.string(from: seconds)!
+        }
+        #expect(say(3905, .positional) == "1:05:05" && say(65, .positional) == "1:05" && say(3600, .positional) == "1:00:00" && say(-65, .positional) == "-1:05")
+        #expect(say(3905, .full) == "1 hour, 5 minutes, 5 seconds" && say(3600, .full) == "1 hour" && say(7205, .abbreviated) == "2h 5s" && say(0, .full) == "0 seconds")
+        #expect(say(3905, .short) == "1 hr, 5 min, 5 sec" && say(3905, .full, "zh_Hans_CN") == "1小时5分钟5秒钟")
+        #expect(say(65, .positional) { $0.allowedUnits = [.hour, .minute, .second]; $0.zeroFormattingBehavior = .pad } == "00:01:05")
+        #expect(say(90_061, .full) { $0.maximumUnitCount = 2 } == "1 day, 1 hour" && say(63, .abbreviated) { $0.collapsesLargestUnit = true } == "63s")
+        #expect(say(129_600, .full) { $0.allowedUnits = .hour } == "36 hours")
+    }
+    @Test func colorsHaveNames() {
+        func name(_ color: SIMD4<Double>, _ locale: String = "en") -> String { _ColorNames.name(of: color, in: Locale(identifier: locale)) }
+        #expect(name([1, 0, 0, 1]) == "red" && name([0, 0, 1, 1]) == "blue" && name([1, 1, 0, 1]) == "yellow" && name([0, 0, 0, 1]) == "black" && name([1, 1, 1, 1]) == "white" && name([0, 0, 0, 0]) == "clear")
+        #expect(name([0, 0, 0.4, 1]) == "dark blue" && name([0, 0, 1, 1], "zh_CN") == "蓝色" && name([0.5, 0.5, 0.5, 1]) == "gray" && name([0.6, 0.35, 0.1, 1]) == "brown")
+    }
+    /// Lines of text follow each other as those of one text do, and keep their distance from all else.
+    @Test func textsBelowEachOther() {
+        func gap<V: View>(_ below: V) -> CGFloat {
+            let screen = Screen { VStack { Text(verbatim: "above").font(Self.ten); below } }
+            return (screen.boxes(.red).first ?? screen.text("below")).minY - screen.text("above").maxY
+        }
+        let text = Text(verbatim: "below").font(Self.ten)
+        #expect([gap(text), gap(text.frame(width: 90).foregroundStyle(.red)), gap(VStack { text; text }.fixedSize())] == [0, 0, 8])
+        #expect([gap(Color.red.frame(height: 9)), gap(text.padding(.top, 3))] == [8, 11])
+        let row = Screen { HStack { Text(verbatim: "a").font(Self.ten); Text(verbatim: "b").font(Self.ten) } }
+        #expect(row.text("b").minX - row.text("a").maxX == 8)
+    }
+
     @Test func oneKindOfTextStaysOneLabel() {
         let screen = Screen { (Text("a") + Text(verbatim: "b") + Text("c \(3)")).font(Self.ten) }
         #expect(screen.texts == ["abc 3"])
