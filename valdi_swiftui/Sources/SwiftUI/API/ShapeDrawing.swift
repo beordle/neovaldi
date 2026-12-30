@@ -172,6 +172,7 @@ extension LayoutItem {
             attributes["fillColor"] = .string(paint.color.css)
         case .color(let color):
             if let corners { return pass.add(elementID("view" + purpose), "view", frame, corners.attributes.merging(["background": .string(color.css)]) { a, _ in a }) }
+            if let boxes = path.boxes(isEvenOdd, mayMeet: color.opacity >= 1) { return add(boxes, color, frame, &pass, purpose) }
             if path.segments.count == 1, case .stroked(let line, let style) = path.segments[0], line.isDrawnRound(style) { return stroke(line, style, color, frame, &pass, purpose) }
             attributes["fillColor"] = .string(color.css)
         case .gradient(let gradient):
@@ -188,6 +189,12 @@ extension LayoutItem {
         if isEvenOdd { attributes["fillRule"] = .string("evenodd") }
         if path.isCircularBox { attributes["squircleN"] = .number(2) }
         pass.add(elementID("shape" + purpose), "shape", place.offsetBy(dx: frame.minX, dy: frame.minY), attributes)
+    }
+    /// Boxes are views to the engine, sharp at any size, where it would draw a large path coarser.
+    private func add(_ boxes: [(rect: CGRect, corners: BoxCorners)], _ color: Color.RGBA, _ frame: CGRect, _ pass: inout RenderPass, _ purpose: String) {
+        for (index, box) in boxes.enumerated() where box.rect.width > 0 && box.rect.height > 0 {
+            pass.add(elementID("box \(index)" + purpose), "view", box.rect.offsetBy(dx: frame.minX, dy: frame.minY), box.corners.attributes.merging(["background": .string(color.css)]) { a, _ in a })
+        }
     }
     private func stroke(_ line: Path, _ style: StrokeStyle, _ color: Color.RGBA, _ frame: CGRect, _ pass: inout RenderPass, _ purpose: String) {
         var attributes: [String: AttributeValue] = [

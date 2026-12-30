@@ -287,8 +287,31 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
     /// The corners, when this is no more than a box with round corners that fills `size`.
     func boxCorners(_ size: CGSize) -> BoxCorners? { box.flatMap { $0.rect == CGRect(origin: .zero, size: size) ? $0.corners : nil } }
     /// The box that this is, wherever it lies, when it is no more than one.
+    var box: (rect: CGRect, corners: BoxCorners)? { segments.count == 1 ? segments[0].box : nil }
+    /// In a frame of its own size it is a view to the engine.
+    package var isBox: Bool { box != nil }
+    /// The boxes that this is, when it is nothing else, and more than one. Where they are seen through they may not lie over each other.
+    func boxes(_ isEvenOdd: Bool, mayMeet: Bool) -> [(rect: CGRect, corners: BoxCorners)]? {
+        guard segments.count > 1, segments.count <= 20_000 else { return nil }
+        var boxes: [(rect: CGRect, corners: BoxCorners)] = []
+        for segment in segments {
+            guard let box = segment.box else { return nil }
+            boxes.append(box)
+        }
+        if mayMeet, !isEvenOdd { return boxes }
+        // From one side to the other each is compared with those that it can still meet.
+        var open: [CGRect] = []
+        for box in boxes.map(\.rect).sorted(by: { $0.minX < $1.minX }) {
+            open.removeAll { $0.maxX <= box.minX }
+            guard open.count < 200, !open.contains(where: { $0.minY < box.maxY && box.minY < $0.maxY }) else { return nil }
+            open.append(box)
+        }
+        return boxes
+    }
+}
+extension Path.Segment {
+    /// The box that this is, if it is one.
     var box: (rect: CGRect, corners: BoxCorners)? {
-        guard segments.count == 1 else { return nil }
         func even(_ rect: CGRect, _ corner: CGSize, _ style: RoundedCornerStyle) -> (rect: CGRect, corners: BoxCorners)? {
             let size = rect.size, half = CGSize(width: min(corner.width, size.width / 2), height: min(corner.height, size.height / 2))
             guard half.width == half.height || min(half.width, half.height) <= 0 else { return nil }
@@ -297,7 +320,7 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
             return (rect, BoxCorners(radii: RectangleCornerRadii(topLeading: radius, bottomLeading: radius, bottomTrailing: radius, topTrailing: radius),
                                      style: radius == min(size.width, size.height) / 2 ? .continuous : style))
         }
-        switch segments[0] {
+        switch self {
         case .ellipse(let rect): return even(rect, CGSize(width: rect.width / 2, height: rect.height / 2), .circular)
         case .roundedRect(let rect, let corner, let style): return even(rect, corner, style)
         case .unevenRect(let rect, let radii, let style): return (rect, BoxCorners(radii: radii.fitting(rect.size), style: style))

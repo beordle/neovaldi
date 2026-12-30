@@ -373,7 +373,8 @@ private struct Scroller<Content: View>: ContainerView {
         tellWatchers()
         if isMoved, let link = settings.position, let report = link.report {
             let id = firstTarget(link.anchor)
-            applied = id.map { .id($0, link.anchor) }
+            // A position asks for nothing more by then, if maybe only after the next layout.
+            if link.moved == nil { applied = id.map { .id($0, link.anchor) } }
             report(id)
         }
         if node.environment.refresh != nil, phase == .interacting, !isRefreshing, !isPulled, offset.y < -70 {

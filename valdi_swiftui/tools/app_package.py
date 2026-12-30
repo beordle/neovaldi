@@ -90,7 +90,7 @@ for made, tool, catalogs in ((MADE[0], "compile_strings.py", strings), (MADE[1],
         (app / made).unlink(missing_ok=True)
 
 dependencies, products = [f".package(path: {json.dumps(str(layer))})"], []
-modules = ["SwiftUI", "NeoValdiHost", "Combine", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "CoreGraphics", "SceneKit"]
+modules = ["SwiftUI", "NeoValdiHost", "Combine", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "CoreGraphics", "SceneKit", "Charts"]
 for wanted in os.environ.get("PACKAGES", "").split():
     place, _, names = wanted.rpartition(":")
     place, _, version = place.partition("@") if "://" in place else (str(Path(place).resolve()), "", "")

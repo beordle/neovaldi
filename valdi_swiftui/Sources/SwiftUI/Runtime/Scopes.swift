@@ -13,6 +13,7 @@ public struct PlaceholderContentView<Value>: View {
         self.restores = restores
         self.holder = holder
     }
+    package nonisolated init(standingFor view: any View) { self.init(view: view) }
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { PlaceholderNode(view, context) }
 }

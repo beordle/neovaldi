@@ -27,6 +27,9 @@ extension Specimen {
         #if !WITHOUT_ELEMENTS
         all += elements
         #endif
+        #if !WITHOUT_CHARTS
+        all += charts
+        #endif
         return all
     }
 
