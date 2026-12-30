@@ -103,7 +103,6 @@ export function createTextInput({ mod, inputEl, textareaEl, keyboard }) {
   const configure = (control, kind, content, returnKey) => {
     if (control === inputEl) inputEl.type = kind === KIND_PASSWORD ? 'password' : 'text';
     control.inputMode = INPUT_MODES[content] ?? '';
-    control.autocomplete = 'off';
     control.enterKeyHint = RETURN_KEYS[returnKey] ?? (control === textareaEl ? 'enter' : 'done');
   };
   // Ends what the input method is composing, which belongs to the field being left: it would
@@ -124,6 +123,8 @@ export function createTextInput({ mod, inputEl, textareaEl, keyboard }) {
       active = kind === KIND_MULTILINE ? textareaEl : inputEl;
       composingStart = -1;
       configure(active, kind, content, returnKey);
+      // Until the app says what it is for, which stays so for as long as the field is edited.
+      active.autocomplete = 'off';
       active.value = text;
       active.classList.add('active');
       placeTextInput();
