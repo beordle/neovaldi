@@ -25,7 +25,7 @@ struct IconAndTitle: View {
         HStack(alignment: .firstTextBaseline, spacing: spacing ?? (isInList ? 16 : 8)) {
             if isInList {
                 // Titles below each other begin at one place. A tile goes a little into the room around the row, and does not make it higher.
-                configuration.icon.modifier(ListIcon()).padding(.vertical, -4).padding(.horizontal, -2).frame(minWidth: width ?? 24)
+                IconRoom(side: (width ?? 24) + 4) { configuration.icon.modifier(ListIcon()) }.padding(.vertical, -4).padding(.horizontal, -2).frame(minWidth: width ?? 24)
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
                 configuration.title.alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             } else {
@@ -33,6 +33,17 @@ struct IconAndTitle: View {
                 configuration.title
             }
         }
+    }
+}
+/// Offers the icon of a row the room that there is for one, whatever the row has left: a picture that takes any size takes that.
+private struct IconRoom: Layout {
+    let side: CGFloat
+    private var offered: ProposedViewSize { ProposedViewSize(width: side, height: side) }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.reduce(.zero) { let size = $1.sizeThatFits(offered); return CGSize(width: max($0.width, size.width), height: max($0.height, size.height)) }
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews { view.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: offered) }
     }
 }
 public struct TitleAndIconLabelStyle: LabelStyle {

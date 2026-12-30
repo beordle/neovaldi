@@ -199,12 +199,15 @@ import Testing
             List { Section {
                 Label { Text(verbatim: "tile") } icon: { Color.red.frame(width: 28, height: 28) }
                 Label { Text(verbatim: "dot") } icon: { Color.blue.frame(width: 10, height: 10) }
+                Label { Text(verbatim: "any") } icon: { GeometryReader { _ in Color.green } }
                 Text(verbatim: "none")
             } }
         }
         let lines = screen.boxes(.rowSeparator)
         #expect(screen.text("tile").minX == 76 && screen.text("dot").minX == 76 && screen.boxes(.red)[0].midX == 48 && screen.boxes(.blue)[0].midX == 48)
-        #expect(lines.map(\.minX) == [76, 76] && lines.allSatisfy { $0.maxX == 364 && $0.height == 1 } && lines[1].minY - lines[0].minY == 52)
+        // One of any size takes the room of an icon, and no more.
+        #expect(screen.boxes(.green)[0].size == CGSize(width: 28, height: 28) && screen.boxes(.green)[0].midX == 48 && screen.text("any").minX == 76)
+        #expect(lines.map(\.minX) == [76, 76, 76] && lines.allSatisfy { $0.maxX == 364 && $0.height == 1 } && lines[1].minY - lines[0].minY == 52)
     }
     /// What is said above and below a card, and the room to the next one.
     @Test func notesStandCloseToTheirCard() {

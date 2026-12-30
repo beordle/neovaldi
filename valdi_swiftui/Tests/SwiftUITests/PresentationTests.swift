@@ -6,6 +6,17 @@ import Testing
     /// The tap's place in the window, for a menu to open beside.
     private func tap(_ x: Int, _ y: Int) -> String { #"{"x":5,"y":5,"absoluteX":\#(x + 5),"absoluteY":\#(y + 5)}"# }
 
+    @Test func aLinkInAMenuOpensOnTheStackOfItsPage() {
+        let screen = Screen(CGSize(width: 400, height: 800)) {
+            NavigationStack {
+                Menu("menu") { NavigationLink("open", value: 7) }.navigationDestination(for: Int.self) { Text(verbatim: "page \($0)") }
+            }
+        }
+        screen.send("onTap", to: "menu")
+        screen.send("onTap", to: "open")
+        screen.settle()
+        #expect(screen.texts.contains("page 7") && !screen.texts.contains("open"), "\(screen.texts)")
+    }
     @Test func aSheetComesAndGoes() {
         let log = Log()
         struct Inside: View {
