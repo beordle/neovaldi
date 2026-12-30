@@ -35,7 +35,7 @@ public struct UTType: Hashable, Sendable {
     public init?(mimeType: String, conformingTo supertype: UTType = .data) {
         let name = mimeType.lowercased().split(separator: ";").first.map { $0.filter { $0 != " " } } ?? ""
         guard name.contains("/") else { return nil }
-        let declared = Self.mimeTypes.first { $0.value == name }.flatMap { UTType($0.key) }
+        let declared = Self.mimeTypes.first { $0.value == Self.otherMIMETypes[name] ?? name }.flatMap { UTType($0.key) }
         self = declared.flatMap { $0.conforms(to: supertype) ? $0 : nil } ?? UTType("dyn.\(supertype.identifier).\(name)", [supertype.identifier])
     }
     public var preferredMIMEType: String? { Self.mimeTypes[identifier] ?? (isDynamic ? identifier.split(separator: ".").last.map(String.init).flatMap { $0.contains("/") ? $0 : nil } : nil) }
@@ -43,8 +43,14 @@ public struct UTType: Hashable, Sendable {
         "public.png": "image/png", "public.jpeg": "image/jpeg", "com.compuserve.gif": "image/gif", "public.svg-image": "image/svg+xml", "public.heic": "image/heic", "public.heif": "image/heif",
         "org.webmproject.webp": "image/webp", "public.tiff": "image/tiff", "com.microsoft.bmp": "image/bmp", "com.adobe.pdf": "application/pdf", "public.json": "application/json", "public.xml": "application/xml",
         "public.html": "text/html", "public.plain-text": "text/plain", "public.comma-separated-values-text": "text/csv", "public.zip-archive": "application/zip",
+        "public.mp3": "audio/mpeg", "com.microsoft.waveform-audio": "audio/vnd.wave", "public.aiff-audio": "audio/aiff", "public.mpeg-4-audio": "audio/mp4", "public.midi-audio": "audio/midi", "com.apple.coreaudio-format": "audio/x-caf",
+        "public.aac-audio": "audio/aac", "org.xiph.flac": "audio/flac", "org.xiph.ogg-audio": "audio/ogg", "org.webmproject.webm": "video/webm", "com.netscape.javascript-source": "text/javascript", "public.css": "text/css",
+        "public.yaml": "application/yaml", "public.tab-separated-values-text": "text/tab-separated-values", "net.daringfireball.markdown": "text/markdown",
         "public.mpeg-4": "video/mp4", "com.apple.quicktime-movie": "video/quicktime", "com.pixar.universal-scene-description-mobile": "model/vnd.usdz+zip",
     ]
+
+    /// What browsers call some of them too.
+    private static let otherMIMETypes = ["audio/wav": "audio/vnd.wave", "audio/x-wav": "audio/vnd.wave", "audio/wave": "audio/vnd.wave", "audio/x-m4a": "audio/mp4", "audio/mp3": "audio/mpeg", "audio/x-flac": "audio/flac", "audio/x-aiff": "audio/aiff"]
 
     /// A kind that the app declares.
     public init(exportedAs identifier: String, conformingTo parentType: UTType? = nil) { self = UTType(identifier) ?? UTType(identifier, [(parentType ?? .data).identifier]) }
@@ -71,6 +77,14 @@ public struct UTType: Hashable, Sendable {
     public static let pdf = UTType("com.adobe.pdf", ["public.data", "public.content"], ["pdf"])
     public static let movie = UTType("public.movie", ["public.data", "public.content"]), mpeg4Movie = UTType("public.mpeg-4", ["public.movie"], ["mp4", "mpg4"])
     public static let quickTimeMovie = UTType("com.apple.quicktime-movie", ["public.movie"], ["mov", "qt"]), audio = UTType("public.audio", ["public.data", "public.content"])
+    public static let mp3 = UTType("public.mp3", ["public.audio"], ["mp3"]), wav = UTType("com.microsoft.waveform-audio", ["public.audio"], ["wav", "wave"]), aiff = UTType("public.aiff-audio", ["public.audio"], ["aiff", "aif"])
+    public static let mpeg4Audio = UTType("public.mpeg-4-audio", ["public.audio"], ["m4a", "mp4a"]), midi = UTType("public.midi-audio", ["public.audio"], ["midi", "mid"])
+    private static let caf = UTType("com.apple.coreaudio-format", ["public.audio"], ["caf"]), aac = UTType("public.aac-audio", ["public.audio"], ["aac", "adts"]), flac = UTType("org.xiph.flac", ["public.audio"], ["flac"])
+    private static let ogg = UTType("org.xiph.ogg-audio", ["public.audio"], ["ogg", "oga", "opus"]), webm = UTType("org.webmproject.webm", ["public.movie"], ["webm"])
+    public static let sourceCode = UTType("public.source-code", ["public.plain-text"]), swiftSource = UTType("public.swift-source", ["public.source-code"], ["swift"])
+    public static let javaScript = UTType("com.netscape.javascript-source", ["public.source-code"], ["js", "mjs", "javascript"]), css = UTType("public.css", ["public.text"], ["css"])
+    public static let yaml = UTType("public.yaml", ["public.text"], ["yml", "yaml"]), tabSeparatedText = UTType("public.tab-separated-values-text", ["public.plain-text"], ["tsv"]), log = UTType("public.log", ["public.plain-text"], ["log"])
+    private static let markdown = UTType("net.daringfireball.markdown", ["public.plain-text"], ["md", "markdown"])
     public static let url = UTType("public.url", ["public.data"]), fileURL = UTType("public.file-url", ["public.url"])
     public static let threeDContent = UTType("public.3d-content", ["public.content"])
     public static let usdz = UTType("com.pixar.universal-scene-description-mobile", ["public.data", "public.3d-content"], ["usdz"])
@@ -78,6 +92,6 @@ public struct UTType: Hashable, Sendable {
     private static let obj = UTType("public.geometry-definition-format", ["public.data", "public.3d-content"], ["obj"])
     private static let known = [
         item, content, data, directory, folder, archive, zip, text, plainText, utf8PlainText, commaSeparatedText, json, xml, html, image, png, jpeg, gif, svg, heic, heif, webP, tiff, bmp, pdf,
-        movie, mpeg4Movie, quickTimeMovie, audio, url, fileURL, threeDContent, usdz, stl, obj,
+        movie, mpeg4Movie, quickTimeMovie, webm, audio, mp3, wav, aiff, mpeg4Audio, midi, caf, aac, flac, ogg, sourceCode, swiftSource, javaScript, css, yaml, tabSeparatedText, log, markdown, url, fileURL, threeDContent, usdz, stl, obj,
     ]
 }
