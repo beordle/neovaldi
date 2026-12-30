@@ -241,6 +241,8 @@ export class Session {
     const cdp = await context.newCDPSession(page);
     const session = new Session(context, page, cdp, viewport, outDir);
     session.byFrames = frameMs !== undefined;
+    // A picture is taken after the frames that are due, and those may each take seconds to draw.
+    if (session.byFrames) page.setDefaultTimeout(STALLED_MS);
     page.on('console', message => session.logs.push({ type: message.type(), text: message.text() }));
     page.on('pageerror', error => session.logs.push({ type: 'pageerror', text: String(error) }));
     await prepare?.(page);
