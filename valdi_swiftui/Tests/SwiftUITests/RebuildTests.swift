@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import CoreGraphics
+import PhotosUI
 @testable import SwiftUI
 
 /// Whatever the state went through, the screen is the one that a new session makes of the same state.
@@ -183,6 +184,24 @@ import Testing
             }
         }
     }
+    /// A view of UIKit with layers that come, go, move and change what they show.
+    struct Layered: UIViewRepresentable {
+        let model: Model
+        func makeUIView(context: Context) -> UIView { UIView() }
+        func updateUIView(_ view: UIView, context: Context) {
+            view.layer.contents = model.isOpen ? CGImage(width: 9, height: 6, []) : nil
+            view.layer.contentsGravity = model.isWide ? .resizeAspectFill : .resizeAspect
+            view.layer.masksToBounds = model.isPlain
+            view.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
+            for (index, row) in model.rows.enumerated() {
+                let layer = CALayer()
+                layer.frame = CGRect(x: CGFloat(index) * 9, y: 0, width: 8, height: 8 + CGFloat(row.level) * 8)
+                layer.backgroundColor = row.isOn ? UIColor.red.cgColor : nil
+                (layer.opacity, layer.isHidden, layer.cornerRadius) = (Float(row.level), row.level < 0.2, model.spacing / 4)
+                view.layer.addSublayer(layer)
+            }
+        }
+    }
     /// What is painted, cut and moved, and glass that flows together.
     struct Drawn: View {
         let model: Model
@@ -219,6 +238,8 @@ import Testing
         @ViewBuilder private var rows: some View {
             Drawn(model: model)
             Pictures(model: model)
+            Layered(model: model).frame(width: 60, height: 20)
+            PhotosPicker(selection: .constant([]), maxSelectionCount: model.choice + 1, matching: model.isWide ? .images : .videos) { Label(model.title, systemImage: model.isOpen ? "photo" : "camera") }
             ForEach($model.rows) { RowView(row: $0) }
             DisclosureGroup("more", isExpanded: $model.isOpen) { Text(verbatim: "inside \(model.title)"); Slider(value: .constant(0.3)) }
             Picker("choice", selection: $model.choice) { ForEach(0..<3) { Text(verbatim: "choice \($0)") } }
