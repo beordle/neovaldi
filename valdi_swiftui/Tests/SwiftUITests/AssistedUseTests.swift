@@ -48,6 +48,35 @@ import Testing
         // The words of the app come before the title.
         #expect(Screen { Color.red.frame(width: 5, height: 5).accessibilityChartDescriptor(Described(counts: [], asked: asked)).accessibilityLabel("own") }.all.contains { $0.attributes["accessibilityLabel"] as? String == "own" })
     }
+    /// Whatever an app changes of its descriptor, and however: the table has it.
+    @Test func aTableFollowsEachChangeOfItsDescriptor() {
+        final class Step: ObservableObject { @Published var number = 0 }
+        struct Changing: AXChartDescriptorRepresentable {
+            let step: Int
+            func series(_ value: Double) -> AXDataSeriesDescriptor { AXDataSeriesDescriptor(name: "s", isContinuous: false, dataPoints: [AXDataPoint(x: "a", y: value)]) }
+            func makeChartDescriptor() -> AXChartDescriptor {
+                AXChartDescriptor(title: "t", summary: nil, xAxis: AXCategoricalDataAxisDescriptor(title: "x", categoryOrder: ["a"]), yAxis: AXNumericDataAxisDescriptor(title: "y", range: 0...9, gridlinePositions: []) { "v\(Int($0))" }, series: [series(0)])
+            }
+            func updateChartDescriptor(_ descriptor: AXChartDescriptor) {
+                switch step {
+                case 1: descriptor.series[0].dataPoints = [AXDataPoint(x: "a", y: 1)]
+                case 2: descriptor.series = [series(2)]
+                case 3: descriptor.series[0].dataPoints[0].yValue?.number = 3
+                case 4: descriptor.series[0].dataPoints[0].xValue.category = "b"
+                case 5: descriptor.yAxis?.valueDescriptionProvider = { "w\(Int($0))" }
+                default: break
+                }
+            }
+        }
+        struct Shown: View { @ObservedObject var step: Step; var body: some View { Color.red.frame(width: 50, height: 50).accessibilityChartDescriptor(Changing(step: step.number)) } }
+        let step = Step(), screen = Screen { Shown(step: step) }
+        let rows = (0...6).map { number -> Bool in
+            step.number = number
+            screen.session.update()
+            return details(screen)[0].contains(#""rows":["# + [#"["a","v0"]"#, #"["a","v1"]"#, #"["a","v2"]"#, #"["a","v3"]"#, #"["b","v3"]"#, #"["b","w3"]"#, #"["b","w3"]"#][number] + "]")
+        }
+        #expect(rows.allSatisfy { $0 }, "\(rows)")
+    }
     @Test func theMainActionHasAName() {
         let log = Log(), screen = Screen { Text("player").accessibilityAction(.magicTap) { log("plays") } }
         #expect(details(screen) == [#"{"actions":["主要操作"]}"#])

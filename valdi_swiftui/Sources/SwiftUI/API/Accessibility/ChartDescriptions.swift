@@ -17,12 +17,17 @@ private struct ChartDescriptionModifier<R: AXChartDescriptorRepresentable>: View
     let representable: R
     @State private var made = Made()
     @MainActor private final class Made {
-        private var descriptor: AXChartDescriptor?, revision = 0
+        private var descriptor: AXChartDescriptor?, changes = 0
         private(set) var table: ChartTable!
         nonisolated init() {}
         func bring(_ representable: R) -> ChartTable {
             if let descriptor { representable.updateChartDescriptor(descriptor) } else { descriptor = representable.makeChartDescriptor() }
-            if table == nil || revision != descriptor!._revision { (table, revision) = (ChartTable(descriptor!), descriptor!._revision) }
+            // Another chart may have been what changed: then the table stays the same one, and nothing is sent.
+            if table == nil || changes != _AXChanges.count {
+                changes = _AXChanges.count
+                let now = ChartTable(descriptor!)
+                if table?.title != now.title || table?.json != now.json { table = now }
+            }
             return table
         }
     }
