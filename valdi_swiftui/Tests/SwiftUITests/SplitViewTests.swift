@@ -143,6 +143,12 @@ import Testing
         screen.send("onTap", to: "row 2")
         #expect(model.id == 2 && screen.texts.contains("detail 2"))
     }
+    @Test func aSheetLiesOverTheSidebar() {
+        let screen = Screen(CGSize(width: 1180, height: 820)) {
+            NavigationSplitView { Text(verbatim: "side") } detail: { Text(verbatim: "detail") }.sheet(isPresented: .constant(true)) { Text(verbatim: "sheet") }
+        }
+        #expect(screen.touched(at: CGPoint(x: 314, y: 410)).contains { $0.attributes["accessibilityCategory"] as? String == "dialog" })
+    }
     @Test func aChoiceThatWasKeptOpensAtOnce() {
         let screen = Screen(Self.phone) { Chosen(model: Model(1)) }
         #expect(screen.texts.contains("detail 1"))

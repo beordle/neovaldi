@@ -12,12 +12,13 @@ struct EffectModifier: PrimitiveModifier, Equatable {
 }
 @MainActor private final class EffectItem: ModifierItem<EffectModifier> {
     private lazy var copies = ElementCopies(graph)
+    override var zIndex: Double { if case .zIndex(let value) = modifier.effect { value } else { inner.zIndex } }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         switch modifier.effect {
         case .opacity(let value): apply(.opacity(value), frame, proposal, &pass)
         case .hidden: wrap(frame, proposal, &pass, ["opacity": .number(0), "touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored")])
         case .touches(let areEnabled): wrap(frame, proposal, &pass, ["touchEnabled": .bool(areEnabled)])
-        case .zIndex(let value): wrap(frame, proposal, &pass, ["zIndex": .number(value)])
+        case .zIndex: inner.render(frame, proposal, &pass)
         case .scale(let scale, let anchor): apply(.scale(scale, anchor), frame, proposal, &pass)
         case .rotation(let angle, let anchor): apply(.rotation(angle, anchor), frame, proposal, &pass)
         case .shadow(let color, let radius, let x, let y):

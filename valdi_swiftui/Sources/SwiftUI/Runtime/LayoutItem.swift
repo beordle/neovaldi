@@ -45,6 +45,8 @@ import Foundation
     func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {}
 
     var priority: Double { 0 }
+    /// How far in front of the others in its container it is drawn. Nothing outside of that container knows of it.
+    var zIndex: Double { 0 }
     /// Not nil for a `Spacer`: there is no other space around it.
     var spacer: SpacerItem? { nil }
     /// How far it wants to be from what stands beside it.
@@ -265,6 +267,7 @@ struct RenderPass {
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { inner.guide(key, ViewDimensions(item: inner, size: dimensions.size, proposal: dimensions.proposal)) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { inner.render(frame, proposal, &pass) }
     override var priority: Double { inner.priority }
+    override var zIndex: Double { inner.zIndex }
     override var spacing: ViewSpacing { inner.spacing }
     override func join(stackAlong axis: Axis?) { inner.join(stackAlong: axis) }
     override func trait(_ key: ObjectIdentifier) -> Any? { inner.trait(key) }
@@ -308,8 +311,15 @@ struct RenderPass {
         combinedGuide(key, arrange(dimensions.proposal).frames.map { ($0.0, $0.1, dimensions.proposal) })
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        for (item, place) in arrange(proposal).frames { item.render(place.offsetBy(dx: frame.minX, dy: frame.minY), proposal, &pass) }
+        for (item, place) in backToFront(arrange(proposal).frames, \.0) { item.render(place.offsetBy(dx: frame.minX, dy: frame.minY), proposal, &pass) }
     }
+}
+
+/// What a container draws first comes first. Those of the same index stay as they are.
+@MainActor func backToFront<Child>(_ children: [Child], _ item: (Child) -> LayoutItem) -> [Child] {
+    let indices = children.map { item($0).zIndex }
+    guard indices.contains(where: { $0 != 0 }) else { return children }
+    return children.indices.sorted { (indices[$0], $0) < (indices[$1], $1) }.map { children[$0] }
 }
 
 /// Where things start that are to meet in their guides, the first of them at 0. Something endless, as when a stack asks how much

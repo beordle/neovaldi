@@ -181,7 +181,7 @@ struct StackArrangement {
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { arrange(proposal).size }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { combinedGuide(key, arrange(dimensions.proposal).children) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        for (item, place, offered) in arrange(proposal).children {
+        for (item, place, offered) in backToFront(arrange(proposal).children, \.0) {
             item.render(place.offsetBy(dx: frame.minX, dy: frame.minY), offered, &pass)
         }
     }

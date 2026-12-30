@@ -125,6 +125,21 @@ import Testing
         #expect(document.frame.size == CGSize(width: 200, height: 20 * 50 + 19 * 8))
     }
 
+    @Test("What lies in front does so within its container only, whatever is around it") func depth() {
+        func front(@ViewBuilder _ view: @escaping () -> some View) -> Color? {
+            let boxes = Screen { view() }.all.compactMap { $0.attributes["background"] as? String }
+            return [Color.red, .green, .blue].first { $0.resolved(in: EnvironmentValues()).css == boxes.last }
+        }
+        #expect(front { ZStack { Color.red; Color.green } } == .green)
+        #expect(front { ZStack { Color.red.zIndex(1); Color.green } } == .red)
+        #expect(front { ZStack { Color.red; Color.green.zIndex(-1) } } == .red)
+        #expect(front { ZStack { Color.red.zIndex(1).padding(5).opacity(0.5); Color.green } } == .red)
+        #expect(front { ZStack { VStack { Color.red.zIndex(5) }; Color.green } } == .green)
+        #expect(front { HStack(spacing: -20) { Color.red.zIndex(2); Color.green.zIndex(1); Color.blue } } == .red)
+        #expect(front { Color.red.zIndex(5).overlay { Color.blue } } == .blue)
+        #expect(front { LazyVStack(spacing: -20) { Color.red.frame(height: 40).zIndex(1); Color.green.frame(height: 40) } } == .red)
+        #expect(front { ZStackLayout() { Color.red.zIndex(1); Color.green } } == .red)
+    }
     @Test func nothingTakesNoRoom() {
         let screen = Screen { VStack { Color.red.frame(height: 10); if false { Color.blue }; EmptyView(); Color.green.frame(height: 10) } }
         #expect(screen.boxes(.green)[0].minY - screen.boxes(.red)[0].maxY == 8)

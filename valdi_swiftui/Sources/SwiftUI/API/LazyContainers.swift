@@ -331,14 +331,14 @@ struct LazySetup {
             let header = setup.pinned.contains(.sectionHeaders) ? cells.first { $0.role == .header } : nil
             let footer = setup.pinned.contains(.sectionFooters) ? cells.first { $0.role == .footer } : nil
             guard header != nil || footer != nil else {
-                for cell in cells { cell.item.render(cell.frame.offsetBy(dx: frame.minX, dy: frame.minY), cell.offered, &pass) }
+                for cell in backToFront(cells, \.item) { cell.item.render(cell.frame.offsetBy(dx: frame.minX, dy: frame.minY), cell.offered, &pass) }
                 continue
             }
             guard isNear(range, sight) else { continue }
             // What is pinned stays within its section, which is an element of its own, and lies over the rows.
             let place = isDown ? CGRect(x: 0, y: range.start, width: frame.width, height: range.end - range.start) : CGRect(x: range.start, y: 0, width: range.end - range.start, height: frame.height)
             pass.add((header ?? footer)!.item.elementID("section"), "view", place.offsetBy(dx: frame.minX, dy: frame.minY)) { inside in
-                for cell in cells where cell.item !== header?.item && cell.item !== footer?.item {
+                for cell in backToFront(cells, \.item) where cell.item !== header?.item && cell.item !== footer?.item {
                     cell.item.render(cell.frame.offsetBy(dx: -place.minX, dy: -place.minY), cell.offered, &inside)
                 }
                 if let footer { pin(footer, place, visible, isDown, toEnd: true, after: header?.frame, &inside) }

@@ -220,7 +220,8 @@ private struct ColumnModifier: PrimitiveModifier {
         if !modifier.isGlass, let around, frame.maxX >= around.inner.maxX - 0.5 { column.size.width = outer.maxX - column.minX }
         if modifier.isBehindPane { column = CGRect(x: outer.minX, y: column.minY, width: column.maxX - outer.minX, height: column.height) }
         let glass: GlassPaint? = if modifier.isGlass, case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: node.environment).paint { glass } else { nil }
-        let look = glass.map { $0.attributes.merging(["borderRadius": .number(24), "squircleN": .number(4)]) { $1 } } ?? [:]
+        // It lies over the others, and is still the first to be read.
+        let look = glass.map { $0.attributes.merging(["borderRadius": .number(24), "squircleN": .number(4), "accessibilityPriority": .number(1)]) { $1 } } ?? [:]
         // It goes to the edge that it stands at, and comes back from there. The engine shifts to the right.
         let aside: [String: AttributeValue] = ["translationX": .number(Double(column.width + beside) * (pass.window.isMirrored ? 1 : -1))]
         pass.add(elementID(glass == nil ? "column" : "pane"), glass == nil ? "view" : "LiquidGlassView", column, look.merging(["slowClipping": .bool(true)]) { $1 }, entering: wasHidden ? aside : [:],

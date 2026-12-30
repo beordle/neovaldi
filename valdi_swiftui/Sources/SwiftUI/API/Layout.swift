@@ -179,7 +179,7 @@ public struct LayoutSubview: Equatable, Sendable {
         SwiftUI.combinedGuide(key, arrange(bounds.size, proposal)).map { $0 + (key.isHorizontal ? bounds.minX : bounds.minY) }
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        for (item, place, offered) in arrange(frame.size, proposal) { item.render(place.offsetBy(dx: frame.minX, dy: frame.minY), offered, &pass) }
+        for (item, place, offered) in backToFront(arrange(frame.size, proposal), \.0) { item.render(place.offsetBy(dx: frame.minX, dy: frame.minY), offered, &pass) }
     }
 }
 
