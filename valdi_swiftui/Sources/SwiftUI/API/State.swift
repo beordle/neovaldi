@@ -202,6 +202,7 @@ private enum FontKey: EnvironmentKey { static let defaultValue: Font? = nil }
 private enum FontWeightKey: EnvironmentKey { static let defaultValue: Font.Weight? = nil }
 private enum LineLimitKey: EnvironmentKey { static let defaultValue: Int? = nil }
 private enum TextAlignmentKey: EnvironmentKey { static let defaultValue = TextAlignment.leading }
+private enum AccentKey: EnvironmentKey { static let defaultValue: Color? = nil }
 private enum TintKey: EnvironmentKey { static let defaultValue: AnyShapeStyle? = nil }
 private enum IsTintDimmedKey: EnvironmentKey { static let defaultValue = false }
 private enum FontDesignKey: EnvironmentKey { static let defaultValue: Font.Design? = nil }
@@ -219,5 +220,6 @@ extension EnvironmentValues {
     var leastLines: Int { get { self[LeastLinesKey.self] } set { self[LeastLinesKey.self] = newValue } }
     /// Whether a sheet or an alert lies over the view: only what can be used has the tint.
     var isTintDimmed: Bool { get { self[IsTintDimmedKey.self] } set { self[IsTintDimmedKey.self] = newValue } }
+    var accent: Color? { get { self[AccentKey.self] } set { self[AccentKey.self] = newValue } }
     var tint: AnyShapeStyle? { get { self[TintKey.self] } set { self[TintKey.self] = newValue } }
 }

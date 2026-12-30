@@ -143,6 +143,20 @@ import Testing
         #expect(twice.texts == ["a", "= 2"])
     }
 
+    @Test func aFormInAStyleOfTheAppsOwn() {
+        struct Framed: FormStyle {
+            @Environment(\.colorScheme) var scheme
+            func makeBody(configuration: Configuration) -> some View { VStack { Text(verbatim: scheme == .dark ? "dark" : "light"); Form(configuration) } }
+        }
+        let rows = screen(0) { _ in Form { Section("a") { Text("b") } }.formStyle(.grouped) }, plain = screen(0) { _ in Form { Section("a") { Text("b") } } }
+        #expect(rows.text("b") == plain.text("b"))
+        #expect(screen(0) { _ in Form { Text("b") }.formStyle(Framed()) }.texts == ["light", "b", "= 0"])
+        #expect(screen(0) { _ in Form { Text("b") }.formStyle(Framed()).formStyle(.automatic) }.texts == ["light", "b", "= 0"])
+    }
+    @Test func theAccentIsTheTint() {
+        let screen = Screen { VStack { Color.accentColor.frame(height: 10); Color.accentColor.frame(height: 20).accentColor(.red).tint(.green).accentColor(.green); Rectangle().fill(.tint).frame(height: 30).accentColor(.orange).tint(.pink) } }
+        #expect(screen.boxes(.blue).map(\.height) == [10] && screen.boxes(.red).map(\.height) == [20] && screen.boxes(.orange).map(\.height) == [30])
+    }
     @Test func aRoleHasAName() {
         let screen = Screen { VStack { Button(role: .close) {}; Button(role: .confirm) {}; Button(role: .cancel) {} } }
         #expect(category(screen, "button").map { $0.attributes["accessibilityLabel"] as? String } == ["关闭", "完成", "取消"], "\(screen.texts)")

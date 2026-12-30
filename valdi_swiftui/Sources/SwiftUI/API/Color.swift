@@ -123,7 +123,8 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
     nonisolated public init(red: Double, green: Double, blue: Double) { self.init(.sRGB, red: red, green: green, blue: blue) }
 
     nonisolated func resolved(in environment: EnvironmentValues) -> RGBA {
-        let color = environment.colorScheme == .dark ? dark : light
+        var color = environment.colorScheme == .dark ? dark : light
+        if isTint, let accent = environment.accent, !accent.isTint { color = accent.resolved(in: environment).opacity(color.opacity) }
         return isTint && environment.isTintDimmed ? color.withoutHue : color
     }
     nonisolated private var asTint: Color { var color = self; color.isTint = true; return color }
@@ -178,7 +179,7 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
     static let raised = Color(0xFFFFFF, 0xFFFFFF, (0.7, 0.1))
     static let separator = Color(0x3C3C43, 0x545458, (0.29, 0.6))
     static let groupedBackground = Color(0xF2F2F7, 0x000000), card = Color(0xFFFFFF, 0x1C1C1E), boxGround = Color(0xF2F2F7, 0x1C1C1E), innerBoxGround = Color(0xFFFFFF, 0x2C2C2E), thumb = Color(0xFFFFFF, 0xFFFFFF, (1, 0.27))
-    /// The tint of the environment, where nothing set one.
+    /// What `accentColor(_:)` says around the view. It is the tint as well, where nothing set one.
     public static let accentColor = blue.asTint
 
     public var description: String {

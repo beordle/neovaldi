@@ -39,6 +39,14 @@ public struct TupleView<T>: View, ManyViews {
         self.value = value
         self.views = views
     }
+    /// Of a tuple of views, or of one view.
+    nonisolated public init(_ value: T) {
+        let parts = value is any View ? [value] : Mirror(reflecting: value).children.map(\.value)
+        self.init(value, parts.map {
+            guard let view = $0 as? any View else { preconditionFailure("A TupleView holds views, and \(type(of: $0)) is none") }
+            return view
+        })
+    }
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
         SlotsNode(view, context, isChanging: false) { view in view.views.enumerated().map { (key: AnyHashable($0), view: $1) } }

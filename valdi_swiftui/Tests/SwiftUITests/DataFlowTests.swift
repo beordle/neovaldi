@@ -184,6 +184,22 @@ extension FocusedValues {
         #expect(Screen { Now() }.texts == ["7"])
     }
 
+    /// As on Apple's systems, and on a web page.
+    @Test func aQueueDeliversWhatIsPublished() async {
+        let subject = PassthroughSubject<Int, Never>(), queue = DispatchQueue(label: "deliver", qos: .userInitiated)
+        var kept: Set<AnyCancellable> = []
+        let received: [Int] = await withCheckedContinuation { continuation in
+            subject.debounce(for: .milliseconds(20), scheduler: queue).receive(on: DispatchQueue.main).delay(for: 0.01, scheduler: queue, options: .init(qos: .utility)).first().collect()
+                .sink { continuation.resume(returning: $0) }.store(in: &kept)
+            for number in 1...3 { subject.send(number) }
+        }
+        #expect(received == [3])
+        typealias Time = DispatchQueue.SchedulerTimeType
+        let start = Time(DispatchTime(uptimeNanoseconds: 5_000_000_000))
+        #expect(start.advanced(by: .seconds(-2)).distance(to: start) == .seconds(2) && Time.Stride.seconds(0.5) == .milliseconds(500))
+        #expect(Time.Stride.seconds(3).timeInterval == .seconds(3) || Time.Stride.seconds(3).timeInterval == .nanoseconds(3_000_000_000))
+        #expect(start.advanced(by: Time.Stride(.never)).dispatchTime == .distantFuture)
+    }
     @Test func theFocusedFieldSaysWhatItIs() {
         struct Fields: View {
             @State var a = "x"
