@@ -474,12 +474,12 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         if case .menu(_, .inMenu) = graph.presented[index + 1].presentation.kind { return true }
         return false
     }
-    /// The glass of a menu, an alert and a sheet that floats. Nothing behind it can be read, only its light is seen.
     /// In the largest sizes of text a word may not find room in the width that menus have otherwise.
     private var menuWidth: CGFloat {
         let width: CGFloat = 250
         return environment.dynamicTypeSize.isAccessibilitySize ? max(width, content.measure(.unspecified).width.rounded(.up)) : width
     }
+    /// The glass of a menu, an alert and a sheet that floats. Nothing behind it can be read, only its light is seen.
     private func pane(casting castsShadow: Bool = true) -> GlassPaint {
         let isDark = environment.colorScheme == .dark, tint = isDark ? Color(red: 96 / 255, green: 97 / 255, blue: 103 / 255, opacity: 0.36) : Color(white: 1, opacity: 0.6)
         return GlassPaint(tint: tint.resolved(in: environment), blur: GlassPaint.blur(ofPoints: 12, environment), bevel: 20, refraction: 22, rim: isDark ? 1 : GlassPaint.brightRim,

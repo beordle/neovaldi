@@ -30,7 +30,9 @@ struct InspectorPlace { let column: InspectorColumn? }
 @MainActor struct InspectorColumn {
     let content: LayoutItem
     fileprivate let owner: InspectorItem
-    /// The page keeps this much, as long as the column has what it needs at the least.
+    /// The page keeps this much, as long as the column has what it needs at the least. Measured in one window only, 1032 wide with a sidebar of
+    /// 270, where the column got 298 of the 330 that it asked for. Another one, 1376 wide, says that the page is not kept at 45% of the window: beside
+    /// a column that got all of its 300 it had 492. Whether it is 464 in every window, or a share of what the two have, neither says.
     private static let page: CGFloat = 464
     private static let usual: CGFloat = 280, line: CGFloat = 1
     /// What the column says of the bar over both goes before what the page says.

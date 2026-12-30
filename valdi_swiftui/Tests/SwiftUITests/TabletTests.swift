@@ -179,8 +179,18 @@ import Testing
         #expect(start { HStack(spacing: 10) { Color.red.frame(width: 20, height: 20); VStack(alignment: .leading) { Text(verbatim: "a"); Text(verbatim: "b").padding(.leading, 5) }; Spacer(); Text(verbatim: "c") } } == 30)
         #expect(start { Color.red.frame(height: 20) } == 0)
         #expect(start { HStack(spacing: 10) { Color.red.frame(width: 20, height: 20); Text(verbatim: "a") }.alignmentGuide(.listRowSeparatorLeading) { _ in 4 } } == 4)
+        // The title of a label is a text like another: the first one decides, wherever the label stands.
+        let alone = start { Label("a", systemImage: "star") }
+        #expect(alone > 24)
+        #expect(start { HStack { Text(verbatim: "a"); Spacer(); Label("3", systemImage: "star") } } == 0)
+        #expect(start { HStack { Label("a", systemImage: "star"); Spacer(); Label("b", systemImage: "star") } } == alone)
+        #expect(start { VStack(alignment: .leading) { Text(verbatim: "a"); Label("b", systemImage: "star") } } == 0)
+        #expect(start { Label { Text(verbatim: "a") } icon: { Text(verbatim: "1") } } == alone)
+        #expect(start { Label("a", systemImage: "star").alignmentGuide(.listRowSeparatorLeading) { _ in 4 } } == 4)
+        #expect(start { HStack { Text(verbatim: "a"); Text(verbatim: "b").alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }; Label("c", systemImage: "star") } } > 0)
     }
     /// A page keeps 464 beside its inspector, which has the least width that it asks for where that is not left; and a line between columns.
+    /// The first window is as Apple's; the narrower one only locks what is done here (`InspectorColumn.page`).
     @Test func columnsShareTheWindow() {
         struct Page: View {
             @State private var isShown = true
