@@ -119,7 +119,7 @@ struct TabStack<Content: View>: ContainerView {
     /// How far the pane behind the chosen tab reaches over its neighbors.
     private let reach: CGFloat = 6.67
     private unowned let node: ContainerNode<TabStack<Content>>
-    private let accessory = SideView(), sidebar = SideView(), toggle = SideView()
+    private let accessory = SideView(), sidebar = SideView(), sidebarButton = SideView()
     /// Whether the sidebar was there: it is made when it is asked for, and stays.
     private var hadSidebar = false
     /// The page that searched last had a field where the bar is, and the tab that was left for it.
@@ -134,7 +134,7 @@ struct TabStack<Content: View>: ContainerView {
         }
     }
     private lazy var container = LayoutContainer(graph)
-    override func unmount() { accessory.unmount(); sidebar.unmount(); toggle.unmount() }
+    override func unmount() { accessory.unmount(); sidebar.unmount(); sidebarButton.unmount() }
     private var all: [LayoutItem] { node.content.items }
     private func key(_ item: LayoutItem) -> AnyHashable { PagesView<Content>.key(item) }
     private var chosen: LayoutItem? { all.first { key($0) == node.view.selected } ?? all.first { $0.tabTraits.entry.isThere } ?? all.first }
@@ -147,15 +147,16 @@ struct TabStack<Content: View>: ContainerView {
         guard let chosen else { return }
         let edge = node.view.sidebar, isEditing = edge?.isEditing == true
         let arrangement = TabArrangement(edge == nil ? [] : all.map(tab), edge?.customization)
-        let frame = whole.inside(EdgeInsets(top: 0, leading: edge.map { showSidebar($0, arrangement, whole, chosen, &pass, isBehind: true) } ?? 0, bottom: 0, trailing: 0))
-        showPage(chosen, frame, edge, arrangement, isEditing, &pass)
+        let width = edge.map { showSidebar($0, arrangement, whole, chosen, &pass, isBehind: true) } ?? 0, isOver = node.environment.isWindowTall
+        let frame = whole.inside(EdgeInsets(top: 0, leading: isOver ? 0 : width, bottom: 0, trailing: 0))
+        showPage(chosen, frame, under: isOver ? width : 0, edge, arrangement, isEditing, &pass)
         if let edge { _ = showSidebar(edge, arrangement, whole, chosen, &pass, isBehind: false) }
     }
-    /// How much of the window it takes from the page. It lies over the page, and where the window is higher than wide it takes nothing of it.
+    /// How wide it is. It lies over the page, which begins beside it but where the window is higher than wide.
     private func showSidebar(_ edge: TabSidebarEdge, _ arrangement: TabArrangement, _ frame: CGRect, _ chosen: LayoutItem, _ pass: inout RenderPass, isBehind: Bool) -> CGFloat {
         guard edge.isShown || hadSidebar else { return 0 }
         hadSidebar = true
-        let selected = key(chosen), isOver = node.environment.isWindowTall
+        let selected = key(chosen)
         if isBehind {
             var token = all.flatMap { [AnyHashable($0.tabTraits.stamp), key($0)] }
             token += [AnyHashable(selected), AnyHashable(edge.isEditing)]
@@ -163,11 +164,10 @@ struct TabStack<Content: View>: ContainerView {
                 TabSidebar(arrangement: arrangement, selected: selected, select: { [weak self] in self?.choose($0) }, edge: edge)
                     .environment(\.sidebarToggle, SidebarToggle(isAtEnd: true, column: column, toggle: { [weak self] in self?.node.view.sidebar?.show(false) })).environment(\.tabSidebar, TabSidebarSettings())
             }
-            let width = sidebar.item(view, .topLeading, node, token: token).measure(ProposedViewSize(width: nil, height: frame.height)).width
-            return isOver ? 0 : width
+            return sidebar.item(view, .topLeading, node, token: token).measure(ProposedViewSize(width: nil, height: frame.height)).width
         }
         guard let item = sidebar.parts.first else { return 0 }
-        if edge.isShown, isOver {
+        if edge.isShown, node.environment.isWindowTall {
             pass.add(elementID("away"), "view", pass.safeArea?.outer ?? frame, ["accessibilityNavigation": .string("ignored")], handlers: ["onTap": { [unowned self] _ in node.view.sidebar?.show(false) }])
         }
         let offered = ProposedViewSize(width: nil, height: frame.height), size = item.measure(offered)
@@ -184,7 +184,8 @@ struct TabStack<Content: View>: ContainerView {
         }
     }
 
-    private func showPage(_ chosen: LayoutItem, _ frame: CGRect, _ edge: TabSidebarEdge?, _ arrangement: TabArrangement, _ isEditing: Bool, _ pass: inout RenderPass) {
+    /// `covered` is how much of the frame's beginning lies under the sidebar.
+    private func showPage(_ chosen: LayoutItem, _ frame: CGRect, under covered: CGFloat, _ edge: TabSidebarEdge?, _ arrangement: TabArrangement, _ isEditing: Bool, _ pass: inout RenderPass) {
         let hasBar = edge?.isShown != true || isEditing
         let items: [LayoutItem] = if edge == nil { all.filter { $0.tabTraits.entry.isThere } } else { arrangement.bar.compactMap { tab in all.first { key($0) == tab.id } } }
         let pages = node.content.pieces.flat
@@ -237,7 +238,9 @@ struct TabStack<Content: View>: ContainerView {
 
         let search = isAbove ? nil : items.first { $0.tabTraits.entry.role == .prominent } ?? items.first { $0.tabTraits.isSearch }, tabs = items.filter { $0 !== search }, isSmall = node.view.bar.isSmall && !isAbove && node.view.bar.direction != 0
         let line = isAbove ? frame.minY + margin / 4 + height / 2 : end - (isSmall ? small : height) / 2
-        var left = frame.minX + margin, right = frame.maxX - margin
+        // What brings the sidebar stands at the beginning of the line, where there can be one: in a wide window. The tabs have the rest of the line.
+        let toggle = edge?.isShown == false ? CGRect(x: frame.minX + margin / 2, y: line - BarGroup.height / 2, width: BarGroup.height, height: BarGroup.height) : nil
+        var left = max(frame.minX + margin, (toggle?.maxX ?? frame.minX + covered) + gap), right = frame.maxX - margin
         if let search {
             let side = isSmall ? small : height
             right -= side
@@ -248,15 +251,15 @@ struct TabStack<Content: View>: ContainerView {
             circle(chosen === search ? tabs.first ?? chosen : chosen, CGRect(x: left, y: line - small / 2, width: small, height: small), .chosenIcon, glass, environment, &pass) { [unowned self] in node.view.bar.set(false) }
             left += small + gap
         } else if !tabs.isEmpty {
-            let width = min(each * CGFloat(tabs.count), right - left)
-            drawBar(tabs, chosen, CGRect(x: search == nil ? frame.midX - width / 2 : left, y: line - height / 2, width: width, height: height), glass, environment, isEditing, &pass)
+            let width = min(each * CGFloat(tabs.count), max(right - left, 0))
+            // In the middle, or as near to it as there is room.
+            drawBar(tabs, chosen, CGRect(x: search == nil ? min(max(frame.midX - width / 2, left), right - width) : left, y: line - height / 2, width: width, height: height), glass, environment, isEditing, &pass)
         }
-        if let edge, !edge.isShown {
-            // Beside the bar, where the sidebar comes out.
-            let place = CGRect(x: frame.minX + margin / 2, y: line - BarGroup.height / 2, width: BarGroup.height, height: BarGroup.height), scheme = environment.colorScheme
-            let item = toggle.item(Button { [weak self] in self?.node.view.sidebar?.show(true) } label: { Label(environment.locale.identifier.hasPrefix("zh") ? "边栏" : "Sidebar", systemImage: "sidebar.left").labelStyle(.iconOnly) }.buttonStyle(BarButtonStyle(isOfSystem: true)).environment(\.colorScheme, scheme), .center, node, token: scheme)
-            BarGroup.pane(elementID("toggle"), place, glass, &pass)
-            item.render(place, ProposedViewSize(place.size), &pass)
+        if let toggle {
+            let scheme = environment.colorScheme
+            let item = sidebarButton.item(Button { [weak self] in self?.node.view.sidebar?.show(true) } label: { Label(environment.locale.identifier.hasPrefix("zh") ? "边栏" : "Sidebar", systemImage: "sidebar.left").labelStyle(.iconOnly) }.buttonStyle(BarButtonStyle(isOfSystem: true)).environment(\.colorScheme, scheme), .center, node, token: scheme)
+            BarGroup.pane(elementID("toggle"), toggle, glass, &pass)
+            item.render(toggle, ProposedViewSize(toggle.size), &pass)
         }
         showAccessory(environment, isSmall ? CGRect(x: left, y: line - small / 2, width: right - left, height: small) : frame, isSmall: isSmall, over: isAbove ? frame.maxY : line - height / 2, glass, &pass)
     }
