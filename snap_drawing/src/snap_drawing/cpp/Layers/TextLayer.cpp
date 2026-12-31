@@ -924,6 +924,9 @@ Ref<TextLayout> TextLayer::makeTextLayoutUnscaled(Size maxSize,
     builder.setLineBreakStrategy(editingOptions.lineBreakStrategy);
     builder.setIncludeCaretMap(editingOptions.includeCaretMap);
 
+    // What is laid out is in pixels.
+    letterSpacing *= displayScale;
+
     auto textFont = font;
     if (textFont == nullptr && fontManager != nullptr) {
         auto defaultFont = fontManager->getDefaultFont();

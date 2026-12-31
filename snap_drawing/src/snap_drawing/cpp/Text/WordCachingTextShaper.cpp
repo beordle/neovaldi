@@ -114,7 +114,7 @@ size_t WordCachingTextShaper::breakdownByWordAndShape(const Character* unicodeTe
             iterator.resetRange();
 
             if (!spaceGlyph) {
-                spaceGlyph = {getSpaceGlyphForFont(fontId, font)};
+                spaceGlyph = {getSpaceGlyph(fontId, font, letterSpacing, script)};
             }
 
             out.emplace_back(spaceGlyph.value());
@@ -198,17 +198,20 @@ void WordCachingTextShaper::copyGlyphs(const ShapedGlyph* glyphs, size_t length,
     }
 }
 
-ShapedGlyph WordCachingTextShaper::getSpaceGlyphForFont(FontId fontId, Font& font) {
+ShapedGlyph WordCachingTextShaper::getSpaceGlyph(FontId fontId,
+                                                 Font& font,
+                                                 Scalar letterSpacing,
+                                                 TextScript script) {
     auto text = static_cast<Character>(' ');
-    auto cacheKey = TextShaperCacheKey(fontId, 0.0f, TextScript::common(), false, &text, 1);
+    auto cacheKey = TextShaperCacheKey(fontId, letterSpacing, script, false, &text, 1);
 
     auto cacheResult = _cache.find(cacheKey);
     if (cacheResult && cacheResult.value().length == 1) {
         return cacheResult.value().glyphs[0];
     }
 
-    // Shaped as a word is: the font may set it wider or narrower than the glyph.
-    _innerShaper->shape(&text, 1, font, false, 0.0f, TextScript::common(), _tmp);
+    // Shaped as a word is: the font may set it wider or narrower than the glyph, and it is spaced as letters are.
+    _innerShaper->shape(&text, 1, font, false, letterSpacing, script, _tmp);
     ShapedGlyph glyph;
     if (!_tmp.empty()) {
         glyph = _tmp.front();

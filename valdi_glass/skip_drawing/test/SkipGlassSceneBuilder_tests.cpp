@@ -953,6 +953,44 @@ TEST_F(SkipGlassSceneBuilderTests, ASpaceIsThatOfTheTextWhateverStandsBeforeIt) 
     EXPECT_NEAR(space, widthOf("\u03B2 \u03B2") - widthOf("\u03B2") - widthOf("\u03B2"), 0.5f);
 }
 
+// Letter spacing is in points, on any display, and a space has it as a letter does.
+TEST_F(SkipGlassSceneBuilderTests, TextIsWiderByItsSpacingForEachCharacter) {
+    const std::pair<const char*, const char*> fonts[] = {
+        {"Inter", "../../valdi_glass/web/fonts/Inter.ttf"},
+        {"Roboto Mono", "../../valdi_glass/web/fonts/RobotoMono.ttf"},
+        {"Montserrat", "montserrat_regular.ttf"},
+    };
+    for (const auto& [family, file] : fonts) {
+        const auto font = loadTestFont(_fontManager, family, FontStyle(FontWidthNormal, FontWeightNormal, FontSlantUpright), file, false, 11, 1);
+        for (const Scalar displayScale : {1.0f, 2.0f, 3.0f}) {
+            const auto width = [&](const char* text, Scalar letterSpacing) {
+                const auto size = TextLayer::measureText(Size::make(4000, 1000),
+                                                         Valdi::StringBox::fromCString(text),
+                                                         nullptr,
+                                                         font,
+                                                         TextAlignLeft,
+                                                         TextDecorationNone,
+                                                         TextOverflowEllipsis,
+                                                         1,
+                                                         TextLayoutLineHeight::multiple(1.0f),
+                                                         letterSpacing,
+                                                         false,
+                                                         false,
+                                                         0,
+                                                         false,
+                                                         displayScale,
+                                                         1.0f,
+                                                         _fontManager,
+                                                         std::nullopt);
+                return size.width / displayScale;
+            };
+            // Without the pairs that the font sets closer: the spacing is on top of all that.
+            EXPECT_NEAR(width("LIQUID GLASS", 0) + 12 * 2, width("LIQUID GLASS", 2), 0.51f) << family << displayScale;
+            EXPECT_NEAR(width("LIQUID GLASS", 0) - 12 * 0.5f, width("LIQUID GLASS", -0.5f), 0.51f) << family << displayScale;
+        }
+    }
+}
+
 TEST_F(SkipGlassSceneBuilderTests, ALineBreaksWhereItMayAndNotWhereItsRunsMeet) {
     const auto lines = [&](std::vector<std::pair<const char*, float>> runs, float width, int maxLines = 0) {
         TextLayoutBuilder builder(
