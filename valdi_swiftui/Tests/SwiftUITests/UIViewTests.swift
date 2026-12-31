@@ -119,7 +119,7 @@ private struct Plate: UIViewRepresentable {
             for (name, root) in Self.roots() {
                 let model = Model()
                 var log: [String] = []
-                let holder = Holder(root, isDeep: isDeep, AnyView(Text("inside").onAppear { log.append("came") }.onDisappear { log.append("went") }.task { try? await Task.sleep(for: .seconds(60)); log.append("ended") }))
+                let holder = Holder(root, isDeep: isDeep, AnyView(Text("inside").onAppear { log.append("came") }.onDisappear { log.append("went") }.task { try? await Task.sleep(for: .seconds(1_000_000)); log.append("ended") }))
                 let screen = Screen { Live { VStack { if model.isShown { holder } } } }
                 for _ in 0..<5 { await Task.yield() }
                 #expect(log == ["came"] && screen.texts.contains("inside"), "\(name)")
