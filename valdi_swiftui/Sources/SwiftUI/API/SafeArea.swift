@@ -31,7 +31,7 @@ private struct IgnoresSafeAreaModifier: PrimitiveModifier, Equatable {
         let offered = ProposedViewSize(whole.size), content = inner.dimensions(offered), alignment = modifier.alignment
         let box = ViewDimensions(item: LayoutItem(graph), size: whole.size, proposal: offered)
         inside = inside.union(whole).intersection(safe.outer)
-        pass.safeArea = SafeArea(inner: inside, outer: safe.outer, above: safe.above)
+        pass.safeArea = SafeArea(inner: inside, outer: safe.outer, above: safe.above, blurs: safe.blurs)
         inner.render(CGRect(origin: CGPoint(x: whole.minX + box[alignment.horizontal] - content[alignment.horizontal], y: whole.minY + box[alignment.vertical] - content[alignment.vertical]),
                             size: content.size), offered, &pass)
         pass.safeArea = safe
@@ -41,14 +41,18 @@ private struct IgnoresSafeAreaModifier: PrimitiveModifier, Equatable {
 extension SafeArea {
     /// The one inside of a view that fills `frame` and keeps its content in `room`. What scrolls goes on to the edge of the view
     /// on the sides where the two differ, and past it where the view itself touches what is not safe.
-    fileprivate static func inset(_ around: SafeArea?, _ frame: CGRect, _ room: CGRect) -> SafeArea {
+    fileprivate static func inset(_ around: SafeArea?, _ frame: CGRect, _ room: CGRect, isBar: Bool = false) -> SafeArea {
         let around = around ?? SafeArea(inner: frame, outer: frame)
+        var blurs = around.blurs
+        for (edge, length) in [(Edge.top, room.minY - frame.minY), (.leading, room.minX - frame.minX), (.bottom, frame.maxY - room.maxY), (.trailing, frame.maxX - room.maxX)] where length > 0 {
+            blurs[edge] = isBar ? 0 : blurs[edge].map { $0 + length }
+        }
         func low(_ frame: CGFloat, _ room: CGFloat, _ inner: CGFloat, _ outer: CGFloat) -> (CGFloat, CGFloat) { room > frame ? (room, frame <= inner + 0.5 ? min(outer, frame) : frame) : (inner, outer) }
         func high(_ frame: CGFloat, _ room: CGFloat, _ inner: CGFloat, _ outer: CGFloat) -> (CGFloat, CGFloat) { room < frame ? (room, frame >= inner - 0.5 ? max(outer, frame) : frame) : (inner, outer) }
         let left = low(frame.minX, room.minX, around.inner.minX, around.outer.minX), right = high(frame.maxX, room.maxX, around.inner.maxX, around.outer.maxX)
         let top = low(frame.minY, room.minY, around.inner.minY, around.outer.minY), bottom = high(frame.maxY, room.maxY, around.inner.maxY, around.outer.maxY)
         return SafeArea(inner: CGRect(x: left.0, y: top.0, width: right.0 - left.0, height: bottom.0 - top.0), outer: CGRect(x: left.1, y: top.1, width: right.1 - left.1, height: bottom.1 - top.1),
-                        above: around.above + max(room.minY - frame.minY, 0))
+                        above: around.above + max(room.minY - frame.minY, 0), blurs: blurs)
     }
 }
 
@@ -88,7 +92,7 @@ private struct SafeAreaInsetModifier: PrimitiveModifier {
     let edge: Edge
     let alignment: Alignment
     let spacing: CGFloat?
-    /// Whether what scrolls behind it fades there.
+    /// Whether what scrolls behind it is blurred there, which the scroll view does.
     let isBar: Bool
     nonisolated(unsafe) let view: any View
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { SafeAreaInsetItem(self, inner, node) }
@@ -118,8 +122,7 @@ private struct SafeAreaInsetModifier: PrimitiveModifier {
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let around = pass.safeArea, (content, offered) = room(frame, proposal)
-        let area = SafeArea.inset(around, frame, frame.inside(insets(proposal)))
-        pass.safeArea = area
+        pass.safeArea = .inset(around, frame, frame.inside(insets(proposal)), isBar: modifier.isBar)
         inner.render(content, offered, &pass)
         pass.safeArea = around
         let bar = bar, size = bar.dimensions(offer(proposal)), alignment = modifier.alignment
@@ -133,23 +136,7 @@ private struct SafeAreaInsetModifier: PrimitiveModifier {
         case .trailing: place.origin.x = frame.maxX - size.width
         }
         if isUpright { place.origin.y = frame.minY + box[alignment.vertical] - size[alignment.vertical] } else { place.origin.x = frame.minX + box[alignment.horizontal] - size[alignment.horizontal] }
-        if modifier.isBar { fade(place, area.outer, frame, &pass) }
         bar.render(place, offer(proposal), &pass)
-    }
-    /// The engine's blur that grows towards the edge, with a veil of the color of the page.
-    private func fade(_ bar: CGRect, _ outer: CGRect, _ frame: CGRect, _ pass: inout RenderPass) {
-        let isDark = node.environment.colorScheme == .dark, isFirst = modifier.edge == .top || modifier.edge == .leading
-        let place = switch modifier.edge {
-        case .top: CGRect(x: frame.minX, y: outer.minY, width: frame.width, height: bar.maxY - outer.minY + 8)
-        case .bottom: CGRect(x: frame.minX, y: bar.minY - 8, width: frame.width, height: outer.maxY - bar.minY + 8)
-        case .leading: CGRect(x: outer.minX, y: frame.minY, width: bar.maxX - outer.minX + 8, height: frame.height)
-        case .trailing: CGRect(x: bar.minX - 8, y: frame.minY, width: outer.maxX - bar.minX + 8, height: frame.height)
-        }
-        let tint = Color.background.resolved(in: node.environment).opacity(isDark ? 0.36 : 0.32), (strong, clear) = isFirst ? (0.04, 1.0) : (0.92, 0.0)
-        pass.add(elementID("fade"), "ValdiVariableBlurView", place, [
-            "varBlurGradX0": .number(isUpright ? strong : 0), "varBlurGradX1": .number(isUpright ? clear : 0), "varBlurGradY0": .number(isUpright ? 0 : strong), "varBlurGradY1": .number(isUpright ? 0 : clear),
-            "varBlurMaxLod": .number(2.6), "glassTint": .string(tint.css), "touchEnabled": .bool(false),
-        ])
     }
     override func unmount() { side.unmount() }
 }

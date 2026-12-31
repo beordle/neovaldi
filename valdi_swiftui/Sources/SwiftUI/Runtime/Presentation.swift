@@ -24,7 +24,11 @@ struct Presentation {
             }
         }
     }
-    enum MenuPlace { case overControl, besideContent, inMenu }
+    enum MenuPlace {
+        case overControl, overBarItem, besideContent, inMenu
+        /// Whether its glass is that of the control.
+        var coversControl: Bool { self == .overControl || self == .overBarItem }
+    }
     let kind: Kind
     let view: any View
     /// Told which way a menu opened.
@@ -124,17 +128,19 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         (values.isInForm, values.isInMenu, values.isEnabled) = (false, false, true)
         values.multilineTextAlignment = .leading
         values.buttonStyle = DefaultButtonStyle()
-        if let outside = values.outsideBar { (values.labelStyle, values.colorScheme, values.isInBar, values.outsideBar) = (outside.labelStyle, outside.colorScheme, false, nil) }
+        if let outside = values.outsideBar { (values.labelStyle, values.colorScheme, values.dynamicTypeSize, values.isInBar, values.isInMiddleOfBar, values.outsideBar) = (outside.labelStyle, outside.colorScheme, outside.dynamicTypeSize, false, false, nil) }
         values.afterButton = {}
         values.dismiss = DismissAction(action: presentation.dismiss)
         (values.searchSlot, values.isChosenPage) = (nil, true)
-        (values.tabBar, values.isInTabs, values.searchLead, values.isInGlassColumn) = (nil, false, 0, false)
+        (values.tabBar, values.isInTabs, values.searchLead, values.isInGlassColumn, values.isInListColumn) = (nil, false, 0, false, false)
         (values.listSelection, values.selectionMenu, values.editMode, values.scroll, values.refresh) = (nil, nil, nil, ScrollSettings(), nil)
-        (values.stack, values.columnLink, values.outerBack, values.isPresented) = (nil, nil, nil, true)
-        values.isInSheet = switch presentation.kind {
-        case .sheet: true
-        case .popover: values.horizontalSizeClass == .compact
-        default: false
+        // A menu is one of the controls of its page: a link in it opens where one beside it would.
+        if case .menu = presentation.kind {} else { (values.stack, values.columnLink) = (nil, nil) }
+        (values.outerBack, values.sidebarToggle, values.isPresented) = (nil, nil, true)
+        switch presentation.kind {
+        // It has the room of a phone, however wide the window is.
+        case .sheet, .popover: (values.isInSheet, values.horizontalSizeClass) = (true, .compact)
+        default: values.isInSheet = false
         }
         return values
     }
@@ -187,6 +193,9 @@ extension Array where Element == SwiftUI.Element {
 }
 
 private enum IsInSheetKey: EnvironmentKey { static let defaultValue = false }
+private enum NarrowWindowKey: EnvironmentKey { static let defaultValue = false }
+/// Whether the window has only the width of a phone. That decides what something presented looks like, wherever it is asked for.
+extension EnvironmentValues { var isWindowNarrow: Bool { get { self[NarrowWindowKey.self] } set { self[NarrowWindowKey.self] = newValue } } }
 extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self] } set { self[IsInSheetKey.self] = newValue } } }
 
 /// Whether a sheet is still to grow before what is in it scrolls.
@@ -250,9 +259,9 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
 
     /// What it is in this window: in a narrow one its content may say that it is something else.
     private var kind: Presentation.Kind {
-        let adaptation = traits.adaptation.map { environment.verticalSizeClass == .compact ? $0.vertical.kind : environment.horizontalSizeClass == .compact ? $0.horizontal.kind : .automatic } ?? .automatic
+        let adaptation = traits.adaptation.map { environment.verticalSizeClass == .compact ? $0.vertical.kind : environment.isWindowNarrow ? $0.horizontal.kind : .automatic } ?? .automatic
         switch (presentation.kind, adaptation) {
-        case (.popover, .automatic): return environment.horizontalSizeClass == .compact ? .sheet : presentation.kind
+        case (.popover, .automatic): return environment.isWindowNarrow ? .sheet : presentation.kind
         case (.popover, .sheet): return .sheet
         case (.popover, .cover), (.sheet, .cover): return .cover
         case (.sheet, .popover): return .sheet
@@ -262,10 +271,12 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     private func detents(_ area: CGRect, _ window: CGFloat) -> [(detent: PresentationDetent, height: CGFloat)] {
         let heights = (traits.detents ?? []).compactMap { detent in detent.height(area.height, window, environment).map { (detent, $0) } }
         // One that is given no height that it can have here is as high as any sheet.
-        return heights.isEmpty ? [(.large, PresentationDetent.most(area.height))] : heights.sorted { $0.1 < $1.1 }
+        return heights.isEmpty ? [(.large, PresentationDetent.most(area.height, below: window - area.height))] : heights.sorted { $0.1 < $1.1 }
     }
     /// Whether what is behind it can still be used.
     private(set) var letsThrough = false
+    /// Whether the window behind it lies in its shade. What only comes out beside something leaves the window as it is.
+    var shades: Bool { switch kind { case .menu, .dialog, .popover: false; default: !letsThrough } }
     private func updateLetsThrough(_ area: CGRect, _ window: CGFloat) {
         letsThrough = false
         guard case .sheet = kind, let interaction = traits.interaction else { return }
@@ -295,16 +306,11 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
             return found.place.offsetBy(dx: moved.width, dy: moved.height)
         }
         // A screen reader, and a test, only gets at what a finger gets at: nothing that is behind.
-        if !letsThrough { for index in pass.elements.indices { pass.elements[index].attributes["accessibilityNavigation"] = .string("ignored") } }
-        var isDim = true, isAlert = false
-        switch kind {
-        case .menu, .dialog, .popover: isDim = false
-        case .alert: isAlert = true
-        default: break
-        }
+        if !letsThrough { for index in pass.elements.indices { (pass.elements[index].attributes["accessibilityNavigation"], pass.elements[index].isBehind) = (.string("ignored"), true) } }
+        let isAlert = if case .alert = kind { true } else { false }
         // Always hears the tap, so that nothing behind it does.
         if !letsThrough {
-            pass.add(elementID("scrim"), "view", window, ["background": .string(Color(white: 0, opacity: !isDim ? 0 : environment.colorScheme == .dark ? 0.48 : 0.2).resolved(in: environment).css)],
+            pass.add(elementID("scrim"), "view", window, ["background": .string(Color(white: 0, opacity: !shades ? 0 : environment.colorScheme == .dark ? 0.48 : 0.2).resolved(in: environment).css)],
                      handlers: ["onTap": { [unowned self] _ in if !isAlert { leave() } }], entering: ["opacity": .number(0)], leaving: going(["opacity": .number(0)]))
         }
 
@@ -330,16 +336,17 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
             if let preview = presentation.preview {
                 // The menu comes out of the preview as it would of the view.
                 let room = CGSize(width: area.width - 2 * 27, height: area.height * 0.5), item = ground.item(preview, .center, node, token: node.parent?.evaluations), offered = ProposedViewSize(room), size = item.measure(offered)
-                let low = min(max(anchor.midY - size.height / 2, area.minY + 8), max(area.maxY - size.height - min(content.measure(ProposedViewSize(width: 250, height: nil)).height, area.height * 0.4) - 16, area.minY + 8))
+                let low = min(max(anchor.midY - size.height / 2, area.minY + 8), max(area.maxY - size.height - min(content.measure(ProposedViewSize(width: menuWidth, height: nil)).height, area.height * 0.4) - 16, area.minY + 8))
                 let place = CGRect(x: min(max(anchor.midX - size.width / 2, area.minX + 27), area.maxX - 27 - size.width), y: low, width: size.width, height: size.height)
                 pass.add(elementID("preview"), "view", place, ["background": .string(Color.card.resolved(in: environment).css), "borderRadius": .number(26), "slowClipping": .bool(true), "boxShadow": .string("0 8 30 rgba(0, 0, 0, 0.25)")],
                          handlers: ["onTap": { _ in }], entering: ["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)], leaving: going(["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)])) { item.render(CGRect(origin: .zero, size: size), offered, &$0) }
                 anchor = place
             }
             // Its corner lies just outside of that of what it covers.
-            let margin: CGFloat = 8, beside: CGFloat = 27, width = min(traits.width ?? 250, area.width - (traits.width == nil ? 2 * beside : 2 * margin))
+            let margin: CGFloat = 8, beside: CGFloat = 27, width = min(traits.width ?? menuWidth, area.width - (traits.width == nil ? 2 * beside : 2 * margin))
             let (top, bottom) = switch kind {
             case .overControl: (anchor.minY - 3, anchor.maxY + 3)
+            case .overBarItem: (anchor.minY, anchor.maxY)
             case .besideContent: (anchor.maxY + margin, anchor.minY - margin)
             // Its title lies over the row that it came out of, a little higher.
             case .inMenu: (anchor.minY - 19, anchor.maxY + 19)
@@ -362,7 +369,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
             let size = content.measure(.unspecified), room = area.insetBy(dx: 10, dy: 10)
             showBeside(attachment.place(on: origin ?? area), CGSize(width: min(max(size.width, 44), room.width), height: min(max(size.height, 44), room.height)), edge, area, &pass)
         case .sheet:
-            if environment.horizontalSizeClass == .regular, traits.detents == nil { showWideSheet(area, &pass) } else { showSheet(window, area, safeArea.bottom, &pass) }
+            if !environment.isWindowNarrow, traits.detents == nil { showWideSheet(area, &pass) } else { showSheet(window, area, safeArea.bottom, &pass) }
         }
         // Some views are only made, or chosen, once their place is known.
         if !content.presentationTraits.isLike(traits) { graph.layOutAgain() }
@@ -418,7 +425,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         sheet.growsFirst = index < all.count - 1 && traits.scrollsFirst != true
         // It grows and shrinks with a finger, and past either end it resists or goes away.
         let wanted = rest - pull, now = min(max(wanted, least), most), over = wanted > most ? (wanted - most) * 0.1 : 0, under = wanted < least ? (least - wanted) * (traits.stays == true || traits.asks != nil ? 0.2 : 1) : 0
-        let width = min(area.width, 560), height = now + over + low, full = PresentationDetent.most(area.height)
+        let width = min(area.width, 560), height = now + over + low, full = PresentationDetent.most(area.height, below: window.height - low - area.height)
         // One that leaves the window behind it in sight floats, a pane of glass. The largest fills it, and its lower corners lie below it.
         let floats = now < full, corner: CGFloat = traits.corner ?? (floats ? 35.5 : 38), beside: CGFloat = floats ? 8 : 0
         let frame = CGRect(x: area.midX - width / 2 + beside, y: window.maxY - height + under, width: width - 2 * beside, height: height + (floats ? -beside : corner))
@@ -467,12 +474,17 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         if case .menu(_, .inMenu) = graph.presented[index + 1].presentation.kind { return true }
         return false
     }
+    /// In the largest sizes of text a word may not find room in the width that menus have otherwise.
+    private var menuWidth: CGFloat {
+        let width: CGFloat = 250
+        return environment.dynamicTypeSize.isAccessibilitySize ? max(width, content.measure(.unspecified).width.rounded(.up)) : width
+    }
     /// The glass of a menu, an alert and a sheet that floats. Nothing behind it can be read, only its light is seen.
     private func pane(casting castsShadow: Bool = true) -> GlassPaint {
-        let tint = environment.colorScheme == .dark ? Color(red: 96 / 255, green: 97 / 255, blue: 103 / 255, opacity: 0.36) : Color(white: 1, opacity: 0.6)
-        return GlassPaint(tint: tint.resolved(in: environment), blur: GlassPaint.blur(ofPoints: 12, environment), bevel: 20, refraction: 22, rim: 1,
+        let isDark = environment.colorScheme == .dark, tint = isDark ? Color(red: 96 / 255, green: 97 / 255, blue: 103 / 255, opacity: 0.36) : Color(white: 1, opacity: 0.6)
+        return GlassPaint(tint: tint.resolved(in: environment), blur: GlassPaint.blur(ofPoints: 12, environment), bevel: 20, refraction: 22, rim: isDark ? 1 : GlassPaint.brightRim,
                           // In the dark there is none to be seen.
-                          hasShadow: castsShadow && environment.colorScheme != .dark)
+                          hasShadow: castsShadow && !isDark, isBright: !isDark)
     }
     private func going(_ attributes: [String: AttributeValue]) -> Element.Leaving { Element.Leaving(attributes: attributes, animation: .snappy(duration: 0.35), owner: self) }
     private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ glass: GlassPaint, _ corner: CGFloat, lowCorner: CGFloat? = nil, scale: CGFloat? = nil, goesBackTo back: UnitPoint? = nil, _ pass: inout RenderPass,
@@ -582,10 +594,11 @@ public struct PresentationDetent: Hashable, Sendable {
         public subscript<T>(dynamicMember keyPath: KeyPath<EnvironmentValues, T>) -> T { environment[keyPath: keyPath] }
     }
     /// How high the largest one is in so much room.
-    static func most(_ room: CGFloat) -> CGFloat { max(room - 10, 0) }
+    /// A sheet begins below what the system shows at the top of the window, or a little below a window without that.
+    static func most(_ room: CGFloat, below top: CGFloat) -> CGFloat { max(room - max(10 - top, 0), 0) }
     /// Above the safe area of a window that is `window` high down to there. A custom one may have none here.
     func height(_ room: CGFloat, _ window: CGFloat, _ environment: EnvironmentValues) -> CGFloat? {
-        let most = Self.most(room)
+        let most = Self.most(room, below: window - room)
         return switch kind {
         case .medium: min((window * 0.505).rounded(), most)
         case .large: most

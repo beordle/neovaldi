@@ -848,13 +848,13 @@ bool ViewNode::doUpdateVisibility(const Valdi::Frame& viewport,
             }
 
             if (visibleInViewport) {
+                // The origin of the children is that of the frame, also where the children reach beyond it.
+                bounds = calculateScaledFrame();
                 if (VALDI_UNLIKELY(_rotation != 0.0f)) {
                     // Turned back, about the same centre. A corner of the frame may be all that the
                     // viewport meets, without anything of the node in it: then nothing of it is left.
-                    auto unrotated = calculateScaledFrame();
-                    auto center = Point(unrotated.x + unrotated.width / 2.0f, unrotated.y + unrotated.height / 2.0f);
+                    auto center = Point(bounds.x + bounds.width / 2.0f, bounds.y + bounds.height / 2.0f);
                     clipRect = rotateFrame(clipRect, center, -getDirectionDependentRotation());
-                    bounds = unrotated;
                     if (!extendViewportWithChildren()) {
                         clipRect = clipRect.intersects(bounds) ? clipRect.intersection(bounds) :
                                                                  Frame(bounds.x, bounds.y, 0.0f, 0.0f);
@@ -1393,6 +1393,10 @@ void ViewNode::setCalculatedViewportNeedsUpdate() {
 
         auto parent = getParent();
         if (parent != nullptr) {
+            // How far the parent reaches may depend on where this is.
+            if (parent->extendViewportWithChildren()) {
+                parent->setCalculatedViewportNeedsUpdate();
+            }
             parent->setCalculatedViewportHasChildNeedsUpdate();
         } else {
             scheduleUpdates();
@@ -2278,18 +2282,22 @@ void ViewNode::setHasParent(bool hasParent) {
 }
 
 Frame ViewNode::calculateScaledFrame() const {
+    return calculateScaledFrame(Frame(0.0f, 0.0f, _calculatedFrame.width, _calculatedFrame.height));
+}
+
+Frame ViewNode::calculateScaledFrame(const Frame& local) const {
     auto tx = getDirectionDependentTranslationX();
     auto ty = getTranslationY();
     auto& f = _calculatedFrame;
     Frame bounds;
     if (VALDI_LIKELY(_scaleX == 1.0f && _scaleY == 1.0f)) {
-        bounds = f.withOffset(tx, ty);
+        bounds = local.withOffset(f.x + tx, f.y + ty);
     } else {
         // Scale is applied around the center anchor point (matching iOS CALayer default
         // anchor of 0.5,0.5 and Android View default pivot at center).
-        auto scaledX = f.x + (f.width * (1.0f - _scaleX)) / 2.0f + tx;
-        auto scaledY = f.y + (f.height * (1.0f - _scaleY)) / 2.0f + ty;
-        bounds = Frame(scaledX, scaledY, f.width * _scaleX, f.height * _scaleY);
+        auto scaledX = f.x + (f.width * (1.0f - _scaleX)) / 2.0f + local.x * _scaleX + tx;
+        auto scaledY = f.y + (f.height * (1.0f - _scaleY)) / 2.0f + local.y * _scaleY + ty;
+        bounds = Frame(scaledX, scaledY, local.width * _scaleX, local.height * _scaleY);
         // Normalize to ensure positive dimensions so that Frame::intersects() and
         // setLeft/Right/Top/Bottom all work correctly (negative scale flips sign).
         if (bounds.width < 0.0f) {
@@ -2305,20 +2313,24 @@ Frame ViewNode::calculateScaledFrame() const {
 }
 
 Frame ViewNode::calculateSelfViewport() const {
-    auto bounds = calculateScaledFrame();
-    if (VALDI_UNLIKELY(_rotation != 0.0f)) {
-        auto center = Point(bounds.x + bounds.width / 2.0f, bounds.y + bounds.height / 2.0f);
-        bounds = rotateFrame(bounds, center, getDirectionDependentRotation());
-    }
+    // What it takes in its own coordinates, which are those of its children's frames.
+    auto local = Frame(0.0f, 0.0f, _calculatedFrame.width, _calculatedFrame.height);
     if (VALDI_UNLIKELY(extendViewportWithChildren())) {
         for (auto* child : *this) {
             auto childBounds = child->calculateSelfViewport();
-
-            bounds.setLeft(std::min(bounds.x, childBounds.x));
-            bounds.setTop(std::min(bounds.y, childBounds.y));
-            bounds.setRight(std::max(bounds.getRight(), childBounds.getRight()));
-            bounds.setBottom(std::max(bounds.getBottom(), childBounds.getBottom()));
+            auto right = std::max(local.getRight(), childBounds.getRight());
+            auto bottom = std::max(local.getBottom(), childBounds.getBottom());
+            local.setLeft(std::min(local.x, childBounds.x));
+            local.setTop(std::min(local.y, childBounds.y));
+            local.setRight(right);
+            local.setBottom(bottom);
         }
+    }
+    auto bounds = calculateScaledFrame(local);
+    if (VALDI_UNLIKELY(_rotation != 0.0f)) {
+        auto own = calculateScaledFrame();
+        auto center = Point(own.x + own.width / 2.0f, own.y + own.height / 2.0f);
+        bounds = rotateFrame(bounds, center, getDirectionDependentRotation());
     }
     return bounds;
 }

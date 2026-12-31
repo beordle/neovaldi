@@ -10,6 +10,8 @@ import Foundation
         var attributes: [String: AttributeValue]
         var children: [UInt32] = []
         var parent: UInt32?
+        /// Whether the engine knows that something in it goes beyond it.
+        var isExceeded = false
     }
     private var live: [UInt32: Live] = [:]
     private var handlers: [UInt32: [String: Element.Handler]] = [:]
@@ -22,11 +24,41 @@ import Foundation
         var isEngines: Bool
         /// What kind of value the numbers are.
         var form: AttributeValue
+        /// The largest number that it comes from or goes to on its way.
+        var most = 0.0
     }
     private var moves: [UInt32: [String: Move]] = [:]
     /// How fast attributes change under a finger, for the animation that follows.
     private struct Track { var numbers: Numbers, time: Double, velocity: Numbers }
     private var tracks: [UInt32: [String: Track]] = [:]
+
+    /// What the elements were laid out from, and what of it a screen reader and the keys come to.
+    private(set) var wanted: Element?
+    private var details: [UInt32: SpokenDetails] = [:]
+    private var keyHearers: [UInt32: (KeyPress) -> KeyPress.Result] = [:]
+    private var wheelHearers: [UInt32: (CGPoint, CGSize) -> Void] = [:]
+    private var told: [UInt32: String] = [:]
+    func details(of element: UInt32) -> SpokenDetails? { details[element] }
+    /// The element and those around it, from the inside out.
+    private func around(_ element: UInt32) -> [UInt32] { Array(sequence(first: element) { [live] in live[$0]?.parent }) }
+    func escape(from element: UInt32) -> (() -> Void)? { around(element).lazy.compactMap { self.details[$0]?.escape }.first }
+    func hears(_ press: KeyPress, in element: UInt32) -> Bool { around(element).contains { keyHearers[$0]?(press) == .handled } }
+    /// Those of them that hear of a pointer.
+    func hoverers(around element: UInt32) -> [UInt32] { around(element).filter { handlers[$0]?["onHoverChange"] != nil } }
+    /// The innermost of these that has a use for a wheel.
+    func wheelHearer(among elements: Set<UInt32>) -> ((CGPoint, CGSize) -> Void)? {
+        elements.filter { wheelHearers[$0] != nil }.max { around($0).count < around($1).count }.flatMap { wheelHearers[$0] }
+    }
+    func isPressed(_ element: UInt32) -> Bool {
+        let category = live[element]?.attributes["accessibilityCategory"]
+        return category == .string("button") || category == .string("link") || category == .string("checkbox")
+    }
+    /// What there is newly to say of the elements beside their attributes.
+    func newDetails() -> [(element: UInt32, details: String?)] {
+        let now = details.compactMapValues(\.json)
+        defer { told = now }
+        return Set(now.keys).union(told.keys).sorted().filter { now[$0] != told[$0] }.map { ($0, now[$0]) }
+    }
 
     func handler(_ element: UInt32, _ name: String) -> Element.Handler? { handlers[element]?[name] }
 
@@ -37,11 +69,15 @@ import Foundation
         var writer = EditWriter()
         var wantedHandlers: [UInt32: [String: Element.Handler]] = [:]
         var changed: [Change] = []
+        (self.wanted, details, keyHearers, wheelHearers) = (wanted, [:], [:], [:])
 
         // New elements come whole, before anything moves: they have no old place to move from.
         func visit(_ element: Element) {
             assert(wantedHandlers[element.id] == nil, "Two elements of one identity")
             wantedHandlers[element.id] = element.handlers
+            if !element.details.isEmpty { details[element.id] = element.details }
+            if let hears = element.hearsKey { keyHearers[element.id] = hears }
+            if let hears = element.hearsWheel { wheelHearers[element.id] = hears }
             if let old = live[element.id] {
                 precondition(old.elementClass == element.elementClass, "An element does not change its class")
                 let before = grown(element, old.attributes, at: now, &writer)
@@ -67,7 +103,10 @@ import Foundation
         }
         visit(wanted)
 
-        func arrange(_ element: Element) {
+        // The engine only draws of an element what is in sight, and takes it for as large as its frame. A view may go beyond the one that it is in.
+        @discardableResult func arrange(_ element: Element) -> CGRect {
+            let own = element.size
+            var reach = CGRect(origin: .zero, size: own)
             for (index, child) in element.children.enumerated() {
                 let there = live[element.id]!.children
                 if index >= there.count || there[index] != child.id {
@@ -76,8 +115,15 @@ import Foundation
                     live[element.id]!.children.insert(child.id, at: index)
                     live[child.id]!.parent = element.id
                 }
-                arrange(child)
+                reach = reach.union(arrange(child))
             }
+            if element.elementClass == "scroll" || element.attributes["slowClipping"] == .bool(true) { reach = CGRect(origin: .zero, size: own) }
+            let isExceeded = reach.minX < -0.5 || reach.minY < -0.5 || reach.maxX > own.width + 0.5 || reach.maxY > own.height + 0.5
+            if live[element.id]!.isExceeded != isExceeded {
+                live[element.id]!.isExceeded = isExceeded
+                writer.attribute(element.id, "extendViewportWithChildren", isExceeded ? .bool(true) : nil)
+            }
+            return element.around(reach)
         }
         if root != wanted.id { writer.setRoot(wanted.id) }
         root = wanted.id
@@ -98,9 +144,10 @@ import Foundation
 
         changed.sort { ($0.id, $0.name) < ($1.id, $1.name) }
         // Together what moves in the same way: the engine takes one animation at a time.
+        let withPath = Set(changed.lazy.filter { $0.name == "path" }.map(\.id)).union(moves.lazy.filter { $1["path"] != nil }.map(\.key))
         var groups: [(animation: EngineAnimation, changes: [Change])] = []
         for change in changed {
-            guard let form = move(change, environment, at: now, &writer) else { continue }
+            guard let form = move(change, environment, at: now, isWithPath: withPath.contains(change.id), &writer) else { continue }
             if let index = groups.firstIndex(where: { $0.animation == form }) { groups[index].changes.append(change) } else { groups.append((form, [change])) }
         }
         for (animation, changes) in groups {
@@ -142,7 +189,7 @@ import Foundation
     }
 
     /// Starts what a change asks for. Returns the animation that the engine is to run for it, if it is to.
-    private func move(_ change: Change, _ environment: EnvironmentValues, at now: Double, _ writer: inout EditWriter) -> EngineAnimation? {
+    private func move(_ change: Change, _ environment: EnvironmentValues, at now: Double, isWithPath: Bool, _ writer: inout EditWriter) -> EngineAnimation? {
         let (id, name, value) = (change.id, change.name, change.value)
         guard let transaction = change.transaction, let animation = transaction.animation else {
             jump(id, name, to: value, &writer)
@@ -159,10 +206,12 @@ import Foundation
         let there = moves[id]?[name]
         var velocity: Numbers?
         if let track = tracks[id]?.removeValue(forKey: name), now - track.time < 0.1, track.velocity.magnitudeSquared > 1, animation.base is SpringAnimation { velocity = track.velocity }
-        // The engine begins from where a value is, but from rest: what is already moving here goes on here.
-        let isEngines = form != nil && there?.isEngines != false && velocity == nil && AttributeValue.engines.contains(name)
+        // The engine begins from where a value is, but from rest: what is already moving here goes on here, and with a path, which
+        // always moves here, the place that it is drawn in.
+        let isEngines = form != nil && !isWithPath && there?.isEngines != false && velocity == nil && AttributeValue.engines.contains(name)
         var move = there ?? Move(motion: Motion(ends.from), isEngines: true, form: ends.form)
         move.form = ends.form
+        move.most = max(move.most, abs(ends.from.values.first ?? 0), abs(ends.to.values.first ?? 0))
         if !isEngines, there?.isEngines == true { writer.attribute(id, name, ends.form.with(move.motion.value(at: now))) }
         move.isEngines = isEngines
         move.motion.move(to: ends.to, transaction, animation, environment, at: now, velocity: velocity)
@@ -182,6 +231,23 @@ import Foundation
         let speed = (ends.to - last!.numbers).scaled(by: 1 / passed)
         let velocity = passed > 0.1 ? speed : speed.scaled(by: 0.7) + last!.velocity.scaled(by: 0.3)
         tracks[change.id]![change.name] = Track(numbers: ends.to, time: now, velocity: velocity)
+    }
+
+    /// How many times larger than laid out each picture is seen, by its number, once `edits(to:)` brought `wanted` here: on its way to
+    /// another size, as in the largest of the two. A picture that several elements show is as large as in the largest of them.
+    func magnifications(in wanted: Element) -> [UInt32: Double] {
+        var made: [UInt32: Double] = [:]
+        func visit(_ element: Element, _ around: Double) {
+            let times = around * (["scaleX", "scaleY"].map { name in
+                if let move = moves[element.id]?[name] { return move.most }
+                if case .number(let value)? = element.attributes[name] { return abs(value) }
+                return 1
+            }.max()!)
+            if case .number(let picture)? = element.attributes["externalTextureId"] { made[UInt32(picture)] = max(made[UInt32(picture)] ?? 1, times) }
+            element.children.forEach { visit($0, times) }
+        }
+        visit(wanted, 1)
+        return made
     }
 
     // MARK: From frame to frame
@@ -230,6 +296,8 @@ extension AttributeValue {
         switch (old, new) {
         case (.number(let a), .number(let b)): return (Numbers(values: [a]), Numbers(values: [b]), new)
         case (.numbers(let a), .numbers(let b)): return name == "path" && Path.haveSameSteps(a, b) ? (Numbers(values: a), Numbers(values: b), new) : nil
+        case (.outline(let a, let from), .outline(let b, let to)):
+            return Path.haveSameSteps(a, b) ? (Numbers(values: a + [Double(from.lineWidth)]), Numbers(values: b + [Double(to.lineWidth)]), new) : nil
         case (.string(let a), .string(let b)):
             guard let from = color(a), let to = color(b) else { return nil }
             return (Numbers(values: from), Numbers(values: to), new)
@@ -245,6 +313,9 @@ extension AttributeValue {
         switch self {
         case .number: return .number(numbers.values[0])
         case .numbers: return .numbers(numbers.values)
+        case .outline(_, var style):
+            style.lineWidth = max(CGFloat(numbers.values.last!), 0)
+            return .outline(Array(numbers.values.dropLast()), style)
         case .string:
             func byte(_ index: Int) -> Int { Int(min(max(numbers.values[index], 0), 255).rounded()) }
             return .string("rgba(\(byte(0)), \(byte(1)), \(byte(2)), \((min(max(numbers.values[3], 0), 1) * 1000).rounded() / 1000))")

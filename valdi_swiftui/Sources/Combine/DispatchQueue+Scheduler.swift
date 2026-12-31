@@ -1,12 +1,15 @@
-#if os(WASI)
+// Apple's own Combine has it on Apple's systems.
+#if !canImport(Darwin)
 import Dispatch
 import OpenCombine
 
-/// As Combine has it. OpenCombine's own counts in `Int`, which holds two seconds of nanoseconds in a Wasm module.
+/// As Combine has it. OpenCombine's own goes by another name beside Apple's, and counts in `Int`, which holds two seconds of
+/// nanoseconds in a Wasm module.
 extension DispatchQueue: Scheduler {
     public struct SchedulerTimeType: Strideable, Hashable, Sendable {
         public var dispatchTime: DispatchTime
         public init(_ time: DispatchTime) { dispatchTime = time }
+        public func hash(into hasher: inout Hasher) { hasher.combine(dispatchTime.rawValue) }
         public func distance(to other: Self) -> Stride { Stride(nanoseconds: Int64(bitPattern: other.dispatchTime.rawValue &- dispatchTime.rawValue)) }
         public func advanced(by stride: Stride) -> Self {
             guard dispatchTime != .distantFuture, stride.magnitude != .max else { return Self(.distantFuture) }
@@ -29,8 +32,7 @@ extension DispatchQueue: Scheduler {
             }
             public var timeInterval: DispatchTimeInterval {
                 if magnitude == .max { return .never }
-                let from = UInt64.max / 2
-                return DispatchTime(uptimeNanoseconds: from).distance(to: DispatchTime(uptimeNanoseconds: from &+ UInt64(bitPattern: magnitude)))
+                return Int(exactly: magnitude).map(DispatchTimeInterval.nanoseconds) ?? .milliseconds(Int(clamping: magnitude / 1_000_000))
             }
             public init(floatLiteral value: Double) { self = .seconds(value) }
             public init(integerLiteral value: Int) { self = .seconds(value) }
@@ -65,9 +67,11 @@ extension DispatchQueue: Scheduler {
 
     public var now: SchedulerTimeType { SchedulerTimeType(.now()) }
     public var minimumTolerance: SchedulerTimeType.Stride { .nanoseconds(0) }
-    public func schedule(options: SchedulerOptions?, _ action: @escaping () -> Void) { async(group: options?.group, execute: action) }
+    public func schedule(options: SchedulerOptions?, _ action: @escaping () -> Void) {
+        async(group: options?.group, qos: options?.qos ?? .unspecified, flags: options?.flags ?? [], execute: action)
+    }
     public func schedule(after date: SchedulerTimeType, tolerance: SchedulerTimeType.Stride, options: SchedulerOptions?, _ action: @escaping () -> Void) {
-        asyncAfter(deadline: date.dispatchTime, execute: action)
+        asyncAfter(deadline: date.dispatchTime, qos: options?.qos ?? .unspecified, flags: options?.flags ?? [], execute: action)
     }
     public func schedule(after date: SchedulerTimeType, interval: SchedulerTimeType.Stride, tolerance: SchedulerTimeType.Stride,
                          options: SchedulerOptions?, _ action: @escaping () -> Void) -> any Cancellable {

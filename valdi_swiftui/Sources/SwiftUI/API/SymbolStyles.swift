@@ -54,12 +54,14 @@ struct SymbolLayers {
     let environment: EnvironmentValues
     let mode: SymbolRenderingMode
     private let isGradient: Bool
-    private let own: [Color]
-    init(_ symbol: SymbolDrawing, _ style: SymbolStyle, _ environment: EnvironmentValues) {
+    private let own: [Color?]
+    init(_ symbol: SymbolDrawing, _ style: SymbolStyle, _ environment: EnvironmentValues) { self.init(Self.colors(of: symbol), style, environment) }
+    /// `colors` are those that the layers have of their own; one that has none is in the style around.
+    init(_ colors: [Color?], _ style: SymbolStyle, _ environment: EnvironmentValues) {
         self.environment = environment
         mode = style.rendering ?? environment.symbolRenderingMode ?? .monochrome
         isGradient = (style.color ?? environment.symbolColorRenderingMode) == .gradient
-        own = mode == .multicolor ? Self.colors(of: symbol) : []
+        own = mode == .multicolor && colors.contains { $0 != nil } ? colors : []
     }
     /// Whether what stands on something is drawn over it, and is no hole in it.
     var areApart: Bool { mode == .palette || mode == .hierarchical || own.count > 1 }
@@ -69,8 +71,8 @@ struct SymbolLayers {
     subscript(layer: Int) -> _ResolvedStyle {
         var style: _ResolvedStyle
         if layer == Self.off { return ForegroundStyle()._level(2, in: environment) }
-        if own.indices.contains(layer) { style = own[layer]._resolve(in: environment) }
-        else { style = areApart ? ForegroundStyle()._level(layer, in: environment) : own.first?._resolve(in: environment) ?? ForegroundStyle()._resolve(in: environment) }
+        if own.indices.contains(layer) { style = own[layer]?._resolve(in: environment) ?? ForegroundStyle()._resolve(in: environment) }
+        else { style = areApart ? ForegroundStyle()._level(layer, in: environment) : own.first??._resolve(in: environment) ?? ForegroundStyle()._resolve(in: environment) }
         if isGradient, case .color(let color) = style.paint {
             let light = color.mixed(with: Color.RGBA(red: 1, green: 1, blue: 1, opacity: color.opacity), by: 0.35)
             style.paint = .gradient(GradientPaint(stops: [.init(color: light, location: 0), .init(color: color, location: 1)], kind: .linear(.top, .bottom)))

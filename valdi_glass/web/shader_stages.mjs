@@ -58,6 +58,7 @@ export const PROGRAMS = {
   shadow:        instanced('shadow', [Uniforms, Instances, Clips]),
   sprite:        instanced('sprite', [Uniforms, Instances, Clips, Texture0, Texture1, Sampler]),
   poly:          instanced('poly', [Uniforms, Instances, Clips, Texture0, Sampler]),
+  polyPremultiplied: program(['poly', 'poly_vs'], ['poly', 'poly_premultiplied_fs'], LAYER, true, [Uniforms, Instances, Clips, Texture0, Sampler]),
   varBlur:       instanced('var_blur', [Uniforms, Instances, Clips, Texture0, Sampler]),
   blurDown:      fullscreen('blur', 'blur_down_fs', LAYER, [Uniforms, Texture0, Sampler]),
   blurUp:        fullscreen('blur', 'blur_up_fs', LAYER, [Uniforms, Texture0, Sampler]),

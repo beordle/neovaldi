@@ -8,6 +8,7 @@ import Testing
         let screen = Screen { Canvas { renderer(&$0, $1) } symbols: { Color.red.frame(width: 10, height: 20).tag("red") }.frame(width: 100, height: 50) }
         return screen.all.first { $0.place.size == CGSize(width: 100, height: 50) && $0.attributes["touchEnabled"] as? Bool == false }!
     }
+    @Test func nothingIsDrawnBesideIt() { #expect(drawn { $0.draw(Text(verbatim: "abcd"), at: CGPoint(x: 100, y: 50)); _ = $1 }.attributes["slowClipping"] as? Bool == true) }
     private let box = Path(CGRect(x: 10, y: 10, width: 20, height: 10))
 
     @Test func aTransformMovesWhatFollows() {

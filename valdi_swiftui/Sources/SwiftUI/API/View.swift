@@ -1,5 +1,7 @@
+@_exported import Accessibility
 @_exported import CoreTransferable
 @_exported import Foundation
+@_exported import FoundationAdditions
 @_exported import Observation
 @_exported import UIKit
 
@@ -39,6 +41,14 @@ public struct TupleView<T>: View, ManyViews {
         self.value = value
         self.views = views
     }
+    /// Of a tuple of views, or of one view.
+    nonisolated public init(_ value: T) {
+        let parts = value is any View ? [value] : Mirror(reflecting: value).children.map(\.value)
+        self.init(value, parts.map {
+            guard let view = $0 as? any View else { preconditionFailure("A TupleView holds views, and \(type(of: $0)) is none") }
+            return view
+        })
+    }
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
         SlotsNode(view, context, isChanging: false) { view in view.views.enumerated().map { (key: AnyHashable($0), view: $1) } }
@@ -73,7 +83,8 @@ public struct AnyView: View {
 }
 
 public struct Group<Content> {
-    let content: Content
+    package let content: Content
+    package nonisolated init(content: Content) { self.content = content }
 }
 extension Group: View where Content: View {
     nonisolated public init(@ViewBuilder content: () -> Content) { self.content = content() }
@@ -103,11 +114,11 @@ public typealias ContentBuilder = ViewBuilder
 public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
     public var data: Data
     public var content: (Data.Element) -> Content
-    let id: (Data.Element) -> ID
+    package let id: (Data.Element) -> ID
     /// What the user can do with the elements in a list.
     var delete: ((IndexSet) -> Void)?
     var move: ((IndexSet, Int) -> Void)?
-    nonisolated init(data: Data, content: @escaping (Data.Element) -> Content, id: @escaping (Data.Element) -> ID) { (self.data, self.content, self.id) = (data, content, id) }
+    package nonisolated init(data: Data, content: @escaping (Data.Element) -> Content, id: @escaping (Data.Element) -> ID) { (self.data, self.content, self.id) = (data, content, id) }
 }
 extension ForEach: View where Content: View {
     nonisolated public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) {

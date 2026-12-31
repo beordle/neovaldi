@@ -187,7 +187,8 @@ extension Path {
 
     // MARK: Strokes
 
-    public func strokedPath(_ style: StrokeStyle) -> Path { Path(.stroked(self, style)) }
+    /// Nothing for a line without a width.
+    public func strokedPath(_ style: StrokeStyle) -> Path { style.lineWidth > 0 ? Path(.stroked(self, style)) : Path() }
 
     /// Whether the engine, which ends and joins every line round, draws a line of this style as it is meant: where that is
     /// round, too thin to tell, or has neither ends nor corners.

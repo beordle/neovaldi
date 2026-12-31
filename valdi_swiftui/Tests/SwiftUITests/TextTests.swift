@@ -8,6 +8,68 @@ import Testing
     private func attribute(_ screen: Screen, _ text: String, _ name: String) -> Any? { screen.all.first { $0.attributes["value"] as? String == text }?.attributes[name] }
     private static let ten = Font.system(size: 10)
 
+    /// How long something takes.
+    @Test func durations() {
+        func say(_ seconds: Double, _ style: DateComponentsFormatter.UnitsStyle, _ locale: String = "en_US", _ change: (DateComponentsFormatter) -> Void = { _ in }) -> String {
+            let formatter = DateComponentsFormatter()
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.calendar!.locale = Locale(identifier: locale)
+            formatter.calendar!.timeZone = .gmt
+            formatter.unitsStyle = style
+            change(formatter)
+            return formatter.string(from: seconds)!
+        }
+        #expect(say(3905, .positional) == "1:05:05" && say(65, .positional) == "1:05" && say(3600, .positional) == "1:00:00" && say(-65, .positional) == "-1:05")
+        #expect(say(3905, .full) == "1 hour, 5 minutes, 5 seconds" && say(3600, .full) == "1 hour" && say(7205, .abbreviated) == "2h 5s" && say(0, .full) == "0 seconds")
+        #expect(say(3905, .short) == "1 hr, 5 min, 5 sec" && say(3905, .full, "zh_Hans_CN") == "1小时5分钟5秒钟")
+        #expect(say(65, .positional) { $0.allowedUnits = [.hour, .minute, .second]; $0.zeroFormattingBehavior = .pad } == "00:01:05")
+        #expect(say(90_061, .full) { $0.maximumUnitCount = 2 } == "1 day, 1 hour" && say(63, .abbreviated) { $0.collapsesLargestUnit = true } == "63s")
+        // The sign is there also where the first unit is none, and only where something is left of what is negative.
+        let padded: (DateComponentsFormatter) -> Void = { $0.allowedUnits = [.hour, .minute, .second]; $0.zeroFormattingBehavior = .pad }
+        #expect(say(-5, .positional, "en_US", padded) == "-00:00:05" && say(-65, .positional, "en_US", padded) == "-00:01:05" && say(-3605, .positional, "en_US", padded) == "-01:00:05")
+        #expect(say(-5, .abbreviated, "en_US", padded) == "-0h 0m 5s" && say(-5, .positional) { $0.allowedUnits = [.hour, .minute]; $0.zeroFormattingBehavior = .pad } == "00:00")
+        #expect(say(129_600, .full) { $0.allowedUnits = .hour } == "36 hours")
+    }
+    @Test func colorsHaveNames() {
+        func name(_ color: SIMD4<Double>, _ locale: String = "en") -> String { _ColorNames.name(of: color, in: Locale(identifier: locale)) }
+        #expect(name([1, 0, 0, 1]) == "red" && name([0, 0, 1, 1]) == "blue" && name([1, 1, 0, 1]) == "yellow" && name([0, 0, 0, 1]) == "black" && name([1, 1, 1, 1]) == "white" && name([0, 0, 0, 0]) == "clear")
+        #expect(name([0, 0, 0.4, 1]) == "dark blue" && name([0, 0, 1, 1], "zh_CN") == "蓝色" && name([0.5, 0.5, 0.5, 1]) == "gray" && name([0.6, 0.35, 0.1, 1]) == "brown")
+    }
+    /// Lines of text follow each other as those of one text do, and keep their distance from all else.
+    @Test func textsBelowEachOther() {
+        func gap<V: View>(_ below: V) -> CGFloat {
+            let screen = Screen { VStack { Text(verbatim: "above").font(Self.ten); below } }
+            return (screen.boxes(.red).first ?? screen.text("below")).minY - screen.text("above").maxY
+        }
+        let text = Text(verbatim: "below").font(Self.ten)
+        #expect([gap(text), gap(text.frame(width: 90).foregroundStyle(.red))] == [0, 0])
+        #expect([gap(VStack { text; text }.fixedSize()), gap(HStack { text; Spacer() }), gap(Color.red.frame(height: 9))] == [0, 0, 8])
+        #expect([gap(Color.red.frame(height: 9)), gap(text.padding(.top, 3))] == [8, 11])
+        let row = Screen { HStack { Text(verbatim: "a").font(Self.ten); Text(verbatim: "b").font(Self.ten) } }
+        #expect(row.text("b").minX - row.text("a").maxX == 8)
+    }
+
+    /// A container keeps the distance that those in it want that stand at its edges, whichever way it is written.
+    @Test func containersPassOnHowFarTheirViewsWantToBe() {
+        func gap<V: View>(_ below: V) -> CGFloat {
+            let screen = Screen { VStack { Text(verbatim: "above").font(Self.ten); below.background(Color.green) } }
+            return screen.boxes(.green)[0].minY - screen.text("above").maxY
+        }
+        let text = Text(verbatim: "b").font(Self.ten), box = Color.red.frame(width: 9, height: 9)
+        func gaps<V: View>(_ content: V) -> [[CGFloat]] {
+            [[gap(VStack { content }), gap(VStackLayout() { content })], [gap(HStack { content }), gap(HStackLayout() { content }), gap(AnyLayout(HStackLayout()) { content })], [gap(ZStack { content }), gap(ZStackLayout() { content })]]
+        }
+        #expect(gaps(text) == [[0, 0], [0, 0, 0], [0, 0]])
+        #expect(gaps(box) == [[8, 8], [8, 8, 8], [8, 8]])
+        // Of a column only the first is at its top; in a row and in a pile all are.
+        #expect(gaps(Group { text; box }) == [[0, 0], [8, 8, 8], [8, 8]])
+        #expect(gaps(Group { box; text }) == [[8, 8], [8, 8, 8], [8, 8]])
+        #expect(gap(VStack { HStack { VStack { text; box }; text }; box }) == 0)
+        // And from below.
+        let turned = Screen { VStack { VStack { box; text }.background(Color.green); Text(verbatim: "last").font(Self.ten) } }
+        #expect(turned.text("last").minY == turned.boxes(.green)[0].maxY)
+    }
+
     @Test func oneKindOfTextStaysOneLabel() {
         let screen = Screen { (Text("a") + Text(verbatim: "b") + Text("c \(3)")).font(Self.ten) }
         #expect(screen.texts == ["abc 3"])
@@ -113,6 +175,60 @@ import Testing
         #expect(String(localized: resource) == "1 apple" && Text(resource).text == "1 apple")
     }
 
+    /// A string catalog, by the files that the tool makes of it.
+    @Test func theTextsOfACatalog() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("catalog-\(ProcessInfo.processInfo.processIdentifier).bundle")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func unit(_ text: String) -> [String: Any] { ["stringUnit": ["state": "translated", "value": text]] }
+        func plural(_ one: String, _ other: String) -> [String: Any] { ["variations": ["plural": ["one": unit(one), "other": unit(other)]]] }
+        let catalog: [String: Any] = ["sourceLanguage": "en", "version": "1.0", "strings": [
+            "Save": ["localizations": ["de": unit("Sichern")]],
+            "Only here": [:] as [String: Any],
+            "%@ has %lld files": ["localizations": ["en": plural("%@ has one file", "%@ has %lld files"), "de": plural("Eine Datei hat %@", "%2$lld Dateien hat %1$@")]],
+            "%lld of %lld": ["localizations": ["en": ["stringUnit": ["value": "%#@done@ in %#@all@"], "substitutions": [
+                "done": ["argNum": 1, "formatSpecifier": "lld"].merging(plural("%arg part", "%arg parts")) { $1 }, "all": ["argNum": 2, "formatSpecifier": "lld"].merging(plural("a box", "%arg boxes")) { $1 }] as [String: Any]]]],
+            "MY_TITLE": ["extractionState": "manual", "localizations": ["en": unit("The \"title\""), "de": unit("Der Titel")]],
+            "device": ["localizations": ["en": ["variations": ["device": ["iphone": unit("Tap"), "mac": unit("Click")]]]]],
+        ]]
+        let file = folder.appendingPathComponent("Localizable.xcstrings"), names = folder.appendingPathComponent("names.swift")
+        try JSONSerialization.data(withJSONObject: catalog).write(to: file)
+        let tool = Process()
+        tool.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        tool.arguments = ["python3", URL(fileURLWithPath: #filePath).appendingPathComponent("../../../tools/compile_strings.py").standardizedFileURL.path, folder.path, file.path, "--swift", names.path]
+        try tool.run()
+        tool.waitUntilExit()
+        #expect(tool.terminationStatus == 0)
+        let bundle = try #require(Bundle(url: folder))
+        func say(_ key: LocalizedStringKey, _ locale: String) -> String { var values = EnvironmentValues(); values.locale = Locale(identifier: locale); return Text(key, bundle: bundle).string(in: values) }
+        #expect(say("Save", "de_DE") == "Sichern" && say("Save", "en_US") == "Save" && say("Only here", "de") == "Only here")
+        #expect(say("\("Ann") has \(1) files", "en") == "Ann has one file" && say("\("Ann") has \(4) files", "en") == "Ann has 4 files")
+        #expect(say("\("Ann") has \(1) files", "de") == "Eine Datei hat Ann" && say("\("Ann") has \(4) files", "de") == "4 Dateien hat Ann")
+        // A reader whose language the app does not have gets that of its author.
+        #expect(say("MY_TITLE", "fr_FR") == "The \"title\"" && say("\(1) of \(3)", "fr") == "1 part in 3 boxes" && say("\(2) of \(1)", "de") == "2 parts in a box")
+        #expect(say("device", "en") == "Tap")
+        #expect(try String(contentsOf: names, encoding: .utf8).contains(#"static var myTitle: LocalizedStringResource { LocalizedStringResource("MY_TITLE", defaultValue: "The \"title\"", table: "Localizable") }"#))
+    }
+
+    @Test func measurementsAreWrittenAsARegionDoes() {
+        func say<U: Dimension>(_ value: Double, _ unit: U, _ style: Measurement<U>.FormatStyle, _ locale: String) -> String { style.locale(Locale(identifier: locale)).format(Measurement(value: value, unit: unit)) }
+        #expect(say(1234.5, UnitArea.squareKilometers, .measurement(width: .abbreviated, usage: .asProvided), "en_US") == "1,234.5 km²")
+        #expect(say(1234.5, UnitArea.squareKilometers, .measurement(width: .abbreviated, usage: .asProvided), "zh_CN") == "1,234.5平方公里")
+        #expect(say(8848, UnitLength.meters, .measurement(width: .wide, usage: .asProvided), "de_DE") == "8.848 Meter")
+        #expect(say(100, UnitLength.kilometers, .measurement(width: .abbreviated, usage: .road), "en_US") == "62 mi" && say(100, UnitLength.kilometers, .measurement(width: .abbreviated, usage: .road), "zh_CN") == "100公里")
+        #expect(say(20, UnitTemperature.celsius, .measurement(width: .abbreviated, usage: .weather), "en_US") == "68°F" && say(20, UnitTemperature.celsius, .measurement(width: .narrow, hidesScaleName: true), "en_US") == "68°")
+        #expect(say(-1234.567, UnitLength.meters, .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(1))), "de_DE") == "-1.234,6 m")
+        #expect(say(3, UnitLength(symbol: "ell", converter: UnitConverterLinear(coefficient: 1.1)), .measurement(width: .wide), "en_US") == "3\u{A0}ell")
+        var environment = EnvironmentValues()
+        environment.locale = Locale(identifier: "zh_CN")
+        #expect(Text(Measurement(value: 5, unit: UnitLength.kilometers), format: .measurement(width: .abbreviated, usage: .asProvided)).string(in: environment) == "5公里")
+        // The library knows those of odd names too.
+        let units: [Measurement<Dimension>] = [UnitLength.fathoms, UnitPressure.inchesOfMercury, UnitVolume.metricCups, UnitFuelEfficiency.litersPer100Kilometers, UnitMass.stones, UnitArea.acres, UnitEnergy.kilowattHours, UnitAcceleration.gravity]
+            .map { Measurement(value: 2, unit: $0) }
+        #expect(units.map { $0.formatted(.measurement(width: .wide, usage: .asProvided).locale(Locale(identifier: "en_US"))) }
+            == ["2 fathoms", "2 inches of mercury", "2 metric cups", "2 liters per 100 kilometers", "2 stones", "2 acres", "2 kilowatt-hours", "2 g-force"])
+    }
+
     @Test func aResourceIsShownAsAKeyIs() {
         let screen = Screen { VStack { Text(LocalizedStringResource("**B** \(1234)")); Text(LocalizedStringResource("[a](https://a.b)")) } }
         #expect(screen.texts == ["B", " 1,234", "a"] && attribute(screen, "B", "font") as? String == "system-bold 17.0")
@@ -123,7 +239,7 @@ import Testing
         #expect(Text(LocalizedStringResource("\(1.5)")).string(in: german) == "1,500000")
         #expect(Text(LocalizedStringResource("some.key", defaultValue: "**x** \(2)")).string(in: german) == "x 2")
         #expect(Text("a \(LocalizedStringResource("**b**"))").string(in: german) == "a b")
-        #expect(String(localized: "\(Text("\(1.5)"))", locale: german.locale) == "1,500000")
+        #expect(String(localized: "\(1.5, format: .number)", locale: german.locale) == "1,5")
     }
 
     @Test func aTextIsReadWithItsPicturesOrAsItsAuthorSays() {
@@ -236,6 +352,15 @@ import Testing
         }
         #expect(["a", "b", "c", "d", "e"].map { attribute(screen, $0, "font") as? String } == ["system 23.0", "system 17.0", "Inter 46.0", "Inter 20.0", "system 19.0"])
         #expect(abs(screen.boxes(.red)[0].width - 10 * 23 / 17) < 0.01)
+    }
+
+    /// The older name of the same size, with cases of its own.
+    @Test func theSizeOfTextHasTwoNames() {
+        struct Named: View { @Environment(\.sizeCategory) private var size; var body: some View { Text(verbatim: "\(size) \(size.isAccessibilityCategory)") } }
+        #expect(Screen { Named().dynamicTypeSize(.accessibility2) }.texts == ["accessibilityLarge true"])
+        #expect(Screen { Named().environment(\.sizeCategory, .small) }.texts == ["small false"])
+        #expect(attribute(Screen { Text("a").environment(\.sizeCategory, .extraExtraExtraLarge) }, "a", "font") as? String == "system 23.0")
+        #expect(ContentSizeCategory.allCases.count == DynamicTypeSize.allCases.count && ContentSizeCategory.large < .accessibilityMedium)
     }
 
     @Test func picturesStandInTheText() {

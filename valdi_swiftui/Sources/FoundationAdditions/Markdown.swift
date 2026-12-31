@@ -1,14 +1,14 @@
 import Foundation
 
 /// What Markdown can say inside of a line: `*slanted*`, `**bold**`, `~~struck~~`, `` `code` ``, `[text](address)`, and an address by itself.
-struct InlineMarkdown {
-    struct Run: Equatable {
-        var text: String
-        var intent: InlinePresentationIntent
-        var link: String?
+package struct InlineMarkdown {
+    package struct Run: Equatable {
+        package var text: String
+        package var intent: InlinePresentationIntent
+        package var link: String?
     }
 
-    static func runs(of text: String) -> [Run] {
+    package static func runs(of text: String) -> [Run] {
         // Most texts have none of its signs.
         guard text.contains(where: { "*_`~[\\<".contains($0) }) || text.contains("://") else { return text.isEmpty ? [] : [Run(text: text, intent: [], link: nil)] }
         var parser = InlineMarkdown(characters: Array(text))

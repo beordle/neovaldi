@@ -58,7 +58,8 @@ enum class LineBreakStrategy {
     /**
      Line break will happen between words, between the characters of scripts
      written without spaces, and inside a word that is longer than a whole line,
-     so that all of the text has a place. What an editable text needs.
+     so that all of the text has a place. What a text does unless it is
+     told otherwise.
      */
     ByWordOrCharacter,
 };

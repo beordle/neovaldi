@@ -801,6 +801,8 @@ private:
                     bool notifyAssetHandler) const;
 
     Frame calculateScaledFrame() const;
+    /// The same of something in it, given in its own coordinates.
+    Frame calculateScaledFrame(const Frame& local) const;
     // Takes in account that a node counts its angle the other way around from right to left.
     float getDirectionDependentRotation() const;
     bool isScaledOrRotated() const;

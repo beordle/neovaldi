@@ -156,7 +156,12 @@ struct TabStack<Content: View>: ContainerView {
             let offered = ProposedViewSize(room.size), size = chosen.measure(offered), around = pass.safeArea
             container.size = room.size
             // The bar floats: a page's background goes on behind it.
-            pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
+            var blurs = around?.blurs ?? [.top: 0]
+            let isPainted = taken > 0 && look?.paint(in: environment) != nil
+            if isAbove, taken > 0 { blurs[.top] = isPainted ? nil : 0 }
+            // Below, what goes on under it and under what stands over it is seen as it is.
+            blurs[.bottom] = isPainted && !isAbove ? nil : blurs[.bottom].map { $0 + frame.maxY - room.maxY }
+            pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame, blurs: blurs)
             graph.hasLowSearch = false
             chosen.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
             pass.safeArea = around

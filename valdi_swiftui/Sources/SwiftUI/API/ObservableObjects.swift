@@ -1,4 +1,4 @@
-@_exported import Combine
+import Combine
 import Foundation
 
 /// Has the view evaluated again whenever its object says that it will change.

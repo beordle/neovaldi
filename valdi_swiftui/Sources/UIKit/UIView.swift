@@ -1,19 +1,13 @@
 import CoreGraphics
 
-@MainActor open class UIResponder: NSObject {
+@preconcurrency @MainActor open class UIResponder: NSObject {
     nonisolated public override init() {}
-}
-
-/// What shows a view.
-open class CALayer: NSObject {
-    var changed: () -> Void = {}
-    open var backgroundColor: CGColor? { didSet { if backgroundColor != oldValue { changed() } } }
-    open var cornerRadius: CGFloat = 0 { didSet { if cornerRadius != oldValue { changed() } } }
 }
 
 /// A view that a `UIViewRepresentable` brings in. It takes touches and shows its color, its subviews, and
 /// what a subclass draws into a picture of its own.
-@MainActor open class UIView: UIResponder {
+@preconcurrency @MainActor open class UIView: UIResponder {
+    public convenience override init() { self.init(frame: .zero) }
     public init(frame: CGRect) {
         self.frame = frame
         bounds = CGRect(origin: .zero, size: frame.size)
@@ -32,14 +26,24 @@ open class CALayer: NSObject {
     open var isHidden = false { didSet { if isHidden != oldValue { changed() } } }
     open var isOpaque = true
     open var backgroundColor: UIColor? {
-        get { layer.backgroundColor.map(UIColor.init(cgColor:)) }
-        set { layer.backgroundColor = newValue?.cgColor }
+        get { made?.color }
+        set { layer.color = newValue }
     }
-    public private(set) lazy var layer: CALayer = {
-        let layer = CALayer()
-        layer.changed = { [weak self] in MainActor.assumeIsolated { self?.changed() } }
+    /// The class of the layer that shows the view, for a view that is there to show one of its own kind.
+    open class var layerClass: AnyClass { CALayer.self }
+    open var layer: CALayer {
+        if let made { return made }
+        guard let kind = Self.layerClass as? CALayer.Type else { preconditionFailure("\(Self.layerClass) is no layer") }
+        let layer = kind.init()
+        layer.view = self
+        made = layer
         return layer
-    }()
+    }
+    private var made: CALayer?
+    /// Those in its layer, which are shown under its subviews.
+    public var _sublayers: [CALayer] { made?.sublayers ?? [] }
+    /// What its layer shows by itself.
+    public var _layerPicture: (id: UInt32, frame: CGRect, isMirrored: Bool)? { made?._picture }
 
     /// What shows the topmost view is told here that a view is another than it was shown as.
     public var _onChange: () -> Void = {}
@@ -54,6 +58,14 @@ open class CALayer: NSObject {
     open var isUserInteractionEnabled = true
 
     public private(set) weak var superview: UIView?
+    /// Where the window has the corner of a view that is in no other: what shows it says so.
+    public var _windowPlace: () -> CGPoint = { .zero }
+    /// Where the window has the corner of the view.
+    public var _windowCorner: CGPoint {
+        guard let superview else { return _windowPlace() }
+        let above = superview._windowCorner
+        return CGPoint(x: above.x + frame.minX - superview.bounds.minX, y: above.y + frame.minY - superview.bounds.minY)
+    }
     public private(set) var subviews: [UIView] = []
     open func addSubview(_ view: UIView) {
         view.removeFromSuperview()
@@ -123,6 +135,9 @@ open class CALayer: NSObject {
         above.changed()
     }
 
+    /// Puts the keyboard away. Only a window has text fields in it, those of SwiftUI: false for any other view.
+    @discardableResult open func endEditing(_ force: Bool) -> Bool { false }
+
     open var gestureRecognizers: [UIGestureRecognizer]? = []
     open func addGestureRecognizer(_ gestureRecognizer: UIGestureRecognizer) {
         gestureRecognizer.view?.removeGestureRecognizer(gestureRecognizer)
@@ -132,6 +147,24 @@ open class CALayer: NSObject {
     open func removeGestureRecognizer(_ gestureRecognizer: UIGestureRecognizer) {
         gestureRecognizers?.removeAll { $0 === gestureRecognizer }
         gestureRecognizer.view = nil
+    }
+
+    /// Draws the view and those in it into the picture that is being made, as large as `rect`. False where something is missing in it: of what lies in
+    /// a window or in a picture of its own only the engine knows the pixels.
+    @discardableResult open func drawHierarchy(in rect: CGRect, afterScreenUpdates afterUpdates: Bool) -> Bool {
+        guard let context = UIGraphicsImageRenderer.current.last, bounds.width > 0, bounds.height > 0 else { return false }
+        if afterUpdates { layoutIfNeeded() }
+        let (across, down) = (rect.width / bounds.width, rect.height / bounds.height)
+        if let color = backgroundColor?.cgColor {
+            context.setFillColor(CGColor(red: color.components![0], green: color.components![1], blue: color.components![2], alpha: color.alpha * alpha))
+            context.fill(rect)
+        }
+        var isWhole = _picture == nil && !(self is UIWindow) && layer.cornerRadius == 0
+        for view in subviews where !view.isHidden {
+            let place = CGRect(x: rect.minX + (view.frame.minX - bounds.minX) * across, y: rect.minY + (view.frame.minY - bounds.minY) * down, width: view.frame.width * across, height: view.frame.height * down)
+            if !view.drawHierarchy(in: place, afterScreenUpdates: false) { isWhole = false }
+        }
+        return isWhole
     }
 
     open func setNeedsDisplay() {
@@ -152,6 +185,7 @@ open class CALayer: NSObject {
             needsDisplay = false
             _draw(at: time)
         }
+        made?.display()
         subviews.forEach { $0._display(at: time) }
     }
 }
@@ -174,6 +208,14 @@ open class CALayer: NSObject {
     public static func _frame(at time: Double) {
         if let _renderer { _RendererThing.takeDropped().forEach(_renderer.drop) }
         shown.values.forEach { $0.view._display(at: time) }
+    }
+    /// Tells the pictures that are on the screen how many times larger than laid out they are seen, each by its number.
+    public static func _magnify(_ pictures: [UInt32: Double]) {
+        func tell(_ view: UIView) {
+            if let view = view as? UIImageView, let times = view._picture.flatMap({ pictures[$0] }) { view.magnification = CGFloat(times) }
+            view.subviews.forEach(tell)
+        }
+        shown.values.forEach { tell($0.view) }
     }
     /// Counts how often the renderer lost what it had been given.
     public private(set) static var _generation = 1

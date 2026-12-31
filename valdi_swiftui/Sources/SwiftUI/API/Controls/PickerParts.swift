@@ -11,8 +11,8 @@ struct PickerChoice {
 func plainTag(_ tag: AnyHashable) -> AnyHashable { (tag.base as? any OptionalTag)?.value ?? tag }
 private protocol OptionalTag { var value: AnyHashable? { get } }
 extension Optional: OptionalTag where Wrapped: Hashable { fileprivate var value: AnyHashable? { map { plainTag(AnyHashable($0)) } } }
-/// Without the titles of its sections.
-@MainActor func choices(_ items: [LayoutItem]) -> [LayoutItem] { items.filter { $0.tag() != nil } }
+/// Without the titles of its sections, which in a form and in a menu are one item each.
+@MainActor func choices(_ items: [LayoutItem]) -> [LayoutItem] { items.flatMap { ($0 as? SectionItem).map { choices($0.parts) } ?? ($0.tag() == nil ? [] : [$0]) } }
 
 /// The one of its views that is chosen.
 struct ChosenView<Content: View>: ContainerView {
@@ -20,7 +20,7 @@ struct ChosenView<Content: View>: ContainerView {
     let content: Content
     var body: Never { fatalError() }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem {
-        OverlapItem(node.graph) { [unowned node] in node.content.items.filter { node.view.choice.has($0) } }
+        OverlapItem(node.graph) { [unowned node] in choices(node.content.items).filter { node.view.choice.has($0) } }
     }
 }
 
@@ -32,8 +32,10 @@ struct Segments<Content: View>: ContainerView {
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { SegmentsItem(node) }
 }
 @MainActor private final class SegmentsItem<Content: View>: LayoutItem {
-    private var height: CGFloat { switch node.environment.controlSize { case .mini, .small: 28; case .regular: 32; case .large: 40; case .extraLarge: 50 } }
-    private let inset: CGFloat = 2
+    /// In place of the title of a bar it is a pane of glass, a little higher than the buttons beside it and as wide as its words need.
+    private var isGlass: Bool { node.environment.isInMiddleOfBar }
+    private var height: CGFloat { if isGlass { 48 } else { switch node.environment.controlSize { case .mini, .small: 28; case .regular: 32; case .large: 40; case .extraLarge: 50 } } }
+    private var inset: CGFloat { isGlass ? 4 : 2 }
     private unowned let node: ContainerNode<Segments<Content>>
     init(_ node: ContainerNode<Segments<Content>>) {
         self.node = node
@@ -42,21 +44,27 @@ struct Segments<Content: View>: ContainerView {
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let items = choices(node.content.items)
         let widest = items.map { $0.measure(.unspecified).width }.max() ?? 0
-        return CGSize(width: proposal.width.map { max($0, 0) } ?? (widest + 24) * CGFloat(items.count), height: height)
+        let ideal = (widest + (isGlass ? 18 : 24)) * CGFloat(items.count)
+        return CGSize(width: proposal.width.map { max(isGlass ? min($0, ideal) : $0, 0) } ?? ideal, height: height)
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let items = choices(node.content.items), environment = node.environment
         guard !items.isEmpty else { return }
         let each = frame.width / CGFloat(items.count)
-        pass.add(elementID("track"), "view", frame, [
-            "background": .string(Color.faintFill.resolved(in: environment).css), "borderRadius": .number(Double(height / 2)), "squircleN": .number(4),
+        var ground: [String: AttributeValue] = ["background": .string(Color.faintFill.resolved(in: environment).css)], thumb: [String: AttributeValue] = [
+            "background": .string(Color.thumb.resolved(in: environment).css), "boxShadow": .string("0 2 6 rgba(0, 0, 0, 0.12)"),
+        ]
+        if isGlass, case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint {
+            (ground, thumb) = (glass.attributes, ["background": .string(Color.tabThumb.resolved(in: environment).css)])
+        }
+        pass.add(elementID("track"), isGlass ? "LiquidGlassView" : "view", frame, ground.merging([
+            "borderRadius": .number(Double(height / 2)), "squircleN": .number(4),
             "opacity": .number(environment.isEnabled ? 1 : 0.5), "accessibilityCategory": .string("radio-group"), "accessibilityLabel": .string(node.view.name),
-        ]) { track in
+        ]) { $1 }) { track in
             if let index = items.firstIndex(where: node.view.choice.has) {
-                track.add(elementID("thumb"), "view", CGRect(x: CGFloat(index) * each + inset, y: inset, width: each - 2 * inset, height: height - 2 * inset), [
-                    "background": .string(Color.thumb.resolved(in: environment).css), "borderRadius": .number(Double(height / 2 - inset)), "squircleN": .number(4),
-                    "boxShadow": .string("0 2 6 rgba(0, 0, 0, 0.12)"),
-                ])
+                track.add(elementID("thumb"), "view", CGRect(x: CGFloat(index) * each + inset, y: inset, width: each - 2 * inset, height: height - 2 * inset), thumb.merging([
+                    "borderRadius": .number(Double(height / 2 - inset)), "squircleN": .number(4),
+                ]) { $1 })
             }
             for (index, item) in items.enumerated() {
                 let offered = ProposedViewSize(width: max(each - 12, 0), height: height), size = item.measure(offered)

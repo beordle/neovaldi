@@ -134,7 +134,7 @@ private struct Searchable: ViewModifier {
     @State private var proposals = Proposals()
     @FocusState private var isFocused: Bool
     @Environment(\.searchSettings) private var settings
-    @Environment(\.stack) private var stack
+    @Environment(\.isOnPage) private var isOnPage
     @Environment(\.searchTab) private var searchTab
     @Environment(\.searchScope) private var scope
     nonisolated init(_ text: Binding<String>, _ given: Binding<Bool>?, _ placement: SearchFieldPlacement, _ prompt: String) {
@@ -150,9 +150,9 @@ private struct Searchable: ViewModifier {
             (values.isSearching, values.searchText) = state
             values.dismissSearch = DismissSearchAction(action: close)
             values.searchSettings = SearchSettings()
-            values.searchSlot = values.stack == nil ? slot : nil
+            values.searchSlot = values.isOnPage ? nil : slot
         })
-        .modifier(SearchModifier(place: placement.place, isSearching: isSearching, keepsBar: settings.keepsBar, isMinimized: settings.isMinimized && !isSearching, hasScopes: showsScopes, isInStack: stack != nil, slot: slot, proposals: proposals,
+        .modifier(SearchModifier(place: placement.place, isSearching: isSearching, keepsBar: settings.keepsBar, isMinimized: settings.isMinimized && !isSearching, hasScopes: showsScopes, isInStack: isOnPage, slot: slot, proposals: proposals,
                                  suggestions: suggests ? AnyView(suggestions(tokens.suggested)) : nil) { onGlass in
             AnyView(VStack(spacing: 0) {
                 field.environment(\.searchIsOnGlass, onGlass)
@@ -220,6 +220,8 @@ private struct SearchModifier: PrimitiveModifier {
         let item = hints.item(view, .center, node)
         return modifier.proposals.isEmpty ? nil : item
     }
+    /// Whether the suggestions are shown here, and not by the bar of a stack.
+    private var covers: Bool { (modifier.isInStack || !inner.barTraits.isStack) && suggestions != nil }
     override var barTraits: BarTraits {
         var traits = inner.barTraits
         if modifier.isInStack { traits.search = search }
@@ -234,15 +236,15 @@ private struct SearchModifier: PrimitiveModifier {
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         leave()
         let size = inner.measure(inside(proposal))
-        return CGSize(width: size.width, height: size.height + height)
+        // The suggestions take all the room that there is, however little what they lie over does.
+        let room = covers ? proposal.replacingUnspecifiedDimensions(by: .zero) : .zero
+        return CGSize(width: max(size.width, room.width), height: max(size.height + height, room.height))
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         leave()
-        inner.render(CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height), inside(proposal), &pass)
-        if modifier.isInStack || !inner.barTraits.isStack, let suggestions {
-            let place = CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height)
-            suggestions.render(place, ProposedViewSize(place.size), &pass)
-        }
+        let below = CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height), size = covers ? inner.measure(inside(proposal)) : below.size
+        inner.render(CGRect(x: below.midX - size.width / 2, y: below.midY - size.height / 2, width: size.width, height: size.height), inside(proposal), &pass)
+        if covers, let suggestions { suggestions.render(below, ProposedViewSize(below.size), &pass) }
         guard !isInBar else { return }
         let place = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height)
         side.item(modifier.field(false), .top, node, token: false).render(place, ProposedViewSize(place.size), &pass)
@@ -277,13 +279,13 @@ private struct SearchField: View {
                     Button { text.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").imageScale(.small).foregroundStyle(Color.secondary) }.accessibilityLabel(isChinese ? "清除" : "Clear")
                 }
             }
-            .padding(.horizontal, 12).frame(height: 44).modifier(FieldPane(isGlass: isOnGlass))
+            .padding(.horizontal, 12).frame(minHeight: 44, maxHeight: isOnGlass ? .infinity : 44).modifier(FieldPane(isGlass: isOnGlass))
             if isSearching {
                 Button(action: close) { Image(systemName: "xmark").font(.system(size: 17, weight: .medium)).foregroundStyle(Color.primary).frame(width: 44, height: 44).modifier(FieldPane(isGlass: isOnGlass)) }
                     .buttonStyle(.plain).accessibilityLabel(isChinese ? "取消" : "Cancel")
             }
         }
-        .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: isOnGlass ? 44 : SearchTraits.height, alignment: .top)
+        .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: isOnGlass ? 44 : SearchTraits.height, maxHeight: isOnGlass ? .infinity : nil, alignment: .top)
     }
 }
 private struct FieldPane: ViewModifier {
@@ -421,6 +423,6 @@ private struct SearchCompletion: ViewModifier {
     let completion: String
     @Environment(\.completeSearch) private var complete
     func body(content: Content) -> some View {
-        content.frame(maxWidth: .infinity, alignment: .leading).modifier(RowModifier(part: .tap(complete.map { complete in { complete(completion) } }, value: nil)))
+        content.frame(maxWidth: .infinity, alignment: .leading).modifier(RowModifier(part: .tap(complete.map { complete in { complete(completion) } }, value: nil, isOpen: false)))
     }
 }

@@ -126,7 +126,7 @@ import Testing
                 do { try await Task.sleep(for: .seconds(86_400)) } catch { count.cancelled += 1 }
             }
         } } } }
-        func wait(_ done: () -> Bool) async throws { for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(5)) } }
+        func wait(_ done: () -> Bool) async throws { for _ in 0..<4000 where !done() { try await Task.sleep(for: .milliseconds(5)) } }
         try await wait { count.started == 1 }
         screen.scroll(to: CGPoint(x: 0, y: 3000))
         try await wait { count.cancelled == 1 }

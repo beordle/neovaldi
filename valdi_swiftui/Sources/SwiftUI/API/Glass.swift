@@ -12,6 +12,12 @@ struct GlassPaint: Equatable {
     /// How the edge bends the light. None of it is a flat pane.
     var bevel = 0.0, refraction = 0.0, rim = 0.0
     var hasShadow = false
+    /// In light colors the light along the edge is lost on a white ground, so there glass is told from what is behind it by a thin
+    /// shadow all around, and its colors are richer.
+    var isBright = false
+
+    /// The rim also darkens the sides, which in light colors are not darker than the rest of the outline by much.
+    static let brightRim = 0.4
 
     var attributes: [String: AttributeValue] {
         var attributes: [String: AttributeValue] = [
@@ -19,6 +25,16 @@ struct GlassPaint: Equatable {
             "refractStrength": .number(refraction), "rimIntensity": .number(rim), "hasShadow": .bool(hasShadow),
         ]
         attributes["innerShadowStrength"] = .number(0)
+        if isBright {
+            attributes["saturation"] = .number(1.45)
+            // Over other things a pane also throws a wide shadow, and has a fine line along its edge.
+            if hasShadow {
+                attributes.merge(["hasShadow": .bool(false), "boxShadow": .string("0 9 17 rgba(0, 0, 0, 0.125)"), "borderWidth": .number(0.333), "borderColor": .string("rgba(0, 0, 0, 0.18)")]) { $1 }
+            } else {
+                attributes.merge(["hasShadow": .bool(true), "shadowBlur": .number(1), "shadowOffsetY": .number(0), "shadowColor": .string("rgba(0, 0, 0, 0.27)"),
+                                  "borderWidth": .number(0.667), "borderColor": .string("rgba(255, 255, 255, 0.33)")]) { $1 }
+            }
+        }
         if bevel == 0 { attributes["edrSpecularGain"] = .number(0) }
         if opacity < 1 { attributes["opacity"] = .number(opacity) }
         return attributes
@@ -67,11 +83,11 @@ struct GlassStyle: ShapeStyle {
         let isDark = environment.colorScheme == .dark
         // Under something that dims the window it is a flat pane: no light along its edge, and a little less of its own.
         let isFlat = environment.isTintDimmed
-        let base = isFlat && isDark && !glass.isClear ? Color(white: 1, opacity: 0.09) : isDark ? Color(white: 1, opacity: glass.isClear ? 0.04 : 0.125) : Color(white: 1, opacity: glass.isClear ? 0.12 : 0.62)
-        let tint = glass.color.map { $0.opacity(glass.isClear ? 0.35 : glass.isDense ? 0.88 : 0.7) } ?? base
+        let base = isFlat && isDark && !glass.isClear ? Color(white: 1, opacity: 0.09) : isDark ? Color(white: 1, opacity: glass.isClear ? 0.04 : 0.125) : Color(white: glass.isClear ? 1 : 0.985, opacity: glass.isClear ? 0.12 : 0.58)
+        let tint = glass.color.map { $0.opacity(glass.isClear ? 0.35 : glass.isDense ? isDark ? 0.88 : 0.97 : 0.7) } ?? base
         let isPressed = glass.isInteractive && environment.isPressed
         return _ResolvedStyle(paint: .glass(GlassPaint(tint: tint.resolved(in: environment), blur: glass.isClear ? 0.4 : GlassPaint.blur(ofPoints: 5, environment), bevel: isFlat ? 0 : 20,
-                                                       refraction: isFlat ? 0 : isPressed ? 30 : 22, rim: isFlat ? 0 : isPressed ? 1.3 : 1)))
+                                                       refraction: isFlat ? 0 : isPressed ? 30 : 22, rim: isFlat ? 0 : (isPressed ? 1.3 : 1) * (isDark ? 1 : GlassPaint.brightRim), isBright: !isDark && !isFlat)))
     }
 }
 private enum IsPressedKey: EnvironmentKey { static let defaultValue = false }

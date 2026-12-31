@@ -166,6 +166,7 @@
 import SwiftFoundation
 #else
 import Foundation
+import RunLoops
 #endif
 import Dispatch
 

@@ -8,6 +8,8 @@ import Foundation
     var environment: EnvironmentValues
     /// Whether the view stands beside those of its parent, as a background does.
     var isApart = false
+    /// How deep the parent counts as, if not as deep as it is.
+    var depth: Int?
 
     func child(of node: _ViewNode, _ environment: EnvironmentValues? = nil) -> _NodeContext {
         _NodeContext(graph: graph, parent: node, environment: environment ?? node.environment)
@@ -46,7 +48,7 @@ import Foundation
     init(_ context: _NodeContext) {
         graph = context.graph
         parent = context.parent
-        depth = (context.parent?.depth ?? 0) + 1
+        depth = (context.depth ?? context.parent?.depth ?? 0) + 1
         isApart = context.isApart
         environment = context.environment
         order = graph.nextOrder()
@@ -67,6 +69,8 @@ import Foundation
     var sides: [ObjectIdentifier: _ViewNode] = [:]
     /// How often it was evaluated: what was worked out from its view still holds while this stays the same.
     fileprivate(set) var evaluations = 0
+    /// The same, with those of what is in it that were not a part of its own.
+    fileprivate(set) var evaluationsInside = 0
     /// For what is sized by the scroll view, the page or the window that it is in.
     var container: LayoutContainer?
     final var nearestContainer: LayoutContainer {
@@ -315,7 +319,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     /// The element that was tapped last, and where it was: what is presented comes from there.
     var lastTouch: (element: UInt32, place: CGRect)?
     var isWindowCovered: Bool {
-        presented.contains { if case .menu = $0.presentation.kind { false } else { !$0.node.isLeftOut && !$0.letsThrough } }
+        presented.contains { !$0.node.isLeftOut && $0.shades }
     }
     private(set) lazy var drags = Drags(self)
     /// Whether a text field has the focus.
@@ -358,6 +362,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
         step?.nodes[ObjectIdentifier(node)] = nil
         moments.nodes[ObjectIdentifier(node)] = nil
         node.evaluations += 1
+        node.evaluationsInside += 1
         evaluations += 1
         invalidateLayout()
         Self.evaluating.append(node)
@@ -453,6 +458,11 @@ final class CompositeNode<V: View>: _TypedNode<V> {
         return lastOrder
     }
 
+    /// What the keys do in all of the app, whatever it shows.
+    var commands: [(keys: KeyboardShortcut, perform: () -> Void)] = []
+    /// Where the pointer was last seen in the window, and who is told while it moves over them.
+    var pointer = CGPoint.zero
+    var hovering: [ObjectIdentifier: (CGPoint) -> Void] = [:]
     /// What the views around the field with the focus say to the rest of the app.
     let focusedContents = FocusedContents()
     func setEditingText(_ isEditing: Bool, in field: _ViewNode) {
@@ -535,6 +545,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
             var inside = node
             while let parent = inside.parent {
                 parent.childChanged(inside)
+                parent.evaluationsInside += 1
                 inside = parent
             }
         }

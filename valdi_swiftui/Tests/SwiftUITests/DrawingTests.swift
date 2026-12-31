@@ -24,6 +24,15 @@ import Testing
         #expect(css(Color.red.opacity(0.5)) == css(AnyShapeStyle(Color.red).opacity(0.5)))
         #expect(css(LinearGradient(colors: [.black, .white], startPoint: .top, endPoint: .bottom).opacity(0.5)).contains("0.5)"))
     }
+    @Test func anglesAreReckonedWith() {
+        var angle = Angle.degrees(30) + .degrees(20)
+        angle += .degrees(10)
+        angle -= .degrees(40)
+        #expect(abs(angle.degrees - 20) < 1e-9 && abs((-angle).degrees + 20) < 1e-9 && abs((.zero - angle).magnitude - angle.radians) < 1e-9)
+        angle *= 3
+        angle /= 2
+        #expect(abs(angle.degrees - 30) < 1e-9 && angle * 2 / 4 < angle)
+    }
     @Test func huesAreColors() {
         #expect(Color(hue: 1.0 / 3, saturation: 1, brightness: 1).resolved(in: environment) == Color(red: 0, green: 1, blue: 0).resolved(in: environment))
         #expect(Color(hue: 0, saturation: 0, brightness: 0.5).resolved(in: environment) == Color(white: 0.5).resolved(in: environment))
@@ -60,6 +69,49 @@ import Testing
         let screen = Screen { Path(CGRect(x: 0, y: 0, width: 10, height: 10)).fill(.red, style: FillStyle(eoFill: true)).frame(width: 40, height: 40) }
         let shape = screen.all.first { $0.name == "shape" }!
         #expect(shape.place.size == CGSize(width: 40, height: 40) && shape.attributes["fillRule"] as? String == "evenodd")
+    }
+    /// A view of the engine is sharp at any size, where a large path is drawn coarser.
+    @Test func boxesInOnePathAreViews() {
+        func drawn(_ color: Color, _ boxes: [CGRect]) -> [RecordingBackend.Node] {
+            let screen = Screen { Path { path in boxes.forEach { path.addRect($0) } }.fill(color).frame(width: 400, height: 40) }
+            return screen.all.filter { $0.attributes["background"] as? String == color.resolved(in: EnvironmentValues()).css || $0.name == "shape" }
+        }
+        let apart = [CGRect(x: 0, y: 0, width: 10, height: 40), CGRect(x: 380, y: 0, width: 10, height: 40)], meeting = [CGRect(x: 0, y: 0, width: 100, height: 40), CGRect(x: 50, y: 0, width: 100, height: 40)]
+        let two = drawn(.red.opacity(0.5), apart)
+        #expect(two.map(\.name) == ["view", "view"] && two[1].place.minX - two[0].place.minX == 380 && two.allSatisfy { $0.place.size == apart[0].size })
+        #expect(drawn(.red, meeting).map(\.name) == ["view", "view"])
+        // Where both lie over each other it would be darker.
+        #expect(drawn(.red.opacity(0.5), meeting).map(\.name) == ["shape"])
+    }
+    /// So many that views would take their time are one picture, also where they lie over each other; and so is a path with more edges than the engine asks quickly.
+    @Test func thousandsOfBoxesAreOnePicture() {
+        func drawn(_ color: Color = .red, _ add: @escaping (inout Path) -> Void) -> [RecordingBackend.Node] {
+            Screen(CGSize(width: 400, height: 400)) { Path(add).fill(color).frame(width: 320, height: 400) }.all.filter { ["shape", "ExternalTextureView"].contains($0.name) || $0.attributes["background"] as? String == color.resolved(in: EnvironmentValues()).css }
+        }
+        func dots(_ count: Int) -> (inout Path) -> Void { { path in (0..<count).forEach { path.addEllipse(in: CGRect(x: 10 + CGFloat($0 % 80), y: 20 + CGFloat($0 / 80), width: 5, height: 5)) } } }
+        let many = drawn(.red, dots(3200))
+        #expect(many.map(\.name) == ["ExternalTextureView"] && many[0].place.size == CGSize(width: 84, height: 44))
+        #expect(drawn(.red, dots(1000)).count == 1000 && drawn(.red.opacity(0.5), dots(1000)).map(\.name) == ["ExternalTextureView"])
+        #expect(drawn { path in path.addLines((0..<500).map { CGPoint(x: CGFloat($0) / 2, y: $0 % 2 == 0 ? 10 : 90) }) }.map(\.name) == ["ExternalTextureView"])
+        #expect(drawn { path in path.addLines((0..<100).map { CGPoint(x: CGFloat($0) / 2, y: $0 % 2 == 0 ? 10 : 90) }) }.map(\.name) == ["shape"])
+    }
+    @Test func aPathAsPixels() {
+        /// How opaque each pixel is, from 0 to 255.
+        func rows(_ path: Path, isEvenOdd: Bool = false) -> [[UInt8]] {
+            let picture = PathPicture(path, .init(red: 1, green: 0, blue: 0, opacity: 1), isEvenOdd: isEvenOdd, scale: 1)!
+            guard case .file(let file) = picture.image._source else { return [] }
+            // After the head of the file, of its data and of the one block; a zero before each row.
+            let bytes = [UInt8](file)[(8 + 25 + 8 + 2 + 5)...], width = picture.image.width
+            return (0..<picture.image.height).map { row in (0..<width).map { bytes[bytes.startIndex + row * (width * 4 + 1) + 1 + $0 * 4 + 3] } }
+        }
+        #expect(rows(Path(CGRect(x: 0.5, y: 0, width: 2, height: 1.5))) == [[128, 255, 128], [64, 128, 64]])
+        let two = Path { $0.addRect(CGRect(x: 0, y: 0, width: 2, height: 1)); $0.addRect(CGRect(x: 1, y: 0, width: 2, height: 1)) }
+        #expect(rows(two) == [[255, 255, 255]] && rows(two, isEvenOdd: true) == [[255, 0, 255]])
+        let slope = rows(Path { $0.addLines([CGPoint(x: 0, y: 0), CGPoint(x: 4, y: 0), CGPoint(x: 0, y: 1)]) })[0]
+        #expect(zip(slope, [223, 159, 96, 32]).allSatisfy { abs(Int($0) - $1) <= 1 }, "\(slope)")
+        let circle = rows(Path(ellipseIn: CGRect(x: 0, y: 0, width: 20, height: 20)))
+        #expect(abs(circle.joined().reduce(0.0) { $0 + Double($1) / 255 } - 100 * .pi) < 1 && zip(circle.joined(), circle.reversed().joined()).allSatisfy { abs(Int($0) - Int($1)) <= 1 } && circle[10][10] == 255 && circle[0][0] == 0)
+        #expect(PathPicture(Path(CGRect(x: 0, y: 0, width: 5000, height: 10)), .clear, isEvenOdd: false, scale: 1) == nil)
     }
     @Test func aRotatedShapeHasItsPointsTurned() {
         let path = Rectangle().rotation(.degrees(90)).path(in: CGRect(x: 0, y: 0, width: 20, height: 10))

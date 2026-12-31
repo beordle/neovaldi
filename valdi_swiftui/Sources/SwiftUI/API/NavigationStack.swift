@@ -4,6 +4,8 @@ import Foundation
 public struct NavigationStack<Data, Root: View>: View {
     nonisolated(unsafe) let root: Root
     nonisolated(unsafe) let path: (@MainActor () -> PathAccess)?
+    /// The way to the next column, where each page of the stack is one of a column.
+    nonisolated(unsafe) var link: ColumnLink?
     @State private var own = NavigationPath()
     @State private var model = StackModel()
     @Environment(\.outerBack) private var outerBack
@@ -12,14 +14,18 @@ public struct NavigationStack<Data, Root: View>: View {
     public var body: some View {
         let path = path?() ?? PathAccess($own)
         if let column { column.path = path }
-        return BarredView(content: StackPage(view: root), path: path, model: model, outerBack: outerBack, search: searchSlot).modifier(PageScope())
-            .modifier(EnvironmentModifier(value: model) { ($0.stack, $0.columnLink, $0.columnStack, $0.outerBack, $0.searchSlot) = ($1, nil, nil, nil, nil) })
+        return BarredView(content: StackPage(view: root.modifier(SidebarToggleModifier())), path: path, model: model, outerBack: outerBack, search: searchSlot).modifier(PageScope())
+            .modifier(EnvironmentModifier(value: (model, link)) { values, column in
+                (values.stack, values.columnLink, values.columnStack, values.outerBack, values.searchSlot) = (column.0, nil, nil, nil, nil)
+                column.1?.lead(column.0, &values)
+            })
             .onAppear { column?.open(path) }
             .onDisappear { column?.path = nil }
     }
 }
 extension NavigationStack where Data == NavigationPath {
     nonisolated public init(@ViewBuilder root: () -> Root) { (self.root, path) = (root(), nil) }
+    nonisolated init(link: ColumnLink, @ViewBuilder root: () -> Root) { (self.root, path, self.link) = (root(), nil, link) }
     nonisolated public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) {
         nonisolated(unsafe) let path = path
         (self.root, self.path) = (root(), { PathAccess(path) })
@@ -160,7 +166,7 @@ struct DestinationModifier: PrimitiveModifier {
         }
         if side == nil { side = SideView() }
         let back = { [isPresented = modifier.isPresented] in withAnimation(.push) { isPresented.wrappedValue = false } }
-        traits.next = traits.next ?? (side!.item(StackPage(view: AnyView(page).modifier(PageScope()).modifier(PageEnvironment(back: back))), .center, node), back)
+        traits.next = traits.next ?? (side!.item(StackPage(view: AnyView(page).modifier(SidebarToggleModifier()).modifier(PageScope()).modifier(PageEnvironment(back: back))), .center, node), back)
         return traits
     }
     override func unmount() { side?.unmount() }

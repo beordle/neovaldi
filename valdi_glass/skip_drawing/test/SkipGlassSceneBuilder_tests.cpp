@@ -377,6 +377,31 @@ TEST_F(SkipGlassSceneBuilderTests, AClipTurnsWithItsLayer) {
     expectDrawnWhereTheLayerIs({{clip.x, clip.y, clip.w, clip.h}, clip.rotation}, card);
 }
 
+// What is just beyond the edge spreads over it; what is out of reach is not drawn.
+TEST_F(SkipGlassSceneBuilderTests, WhatIsBlurredIsCutOnceItIs) {
+    auto window = box(_content, 100, 100, 100, 100, Color::transparent());
+    window->setClipsToBounds(true);
+    auto soft = box(window, 0, 0, 400, 100, Color::transparent());
+    soft->optical().content_blur = 10.0f;
+    box(soft, 0, 0, 100, 100);
+    box(soft, 110, 0, 50, 100);
+    box(soft, 200, 0, 50, 100);
+
+    const auto scene = build();
+    ASSERT_EQ(2u, scene.quads.size());
+    ASSERT_EQ(1u, scene.group_looks.size());
+    const auto cut = scene.clip_bounds(scene.group_looks[0].clip_id);
+    EXPECT_FLOAT_EQ(100.0f, cut.x);
+    EXPECT_FLOAT_EQ(100.0f, cut.w);
+    const auto drawn = scene.clip_bounds(scene.quads[1].clip_id);
+    EXPECT_FLOAT_EQ(80.0f, drawn.x);
+    EXPECT_FLOAT_EQ(140.0f, drawn.w);
+
+    // Corners cannot be the cut of a picture: what is in it is cut by them as it is drawn.
+    window->setBorderRadius(BorderRadius::makeOval(20, false));
+    EXPECT_EQ(0u, build().group_looks.at(0).clip_id);
+}
+
 TEST_F(SkipGlassSceneBuilderTests, WhatATransformMovesIsCulledWhereItLands) {
     auto holder = box(_content, 0, 0, 400, 800, Color::transparent());
     box(holder, 0, 900, 50, 50);
@@ -671,8 +696,7 @@ TEST_F(SkipGlassSceneBuilderTests, AFlatPaneThatLetsNothingThroughIsAFill) {
     EXPECT_EQ(1, bodies());
 }
 
-// What scrolls is hidden under the words of a bar and fades below them, but not at the start of the content; the
-// indicator beside it stays whole.
+// What scrolls turns transparent at the edges that ask for it, but not at the start of the content.
 TEST_F(SkipGlassSceneBuilderTests, WhatScrollsFadesTowardsTheEdgeThatAsksForIt) {
     auto scroll = makeLayer<ScrollLayer>(_resources);
     scroll->setFrame(Rect::makeXYWH(10, 100, 300, 400));
@@ -681,7 +705,6 @@ TEST_F(SkipGlassSceneBuilderTests, WhatScrollsFadesTowardsTheEdgeThatAsksForIt) 
     box(scroll->getContentLayer(), 0, 0, 300, 2000);
     scroll->setFadingEdgeLength(20);
     scroll->setFadingEdgeEnd(false);
-    scroll->setFadingEdgeStartInset(30);
     const auto clip = [&](float offset) {
         scroll->setContentOffset(Point::make(0, offset), Vector::make(0, 0), false);
         const auto scene = build();
@@ -690,12 +713,10 @@ TEST_F(SkipGlassSceneBuilderTests, WhatScrollsFadesTowardsTheEdgeThatAsksForIt) 
     const auto start = clip(0);
     EXPECT_FLOAT_EQ(100.0f, start.y);
     EXPECT_FLOAT_EQ(0.0f, start.fade_top);
-    const auto half = clip(25);
-    EXPECT_FLOAT_EQ(115.0f, half.y);
-    EXPECT_FLOAT_EQ(10.0f, half.fade_top);
+    EXPECT_FLOAT_EQ(10.0f, clip(10).fade_top);
     const auto on = clip(500);
-    EXPECT_FLOAT_EQ(130.0f, on.y);
-    EXPECT_FLOAT_EQ(370.0f, on.h);
+    EXPECT_FLOAT_EQ(100.0f, on.y);
+    EXPECT_FLOAT_EQ(400.0f, on.h);
     EXPECT_FLOAT_EQ(20.0f, on.fade_top);
     EXPECT_FLOAT_EQ(0.0f, on.fade_bottom);
 }
@@ -1183,6 +1204,30 @@ TEST_F(SkipGlassSceneBuilderTests, AShapeIsFilledWithItsGradient) {
     EXPECT_NEAR(60.0f, g.y + g.line_y1, 0.01f);
 }
 
+// Where its layer stands on whole pixels, a pixel of the picture is one of the screen: it is neither squeezed nor drawn between two of them.
+TEST_F(SkipGlassSceneBuilderTests, aPathIsDrawnOnThePixelsOfTheScreen) {
+    auto shape = makeLayer<ShapeLayer>(_resources);
+    shape->setFrame(Rect::makeXYWH(20.5f, 32, 40, 40));
+    Path path;
+    path.moveTo(0.3f, 0.9f);
+    path.lineTo(33.3f, 0.9f);
+    path.lineTo(20, 27.7f);
+    path.close();
+    shape->setPath(std::move(path));
+    shape->setFillColor(Color::red());
+    _content->addChild(shape);
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.mono_sprites.size());
+    const auto& sprite = scene.mono_sprites[0];
+    for (const float edge : {sprite.x, sprite.y, sprite.w, sprite.h}) {
+        EXPECT_NEAR(std::round(edge * kDisplayScale), edge * kDisplayScale, 1e-3f);
+    }
+    EXPECT_LE(sprite.x, 20.5f + 0.3f - 1);
+    EXPECT_LE(sprite.y, 32 + 0.9f - 1);
+    EXPECT_GE(sprite.x + sprite.w, 20.5f + 33.3f + 1);
+    EXPECT_GE(sprite.y + sprite.h, 32 + 27.7f + 1);
+}
+
 // Two boxes, both clockwise, one in the other: all of it by the winding rule, a frame by the even-odd one.
 TEST_F(SkipGlassSceneBuilderTests, AShapeFilledEvenOddHasAHole) {
     auto shape = makeLayer<ShapeLayer>(_resources);
@@ -1210,6 +1255,62 @@ TEST_F(SkipGlassSceneBuilderTests, AShapeFilledEvenOddHasAHole) {
     EXPECT_EQ(std::make_pair(255, 255), covered());
     shape->setFillsEvenOdd(true);
     EXPECT_EQ(std::make_pair(0, 255), covered());
+}
+
+// The box of a scene has corners that are parts of circles: an ellipse is none, a circle and a capsule are.
+TEST_F(SkipGlassSceneBuilderTests, AnEllipseIsNoBoxWithRoundCorners) {
+    auto shape = makeLayer<ShapeLayer>(_resources);
+    shape->setFrame(Rect::makeXYWH(20, 20, 80, 40));
+    shape->setFillColor(Color::red());
+    _content->addChild(shape);
+    // How much of a place in the frame is covered, or -1 when it is drawn as a box.
+    const auto covered = [&](float x, float y, float width, float rx, float ry) {
+        Path path;
+        path.addRoundRect(Rect::makeXYWH(0, 0, width, 40), rx, ry, true);
+        shape->setPath(std::move(path));
+        const auto scene = build();
+        if (scene.mono_sprites.empty()) return -1;
+        const auto& sprite = scene.mono_sprites.at(0);
+        const float u = sprite.u0 + (sprite.u1 - sprite.u0) * (20 + x - sprite.x) / sprite.w;
+        const float v = sprite.v0 + (sprite.v1 - sprite.v0) * (20 + y - sprite.y) / sprite.h;
+        const auto size = valdi_glass::TextAtlas::kAtlasSize;
+        return static_cast<int>(_atlas.pixels()[static_cast<size_t>(v * size) * size + static_cast<size_t>(u * size)]);
+    };
+    EXPECT_EQ(-1, covered(0, 0, 40, 20, 20));
+    EXPECT_EQ(-1, covered(0, 0, 80, 20, 20));
+    EXPECT_EQ(255, covered(40, 3, 80, 40, 20));
+    // In a capsule this is well inside.
+    EXPECT_EQ(0, covered(8, 6, 80, 40, 20));
+}
+
+// A curve is cut into as many straight parts as its size needs: with a fixed number, a large one has visible corners.
+TEST_F(SkipGlassSceneBuilderTests, ACurveIsRoundInEverySize) {
+    auto shape = makeLayer<ShapeLayer>(_resources);
+    shape->setFillColor(Color::red());
+    _content->addChild(shape);
+    for (const float height : {12.0f, 60.0f, 240.0f, 480.0f}) {
+        const float width = height * 0.75f;
+        shape->setFrame(Rect::makeXYWH(4, 4, width, height));
+        Path path;
+        path.addRoundRect(Rect::makeXYWH(0, 0, width, height), width / 2, height / 2, true);
+        shape->setPath(std::move(path));
+        const auto scene = build();
+        ASSERT_EQ(1u, scene.mono_sprites.size());
+        const auto& sprite = scene.mono_sprites[0];
+        const auto size = valdi_glass::TextAtlas::kAtlasSize;
+        const auto left = static_cast<size_t>(std::lround(sprite.u0 * size)), right = static_cast<size_t>(std::lround(sprite.u1 * size));
+        const auto top = static_cast<size_t>(std::lround(sprite.v0 * size)), bottom = static_cast<size_t>(std::lround(sprite.v1 * size));
+        const float scale = static_cast<float>(bottom - top) / sprite.h;
+        // How much of each row is covered is as long as the ellipse is there. Its ends are nearly flat, and left out.
+        for (auto row = top; row < bottom; row++) {
+            const float y = (static_cast<float>(row - top) + 0.5f) / scale + sprite.y - 4;
+            const float away = 2 * y / height - 1;
+            if (std::fabs(away) > 0.8f) continue;
+            float covered = 0;
+            for (auto x = left; x < right; x++) covered += static_cast<float>(_atlas.pixels()[row * size + x]) / 255.0f;
+            EXPECT_NEAR(width * std::sqrt(1 - away * away) * scale, covered, 0.5f) << height << " at " << y;
+        }
+    }
 }
 
 // The spring of a blur swings past its end; the frame must not pay for a deeper capture then.

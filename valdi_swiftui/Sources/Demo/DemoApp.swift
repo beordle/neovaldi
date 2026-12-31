@@ -9,10 +9,11 @@ import UIKit
     }
     var body: some Scene {
         WindowGroup {
-            if LooksView.isAskedFor { LooksView() } else if let gallery = Gallery.asked { gallery.page } else if let specimen = Specimen.asked {
+            if LooksView.isAskedFor { LooksView() } else if LightLooksView.isAskedFor { LightLooksView() } else if let gallery = Gallery.asked { gallery.page } else if let specimen = Specimen.asked {
                 SpecimenView(specimen) { print("places \($0)") }
             } else { DemoTabs() }
         }
+        .commands { AssistedCommands() }
     }
 }
 

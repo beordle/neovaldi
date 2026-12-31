@@ -93,7 +93,7 @@ struct ButtonFace<Back: ShapeStyle>: ViewModifier {
     @Environment(\.buttonSizing) private var sizing
     @Environment(\.font) private var font
     func body(content: Content) -> some View {
-        let label = content.font(font ?? (size.isSmall ? .subheadline : .body)).fontWeight(size >= .large ? .semibold : nil).lineLimit(size.isSmall ? 1 : nil).multilineTextAlignment(.center)
+        let label = content.font(font ?? (size.isSmall ? .subheadline : .body)).fontWeight(size >= .large ? .semibold : nil).transformEnvironment(\.lineLimit) { if size.isSmall { $0 = 1 } }.multilineTextAlignment(.center)
         if shape == .circle { label.labelStyle(.iconOnly).padding(size.padding.height).modifier(SquareModifier()).background(back, in: Circle()) } else {
             label.frame(maxWidth: sizing == .flexible ? .infinity : nil).padding(.horizontal, size.padding.width).padding(.vertical, size.padding.height).background(back, in: shape.shape(size))
         }
@@ -110,8 +110,17 @@ struct RoleStyle: ShapeStyle {
         return role == .destructive ? Color.red._resolve(in: environment) : TintShapeStyle()._resolve(in: environment)
     }
 }
+/// What a button writes in: the style that the app has set around it, or else the usual one.
+private struct WritingStyle: ShapeStyle {
+    let usual: any ShapeStyle
+    init(_ usual: any ShapeStyle) { self.usual = usual }
+    func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
+        if !environment.isEnabled { return Color.tertiary._resolve(in: environment) }
+        return environment.foreground != nil && environment.foregroundLevels.isAsked ? ForegroundStyle()._resolve(in: environment) : usual._resolve(in: environment)
+    }
+}
 private struct BorderlessLook: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label.foregroundStyle(RoleStyle(role: configuration.role)).opacity(configuration.isPressed ? 0.4 : 1) }
+    func makeBody(configuration: Configuration) -> some View { configuration.label.foregroundStyle(WritingStyle(RoleStyle(role: configuration.role))).opacity(configuration.isPressed ? 0.4 : 1) }
 }
 private struct PlainLook: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
@@ -121,16 +130,16 @@ private struct BorderedLook: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.tint) private var tint
     func makeBody(configuration: Configuration) -> some View {
-        let back = !isEnabled ? AnyShapeStyle(Color.faintFill) : configuration.role == .destructive ? AnyShapeStyle(Color.red.opacity(0.15))
-            : tint.map { AnyShapeStyle($0.opacity(0.15)) } ?? AnyShapeStyle(Color.fill)
-        configuration.label.foregroundStyle(RoleStyle(role: configuration.role)).modifier(ButtonFace(back: back)).opacity(configuration.isPressed ? 0.6 : 1)
+        let back = configuration.role == .destructive ? AnyShapeStyle(Color.red.opacity(0.15))
+            : tint.map { AnyShapeStyle($0.opacity(0.15)) } ?? AnyShapeStyle(Color.faintFill)
+        configuration.label.foregroundStyle(WritingStyle(RoleStyle(role: configuration.role))).modifier(ButtonFace(back: isEnabled ? back : AnyShapeStyle(Color.faintFill))).opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 /// White on the color of its role; what cannot be pressed is only a trace of a button.
 private struct ProminentLook: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(isEnabled ? Color.white : Color.tertiary)
+        configuration.label.foregroundStyle(WritingStyle(Color.white))
             .modifier(ButtonFace(back: isEnabled ? AnyShapeStyle(RoleStyle(role: configuration.role)) : AnyShapeStyle(Color.faintFill))).opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
@@ -145,7 +154,7 @@ private struct GlassLook: ButtonStyle {
         let isFilled = isProminent && isEnabled, shape = environment.buttonBorderShape
         let color = RoleStyle(role: configuration.role)._resolve(in: environment).paint.color
         let glass = isFilled ? glass.tint(Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.opacity)).dense : glass
-        let label = configuration.label.foregroundStyle(!isEnabled ? Color.tertiary : isFilled ? .white : configuration.role == .destructive ? .red : .primary).modifier(ButtonFace(back: Color.clear))
+        let label = configuration.label.foregroundStyle(WritingStyle(isFilled ? Color.white : configuration.role == .destructive ? .red : .primary)).modifier(ButtonFace(back: Color.clear))
         if shape == .circle { label.glassEffect(glass.interactive(), in: Circle()).scaleEffect(configuration.isPressed ? 1.06 : 1) } else {
             label.glassEffect(glass.interactive(), in: shape.shape(size)).scaleEffect(configuration.isPressed ? 1.04 : 1)
         }

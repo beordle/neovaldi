@@ -8,6 +8,8 @@ import Testing
         let id: UInt32, name: String
         var attributes: [String: Any] = [:]
         var children: [Node] = []
+        /// What was said of it beside its attributes.
+        var details: String?
         weak var parent: Node?
         init(_ id: UInt32, _ name: String) { self.id = id; self.name = name }
         func number(_ name: String) -> CGFloat { CGFloat(attributes[name] as? Double ?? 0) }
@@ -18,6 +20,18 @@ import Testing
             // `left` counts from where a line begins.
             let around = parent.place, x = parent.isRightToLeft ? around.width - frame.maxX : frame.minX
             return CGRect(x: around.minX + x, y: around.minY + frame.minY, width: frame.width, height: frame.height)
+        }
+        /// Whether the engine tells a screen reader of it: not of what is ignored, and not of what is transparent unless its navigation is given.
+        var isRead: Bool {
+            var node = Optional(self)
+            while let one = node {
+                let navigation = one.attributes["accessibilityNavigation"] as? String
+                if navigation == "ignored" || navigation == nil && (one.attributes["opacity"] as? Double).map({ $0 <= 0 }) ?? false { return false }
+                // What is in one that is read as a whole is not read by itself.
+                if one !== self, navigation == "leaf" { return false }
+                node = one.parent
+            }
+            return true
         }
         var isRightToLeft: Bool { (attributes["direction"] as? String).map { $0 == "rtl" } ?? parent?.isRightToLeft ?? false }
         var all: [Node] { [self] + children.flatMap(\.all) }
@@ -35,11 +49,20 @@ import Testing
     func requestUpdate() { updatesAsked += 1 }
     private(set) var openedURLs: [URL] = []
     func openURL(_ url: URL) { openedURLs.append(url) }
+    private(set) var describedFields: [String] = []
+    func describeField(_ purpose: String) { describedFields.append(purpose) }
     /// What was asked for, and how the user answers.
     private(set) var asked: [(extensions: [String], allowsMultiple: Bool, answer: ([URL]) -> Void)] = []
     func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) { asked.append((extensions, allowsMultiple, completion)) }
     private(set) var handedOver: [(name: String, content: String, shares: Bool)] = []
     func handOver(_ file: URL, shares: Bool) { handedOver.append((file.lastPathComponent, (try? String(contentsOf: file, encoding: .utf8)) ?? "", shares)) }
+
+    /// What was said of an element beside its attributes.
+    private(set) var details: [UInt32: String] = [:]
+    func describe(_ element: UInt32, _ details: String?) {
+        self.details[element] = details
+        nodes[element]?.details = details
+    }
 
     /// Every character is half as wide as the font is high, and wraps at any character.
     func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure {
@@ -112,14 +135,37 @@ import Testing
     var isWatched = false
 }
 
+/// Whatever is gone from a window, or went with it, is held by nothing any more.
+@MainActor struct HeldViews {
+    private var before: () -> [_ViewNode] = { [] }
+    /// Asked after each step, when nothing is on its way.
+    mutating func problem(_ screen: Screen) -> String? {
+        defer { before = screen.watchedViews }
+        let held = before().filter { !$0.isMounted }
+        return held.first.map { "\(held.count) views are gone and still held, one a \(type(of: $0))" }
+    }
+    /// Closes a window.
+    static func problem(closing screen: inout Screen?) -> String? {
+        guard let views = screen?.watchedViews else { return nil }
+        screen = nil
+        return views().first.map { "The window is gone, and one of its views is held, a \(type(of: $0))" }
+    }
+}
+
 /// A view on a recording engine.
 @MainActor struct Screen {
     let backend = RecordingBackend()
     let clock = TestClock()
     let session: HostingSession
-    init<V: View>(_ size: CGSize = CGSize(width: 200, height: 400), @ViewBuilder _ view: @escaping () -> V) {
-        session = HostingSession(size: size, backend: backend, now: { [clock] in clock.time }) { view().environment(\.locale, Locale(identifier: "zh_CN")) }
+    init<V: View>(_ size: CGSize = CGSize(width: 200, height: 400), safeArea: EdgeInsets = EdgeInsets(), @ViewBuilder _ view: @escaping () -> V) {
+        session = HostingSession(size: size, safeArea: safeArea, backend: backend, now: { [clock] in clock.time }) { view().environment(\.locale, Locale(identifier: "zh_CN")) }
         session.update()
+    }
+    /// Asks later which of the views that are there now still are.
+    var watchedViews: () -> [_ViewNode] {
+        func weak(_ node: _ViewNode) -> [() -> _ViewNode?] { [{ [weak node] in node }] + (node.children + node.sides.values).flatMap(weak) }
+        let views = weak(session.root)
+        return { views.compactMap { $0() } }
     }
     var all: [RecordingBackend.Node] {
         if !clock.isWatched { settle() }

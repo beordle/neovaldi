@@ -173,7 +173,7 @@ iOS 宿主在 `ios/`（`NeoValdiMetalView`），展馆的 framework 是 `//valdi
 | 分叉防漂移 | `valdi_glass/tools/check_skip_drawing_drift.sh` | 是 | `skip_drawing/src/` 里的文件与 `tools/skip_drawing_drift.allowlist` 记录的一致：不得有与上游相同的副本，覆盖文件与上游的差的大小也在记录里，变了就报。有意改动分叉时用 `--update` 重写记录 |
 | 组件库类型 | `valdi_glass/tools/check_kit_types.sh` | 是 | `glass_kit` 与 `valdi_tsx_app` 的源码和规格通过类型检查，含 `noUnusedLocals` |
 | 组件库规格（node） | `valdi_glass/tools/run_kit_specs.sh` | 是 | `glass_kit/test/*.spec.ts` 与 `valdi_tsx_app/test/*.spec.ts`，几秒出结果 |
-| 网页的模块 | `node --test valdi_glass/tools/page_*_test.mjs` | 是 | 网页版 App 的文件系统、时区文件、画布的像素数 |
+| 网页的模块 | `node --test valdi_glass/tools/page_*_test.mjs` | 是 | 网页版 App 的文件和它们的保存、时区、按键、文字输入、页面的系统服务（相机、声音、设备、地图等），画布的像素数 |
 | 原生渲染器基准图 | `tools/ci/glass_native_golden.sh`；细节见 `tools/native_golden/README.md` | 是（默认的计划路径加保留层，两个档） | 固定场景经原生渲染器离屏渲染，与入库的记录比较；不经过 Bazel |
 | 展馆像素对比 | 见 `tools/visual/README.md` | 否 | 两份 `web/` 目录各截十个状态逐像素比较，用来证明一次重构没有改变画面；`emoji_input.js` 另查输入框里的表情（光标与退格不落在表情中间） |
 | Web 保留层 | `node valdi_glass/tools/web_retain_check.mjs <index.html 的地址>`（需要 Playwright，用法见文件头） | 否 | 同一串交互下，Web 合成器带保留层与每帧整帧重画（`?retain=0`）显示的像素相同 |

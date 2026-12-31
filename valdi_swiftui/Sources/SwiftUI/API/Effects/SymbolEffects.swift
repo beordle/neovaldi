@@ -31,6 +31,8 @@ public protocol SymbolEffect { var configuration: SymbolEffectConfiguration { ge
 public protocol DiscreteSymbolEffect {}
 /// Done for as long as it is on.
 public protocol IndefiniteSymbolEffect {}
+/// Done as a symbol comes or goes.
+public protocol TransitionSymbolEffect {}
 
 public struct BounceSymbolEffect: SymbolEffect, DiscreteSymbolEffect, IndefiniteSymbolEffect, Hashable, Sendable {
     private var isDown = false
@@ -107,25 +109,25 @@ public struct ScaleSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, Hashable,
     public var configuration: SymbolEffectConfiguration { .init(rest: SymbolPose(scale: scale)) }
 }
 /// It is there while the effect is off, and gone while it is on, however it goes; so are those that follow.
-public struct DisappearSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, Hashable, Sendable {
+public struct DisappearSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, TransitionSymbolEffect, Hashable, Sendable {
     private var scale = 0.6
     public var up: DisappearSymbolEffect { DisappearSymbolEffect(scale: 1.5) }
     public var down: DisappearSymbolEffect { DisappearSymbolEffect(scale: 0.6) }
     public var wholeSymbol: DisappearSymbolEffect { self }
     public var configuration: SymbolEffectConfiguration { .init(rest: SymbolPose(opacity: 0, scale: scale)) }
 }
-public struct AppearSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, Hashable, Sendable {
+public struct AppearSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, TransitionSymbolEffect, Hashable, Sendable {
     private var scale = 0.6
     public var up: AppearSymbolEffect { AppearSymbolEffect(scale: 0.6) }
     public var down: AppearSymbolEffect { AppearSymbolEffect(scale: 1.5) }
     public var wholeSymbol: AppearSymbolEffect { self }
     public var configuration: SymbolEffectConfiguration { .init(rest: SymbolPose(opacity: 0, scale: scale)) }
 }
-public struct DrawOnSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, Hashable, Sendable {
+public struct DrawOnSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, TransitionSymbolEffect, Hashable, Sendable {
     public var wholeSymbol: DrawOnSymbolEffect { self }
     public var configuration: SymbolEffectConfiguration { .init(rest: SymbolPose(drawn: 0)) }
 }
-public struct DrawOffSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, Hashable, Sendable {
+public struct DrawOffSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, TransitionSymbolEffect, Hashable, Sendable {
     public var wholeSymbol: DrawOffSymbolEffect { self }
     public var configuration: SymbolEffectConfiguration { .init(rest: SymbolPose(drawn: 0)) }
 }
@@ -208,6 +210,26 @@ private struct SymbolEffectModifier: ViewModifier {
             if options.delay > 0 { try? await Task.sleep(for: .seconds(options.delay)) }
             if Task.isCancelled { return }
         }
+    }
+}
+/// Brings and takes the symbols in a view by an effect. What else is in it is there at once.
+public struct SymbolEffectTransition: Transition {
+    private let pose: SymbolPose, options: SymbolEffectOptions
+    nonisolated public init<T: SymbolEffect & TransitionSymbolEffect>(effect: T, options: SymbolEffectOptions = .default) {
+        (pose, self.options) = (effect.configuration.rest ?? SymbolPose(), options)
+    }
+    nonisolated public func _animation(isInsertion: Bool) -> Animation? { .smooth(duration: 0.35 / max(options.rate, 0.01)) }
+    @MainActor @preconcurrency public func body(content: Content, phase: TransitionPhase) -> some View { content.modifier(SymbolPoseModifier(pose: phase.isIdentity ? SymbolPose() : pose)) }
+}
+private struct SymbolPoseModifier: ViewModifier {
+    let pose: SymbolPose
+    @Environment(\.symbolPose) private var around
+    func body(content: Content) -> some View { content.environment(\.symbolPose, around.map { $0.joined(with: pose) } ?? pose) }
+}
+extension Transition where Self == SymbolEffectTransition {
+    @MainActor @preconcurrency public static var symbolEffect: SymbolEffectTransition { SymbolEffectTransition(effect: .appear) }
+    @MainActor @preconcurrency public static func symbolEffect<T: SymbolEffect & TransitionSymbolEffect>(_ effect: T, options: SymbolEffectOptions = .default) -> SymbolEffectTransition {
+        SymbolEffectTransition(effect: effect, options: options)
     }
 }
 private struct SymbolTriggerModifier<U: Equatable>: ViewModifier {

@@ -44,7 +44,7 @@ enum TextVerticalAlignment { TextVerticalAlignmentTop, TextVerticalAlignmentCent
 
 /** What laying out text that can be edited asks for, beyond how the text looks. */
 struct TextEditingLayoutOptions {
-    LineBreakStrategy lineBreakStrategy = LineBreakStrategy::ByWord;
+    LineBreakStrategy lineBreakStrategy = LineBreakStrategy::ByWordOrCharacter;
     bool includeCaretMap = false;
 };
 

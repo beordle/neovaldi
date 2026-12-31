@@ -9,6 +9,9 @@ public struct AccessibilityTraits: SetAlgebra, Sendable {
     public static let isKeyboardKey = AccessibilityTraits(bit: 6), isToggle = AccessibilityTraits(bit: 7), isTabBar = AccessibilityTraits(bit: 8)
     /// What is behind it is not read.
     public static let isModal = AccessibilityTraits(bit: 9)
+    /// Its value changes all the time, so it has to be asked for whenever it is read. That is so of every value here: what a screen
+    /// reader reads is brought up to date with each frame.
+    public static let updatesFrequently = AccessibilityTraits(bit: 10)
 
     public func contains(_ member: AccessibilityTraits) -> Bool { bits & member.bits == member.bits }
     @discardableResult public mutating func insert(_ newMember: AccessibilityTraits) -> (inserted: Bool, memberAfterInsert: AccessibilityTraits) {
@@ -47,6 +50,8 @@ public struct AccessibilityChildBehavior: Hashable, Sendable {
 public struct AccessibilityAttachmentModifier: ViewModifier {
     enum Statement: Equatable {
         case attribute(String, AttributeValue), text(String, Text), adds(AccessibilityTraits), removes(AccessibilityTraits), hidden(Bool), group(AccessibilityChildBehavior)
+        case heading(AccessibilityHeadingLevel), inputLabels([Text]), custom(AccessibilityCustomContentKey, Text?, isImportant: Bool), responds(Bool), activationPoint(ActivationPoint)
+        case action(AccessibilityActionKind, Handler<() -> Void>), adjusts(Handler<(AccessibilityAdjustmentDirection) -> Void>), focus(Handler<FocusLink>), chart(ChartTable)
     }
     var statements: [Statement]
     nonisolated init(_ statement: Statement?) { statements = statement.map { [$0] } ?? [] }
@@ -56,7 +61,7 @@ extension AccessibilityAttachmentModifier: PrimitiveModifier, Equatable {
 }
 @MainActor private final class AccessibilityItem: ModifierItem<AccessibilityAttachmentModifier> {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        var said: [String: AttributeValue] = [:], unsaid: [(String, AttributeValue)] = []
+        var said: [String: AttributeValue] = [:], unsaid: [(String, AttributeValue)] = [], details = SpokenDetails()
         for statement in modifier.statements {
             switch statement {
             case .attribute(let name, let value): said[name] = value
@@ -73,19 +78,44 @@ extension AccessibilityAttachmentModifier: PrimitiveModifier, Equatable {
                 if !isHidden { unsaid.append(("accessibilityNavigation", .string("ignored"))) }
             case .group(let children):
                 wrap(frame, proposal, &pass, ["accessibilityNavigation": .string(children == .contain ? "group" : "leaf")])
-                if children == .combine, let text = pass.elements.last?.spokenText { pass.elements[pass.elements.count - 1].attributes["accessibilityLabel"] = .string(text) }
+                if children == .combine { pass.elements[pass.elements.count - 1].combine() }
                 return
+            case .heading(let level): details.level = level.number
+            case .inputLabels(let labels): details.inputLabels = labels.map { $0.spoken(in: node.environment) }
+            case .custom(let key, let value, let isImportant):
+                details.notes.removeAll { $0.id == key.id }
+                if let value { details.notes.append(SpokenDetails.Note(id: key.id, label: key.label.spoken(in: node.environment), value: value.spoken(in: node.environment), isImportant: isImportant)) }
+            case .responds(let responds): details.responds = responds
+            case .activationPoint(let point): details.point = point.place(in: frame.size)
+            case .action(let kind, let action):
+                switch kind.kind {
+                case .default: details.activate = action.call
+                case .escape: details.escape = action.call
+                case .magicTap: details.actions.append((node.environment.locale.identifier.hasPrefix("zh") ? "主要操作" : "Main Action", action.call))
+                case .named(let name): details.actions.append((name.spoken(in: node.environment), action.call))
+                }
+            case .adjusts(let action): details.adjust = action.call
+            case .focus(let link): details.focus.append(link.call)
+            case .chart(let table):
+                details.chart = table
+                if let title = table.title, said["accessibilityLabel"] == nil { said["accessibilityLabel"] = .string(title) }
             }
         }
-        let last = pass.elements.count
+        if !node.environment.isEnabled { details.goOutOfUse() }
+        // From everything in the view, not only from the one thing in it that is a control.
+        let last = pass.elements.count, escape = details.escape
+        details.escape = nil
+        defer { if escape != nil { pass.elements[last].details.escape = escape } }
         guard said["accessibilityCategory"] != nil else {
             // Said of a control, it is the control that says it.
             wrap(frame, proposal, &pass, [:])
-            pass.elements[last].describe(said, removing: unsaid)
+            pass.elements[last].describe(said, removing: unsaid, details)
             return
         }
         wrap(frame, proposal, &pass, said)
         if !node.environment.isEnabled { pass.elements[last].attributes["accessibilityStateDisabled"] = .bool(true) }
+        pass.elements[last].details.add(details)
+        pass.elements[last].takeRole(isDisabled: !node.environment.isEnabled)
         // A control without a name of its own is called what is in it.
         if said["accessibilityLabel"] == nil, let name = pass.elements[last].controlName { pass.elements[last].attributes["accessibilityLabel"] = .string(name) }
         // What is in a control is read as the control, so what the app calls that is what it calls this.
@@ -100,7 +130,7 @@ extension View {
         modifier.statements = attributes.map { .attribute($0, $1) }
         return self.modifier(modifier)
     }
-    nonisolated private func saying(_ statement: AccessibilityAttachmentModifier.Statement, _ isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
+    nonisolated func saying(_ statement: AccessibilityAttachmentModifier.Statement, _ isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
         modifier(AccessibilityAttachmentModifier(isEnabled ? statement : nil))
     }
     nonisolated public func accessibilityLabel(_ label: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { saying(.text("accessibilityLabel", label)) }
@@ -156,7 +186,7 @@ extension View {
 }
 
 extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
-    nonisolated private func saying(_ statement: AccessibilityAttachmentModifier.Statement, _ isEnabled: Bool = true) -> Self {
+    nonisolated func saying(_ statement: AccessibilityAttachmentModifier.Statement, _ isEnabled: Bool = true) -> Self {
         // What is read as one is an element of its own, and more is said of that. Nobody but this module makes one.
         var copy = self
         if isEnabled { copy.modifier.statements.append(statement) }
@@ -225,21 +255,27 @@ extension Text {
 /// Views that are read in place of what is in a view, and never seen.
 private struct AccessibilityChildrenModifier: PrimitiveModifier {
     let children: any View
+    /// Whether they are all that is read, and not in a container.
+    let isInstead: Bool
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { AccessibilityChildrenItem(self, inner, node) }
 }
 @MainActor private final class AccessibilityChildrenItem: ModifierItem<AccessibilityChildrenModifier> {
     private let side = SideView()
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let area = CGRect(origin: .zero, size: frame.size), room = ProposedViewSize(frame.size), item = side.item(modifier.children, .center, node)
-        pass.add(elementID("view"), "view", frame, ["accessibilityNavigation": .string("group")]) { inside in
+        pass.add(elementID("view"), "view", frame, modifier.isInstead ? [:] : ["accessibilityNavigation": .string("group")]) { inside in
             inside.add(elementID("seen"), "view", area, ["accessibilityNavigation": .string("ignored")]) { inner.render(area, proposal, &$0) }
-            inside.add(elementID("read"), "view", area, ["opacity": .number(0), "touchEnabled": .bool(false)]) { unseen in
+            // The engine reads nothing of what is transparent, unless it is told to go on inside.
+            inside.add(elementID("read"), "view", area, ["opacity": .number(0), "touchEnabled": .bool(false), "accessibilityNavigation": .string("passthrough")]) { unseen in
                 let size = item.measure(room)
                 item.render(CGRect(x: (area.width - size.width) / 2, y: (area.height - size.height) / 2, width: size.width, height: size.height), room, &unseen)
             }
         }
-        // What was said of the view is said of the container.
+        // No finger gets at what is not seen: what is done to it comes to it by name.
         let last = pass.elements.count - 1
+        pass.elements[last].children[1].actWithoutTouch()
+        // What was said of the view is said of the container.
+        guard !modifier.isInstead else { return }
         for (name, value) in pass.elements[last].children[0].takeDescription() where pass.elements[last].attributes[name] == nil { pass.elements[last].attributes[name] = value }
     }
     override func unmount() {
@@ -249,5 +285,16 @@ private struct AccessibilityChildrenModifier: PrimitiveModifier {
 }
 extension View {
     /// The view is read as a container of these views, which nobody sees.
-    nonisolated public func accessibilityChildren<V: View>(@ViewBuilder children: () -> V) -> some View { modifier(AccessibilityChildrenModifier(children: children())) }
+    nonisolated public func accessibilityChildren<V: View>(@ViewBuilder children: () -> V) -> some View { modifier(AccessibilityChildrenModifier(children: children(), isInstead: false)) }
+    /// These views are read and used in place of the view, and nobody sees them.
+    nonisolated public func accessibilityRepresentation<V: View>(@ViewBuilder representation: () -> V) -> some View { modifier(AccessibilityChildrenModifier(children: representation(), isInstead: true)) }
+}
+// What a view is for. Only a screen reader says it: where there are fingers nothing is shown beside a view.
+extension View {
+    nonisolated public func help(_ text: Text) -> some View { accessibilityHint(text) }
+    nonisolated public func help(_ textKey: LocalizedStringKey) -> some View { help(Text(textKey)) }
+    @_disfavoredOverload
+    nonisolated public func help(_ textKey: LocalizedStringResource) -> some View { help(Text(textKey)) }
+    @_disfavoredOverload
+    nonisolated public func help<S: StringProtocol>(_ text: S) -> some View { help(Text(text)) }
 }

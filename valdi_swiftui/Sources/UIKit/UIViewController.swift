@@ -1,7 +1,7 @@
 import CoreGraphics
 
 /// Looks after a view and what happens to it. One is shown by a `UIViewControllerRepresentable`.
-@MainActor open class UIViewController: UIResponder {
+@preconcurrency @MainActor open class UIViewController: UIResponder {
     nonisolated public override init() { super.init() }
     open var title: String?
     /// The size that it would like to have where it is shown.
@@ -55,6 +55,18 @@ import CoreGraphics
     }
     open func willMove(toParent parent: UIViewController?) {}
     open func didMove(toParent parent: UIViewController?) {}
+
+    /// Takes away what it was presented in. Set by what shows it.
+    public var _dismiss: (() -> Void)?
+    /// What the controller, or one that it is in, was presented in goes away; nothing happens where it was not.
+    open func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
+        guard let _dismiss else {
+            parent?.dismiss(animated: flag, completion: completion)
+            return
+        }
+        _dismiss()
+        completion?()
+    }
 
     private var isShown = false
     /// Its view came to the screen or went, and with it those of its children.

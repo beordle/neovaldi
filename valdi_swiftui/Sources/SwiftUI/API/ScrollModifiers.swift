@@ -24,7 +24,7 @@ struct ScrollSettings {
     var verticalBounce = ScrollBounceBehavior.automatic, horizontalBounce = ScrollBounceBehavior.automatic
     var background = Visibility.automatic
     var keyboard = ScrollDismissesKeyboardMode.automatic
-    var topEdge = EdgeEffect.automatic
+    var edgeEffects: [Edge: EdgeEffect] = [:]
     var anchors: [ScrollAnchorRole: UnitPoint] = [:]
     var behavior: (any ScrollTargetBehavior)?
     var position: Position?
@@ -108,10 +108,10 @@ extension View {
     nonisolated public func scrollContentBackground(_ visibility: Visibility) -> some View { scroll { $0.background = visibility } }
     nonisolated public func scrollDismissesKeyboard(_ mode: ScrollDismissesKeyboardMode) -> some View { scroll { $0.keyboard = mode } }
     nonisolated public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View {
-        scroll { if edges.contains(.top) { $0.topEdge = style?.effect ?? .automatic } }
+        scroll { for edge in Edge.allCases where edges.contains(Edge.Set(edge)) { $0.edgeEffects[edge] = style?.effect } }
     }
     nonisolated public func scrollEdgeEffectHidden(_ hidden: Bool = true, for edges: Edge.Set = .all) -> some View {
-        scroll { if edges.contains(.top) { $0.topEdge = hidden ? .hidden : .automatic } }
+        scroll { for edge in Edge.allCases where edges.contains(Edge.Set(edge)) { $0.edgeEffects[edge] = hidden ? .hidden : nil } }
     }
     /// Which part of its content a scroll view shows first, keeps in sight as the content grows, and where it puts less than it has room for.
     nonisolated public func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View {

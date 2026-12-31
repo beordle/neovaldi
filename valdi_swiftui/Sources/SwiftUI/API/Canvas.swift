@@ -80,7 +80,7 @@ extension Canvas where Symbols == EmptyView {
         graph.track(node) { node.view.renderer(&context, frame.size) }
         var painter = CanvasPainter(item: self, host: node, size: frame.size)
         let steps = context.drawing.steps
-        var attributes: [String: AttributeValue] = ["touchEnabled": .bool(false)]
+        var attributes: [String: AttributeValue] = ["touchEnabled": .bool(false), "slowClipping": .bool(true)]
         if node.view.isOpaque { attributes["background"] = .string(Color.black.resolved(in: node.environment).css) }
         // What is blended goes with what is in the canvas, not with what is behind it.
         if steps.contains(where: { $0.state.blendMode != .normal }) { attributes["isolated"] = .bool(true) }

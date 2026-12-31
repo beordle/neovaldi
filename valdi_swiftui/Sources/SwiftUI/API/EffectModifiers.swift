@@ -12,12 +12,13 @@ struct EffectModifier: PrimitiveModifier, Equatable {
 }
 @MainActor private final class EffectItem: ModifierItem<EffectModifier> {
     private lazy var copies = ElementCopies(graph)
+    override var zIndex: Double { if case .zIndex(let value) = modifier.effect { value } else { inner.zIndex } }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         switch modifier.effect {
         case .opacity(let value): apply(.opacity(value), frame, proposal, &pass)
         case .hidden: wrap(frame, proposal, &pass, ["opacity": .number(0), "touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored")])
         case .touches(let areEnabled): wrap(frame, proposal, &pass, ["touchEnabled": .bool(areEnabled)])
-        case .zIndex(let value): wrap(frame, proposal, &pass, ["zIndex": .number(value)])
+        case .zIndex: inner.render(frame, proposal, &pass)
         case .scale(let scale, let anchor): apply(.scale(scale, anchor), frame, proposal, &pass)
         case .rotation(let angle, let anchor): apply(.rotation(angle, anchor), frame, proposal, &pass)
         case .shadow(let color, let radius, let x, let y):
@@ -125,6 +126,10 @@ extension View {
     nonisolated public func monospaced(_ isActive: Bool = true) -> some View { fontDesign(isActive ? .monospaced : nil) }
     nonisolated public func bold(_ isActive: Bool = true) -> some View { fontWeight(isActive ? .bold : nil) }
     nonisolated public func foregroundColor(_ color: Color?) -> some View { environment(\.foreground, color.map { AnyShapeStyle($0) }) }
+    /// With nil, it is that of what is around the view.
+    nonisolated public func accentColor(_ accentColor: Color?) -> some View {
+        modifier(EnvironmentModifier(value: accentColor) { if let color = $1 { ($0.accent, $0.tint) = (color, nil) } })
+    }
     nonisolated public func tint(_ tint: Color?) -> some View { environment(\.tint, tint.map { AnyShapeStyle($0) }) }
     nonisolated public func tint<S: ShapeStyle>(_ tint: S?) -> some View { environment(\.tint, tint.map { AnyShapeStyle($0) }) }
     nonisolated public func lineLimit(_ number: Int?) -> some View { lineLimit(0, number) }

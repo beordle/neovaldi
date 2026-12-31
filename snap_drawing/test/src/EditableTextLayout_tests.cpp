@@ -295,7 +295,8 @@ TEST_F(EditableTextLayoutTests, textWithoutSpacesBreaksBetweenCharactersAndKeeps
             glyphs[i].offsetY = 0;
             glyphs[i].advanceX = 10;
             glyphs[i].glyphID = 1;
-            glyphs[i].setCharacter(characters[i], false);
+            // A capital stands for a letter that was set for the one before it
+            glyphs[i].setCharacter(characters[i], characters[i] >= 'A' && characters[i] <= 'Z');
         }
         std::vector<size_t> lengths;
         const auto* it = glyphs.data();
@@ -311,7 +312,7 @@ TEST_F(EditableTextLayoutTests, textWithoutSpacesBreaksBetweenCharactersAndKeeps
         return lengths;
     };
 
-    // The same in a label, which breaks by word, as in a field
+    // The same whether a word may be cut or not
     for (const auto strategy : {LineBreakStrategy::ByWord, LineBreakStrategy::ByWordOrCharacter}) {
         ASSERT_EQ(std::vector<size_t>({3, 3, 1}), lineLengths("一二三四五六七", 35, strategy));
         // A full stop doesn't start a line, and an opening quote doesn't end one
@@ -320,10 +321,13 @@ TEST_F(EditableTextLayoutTests, textWithoutSpacesBreaksBetweenCharactersAndKeeps
         // A word among them stays whole
         ASSERT_EQ(std::vector<size_t>({2, 4, 1}), lineLengths("一二word三", 45, strategy));
     }
-    // A label still has no place to break in a word longer than its line; a field cuts it
+    // A word longer than its line is cut, where that is wanted
     ASSERT_EQ(std::vector<size_t>(), lineLengths("words", 30, LineBreakStrategy::ByWord));
     ASSERT_EQ(std::vector<size_t>({3, 2}), lineLengths("words", 30, LineBreakStrategy::ByWordOrCharacter));
-    // Where there is nothing but closing punctuation, a field breaks all the same
+    ASSERT_EQ(std::vector<size_t>({2, 3}), lineLengths("worDs", 30, LineBreakStrategy::ByWordOrCharacter)) << "3 fit, but not without the next";
+    ASSERT_EQ(std::vector<size_t>({3, 2}), lineLengths("wORDs", 30, LineBreakStrategy::ByWordOrCharacter));
+    ASSERT_EQ(std::vector<size_t>({1, 1}), lineLengths("wO", 5, LineBreakStrategy::ByWordOrCharacter));
+    // Where there is nothing but closing punctuation, a line ends all the same
     ASSERT_EQ(std::vector<size_t>({3, 1}), lineLengths("。。。。", 30, LineBreakStrategy::ByWordOrCharacter));
 }
 
@@ -521,6 +525,44 @@ TEST_F(EditableTextLayoutTests, aBoxMadeForItsLinesShowsAllOfThem) {
             }
         }
     }
+}
+
+TEST_F(EditableTextLayoutTests, aWordWiderThanALineGoesOnInTheNext) {
+    const auto build = [&](const std::string& text, Size maxSize, int maxLines) {
+        TextLayoutBuilder builder(TextAlignLeft, TextOverflowEllipsis, maxSize, maxLines, _fontManager, false, 1.0f);
+        builder.setIncludeSegments(true);
+        builder.append(text, _font, TextLayoutLineHeight::absolute(20), 0, TextDecorationNone);
+        return builder.build();
+    };
+    const auto width = build("wwwwww", Size::make(1000, 1000), 0)->getBounds().width();
+    const auto half = Size::make(width / 2 + 1, 1000);
+    const auto lines = [](const Ref<TextLayout>& layout) {
+        std::vector<std::pair<std::string, Scalar>> lines;
+        for (const auto& entry : layout->getEntries()) {
+            for (const auto& segment : entry.segments) {
+                lines.emplace_back(segment.characters, segment.bounds.top);
+            }
+        }
+        return lines;
+    };
+    using Lines = std::vector<std::pair<std::string, Scalar>>;
+
+    const auto whole = build("wwwwww", half, 0);
+    EXPECT_TRUE(whole->fitsInMaxSize());
+    EXPECT_EQ((Lines{{"www", 0}, {"www", 20}}), lines(whole));
+    EXPECT_EQ((Lines{{"i", 0}, {"www", 20}, {"www", 40}}), lines(build("i wwwwww", half, 0)));
+    // Only the last line that there may be ends with an ellipsis.
+    const auto cut = lines(build("wwwwwwwww", half, 2));
+    ASSERT_EQ(static_cast<size_t>(3), cut.size());
+    EXPECT_EQ("www", cut[0].first);
+    EXPECT_EQ("…", cut[2].first);
+    EXPECT_FLOAT_EQ(20, cut[2].second);
+    // Where nothing else fits, it stands in its line and not above it.
+    const auto narrow = build("w", Size::make(build("…", Size::make(1000, 1000), 0)->getBounds().width(), 1000), 1);
+    for (const auto& line : lines(narrow)) {
+        EXPECT_FLOAT_EQ(0, line.second);
+    }
+    EXPECT_FLOAT_EQ(20, narrow->getBounds().height());
 }
 
 TEST_F(EditableTextLayoutTests, runsOfOneAbsoluteHeightMakeALineOfThatHeight) {

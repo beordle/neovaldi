@@ -106,8 +106,8 @@ struct FrameTargetSize {
 //     the damage is where an instance that changed, came or went can draw. Each damaged
 //     rectangle is started again from the background and every content batch that reaches it is
 //     drawn into it, clipped to it. The layers are drawn whole instead when the damage is most
-//     of the screen, and when a content glass reads a capture of the content beneath it (an
-//     overlapping glass): such a capture cannot be taken from a target that already holds what
+//     of the screen, and when a content glass or blur reads a capture of the content beneath it (an
+//     overlapping glass, or in a scene of ColorModel::Display anything that lies on content): such a capture cannot be taken from a target that already holds what
 //     is drawn above it.
 //   - A damaged rectangle starts from the Background pyramid while that holds this background,
 //     and otherwise from the Background layer drawn again inside it, which takes an opaque
@@ -348,6 +348,7 @@ private:
     uint64_t capture_cost(const PixelRect& rect) const;
     size_t overlap_span_end(const GlassScene& scene, size_t first) const;
     bool overlaps_content_seen_through_glass(const GlassScene& scene, size_t batch_index) const;
+    bool lies_on_content(const GlassScene& scene, size_t batch_index) const;
     void note_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch);
     void capture(FramePyramid pyramid, const PixelRegion& region, FrameTarget src);
     void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
@@ -370,6 +371,7 @@ private:
     };
     bool draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, uint32_t level, const DrawInto& into);
     PixelRect spread(PixelRect rect, double pad) const;
+    static PixelRect clipped(const GlassScene& scene, const GroupLook& look, PixelRect rect);
     static PixelRect held_to(PixelRect rect, const PixelRect& held);
     PixelRect group_bounds(const GlassScene& scene, size_t first, size_t end, uint32_t level, const DrawInto& into) const;
     PixelRect instance_bounds(const GlassScene& scene, BatchKind kind, uint32_t index) const;
@@ -418,7 +420,9 @@ private:
     // when nothing is hidden.
     std::vector<uint8_t> hidden_;
     std::vector<uint32_t> hidden_first_;
-    // For each batch, whether it reads a capture of what a content glass lies on, not the background.
+    // For each batch, whether it reads a capture of what a content glass lies on, not the background; and
+    // whether it is a variable blur that reads one of what itself lies on.
+    static constexpr uint8_t kBlurReadsOwnCapture = 2;
     std::vector<uint8_t> reads_own_capture_;
     // An opaque part of the layer being looked at, and the batch it is of.
     struct Cover {

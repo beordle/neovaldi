@@ -29,11 +29,32 @@ import Testing
         #expect(drawer.minY > 50 && drawer.minY < 170)
         #expect(field(Screen(CGSize(width: 1000, height: 800)) { Names() }).place.minX > 600)
     }
+    @Test func aFieldInAColumnIsThatOfItsBar() {
+        struct Columns: View { @State var text = ""; @State var chosen: Int?
+            var body: some View { NavigationSplitView {
+                List(0..<30, id: \.self, selection: $chosen) { NavigationLink("row \($0)", value: $0) }.navigationTitle("title").searchable(text: $text)
+            } detail: { Color.red } } }
+        let phone = Screen(Self.phone) { Columns() }, list = phone.all.first { $0.attributes["accessibilityCategory"] as? String == "list" }!
+        #expect(field(phone).place.minY > 740 && list.place.minY == 0)
+        let pad = Screen(CGSize(width: 1000, height: 800)) { Columns() }
+        #expect(field(pad).place.minY < 200 && field(pad).place.maxX < 320)
+    }
+    /// It is larger than the buttons at the top, and further from the sides, until one writes in it.
+    @Test func aFieldAtTheEndIsLarger() {
+        func pane(_ screen: Screen) -> CGRect { screen.all.first { $0.name == "LiquidGlassView" && $0.place.width > 200 }!.place }
+        struct Page: View { @State var text = ""; var body: some View { NavigationStack { Color.red.toolbar { ToolbarItem(placement: .bottomBar) { Button("b") {} } }.searchable(text: $text) } } }
+        let alone = Screen(Self.phone) { Names() }, place = pane(alone), beside = pane(Screen(Self.phone) { Page() })
+        #expect(place.minX == 28 && place.width == 344 && place.height == 48 && beside.minX > 76 && beside.maxX == 372 && beside.height == 48)
+        edit(alone, "onEditBegin")
+        #expect(pane(alone).height == 44)
+    }
     @Test func theViewsInItKnowThatTheUserSearches() {
         let screen = Screen(Self.phone) { Names() }
         #expect(screen.texts.contains("searching false") && !screen.texts.contains("apple"))
         edit(screen, "onEditBegin")
         #expect(screen.texts.contains("searching true") && screen.texts.contains("apple"))
+        // However small what is searched is, they have the page.
+        #expect(screen.text("apple").minX < 30 && screen.text("apple").minY < 200)
         screen.send("onTap", to: "apple")
         #expect(field(screen).attributes["value"] as? String == "apple" && !screen.texts.filter { $0 == "searching true" }.isEmpty)
         screen.send("onTap", to: "stop")
@@ -102,5 +123,30 @@ import Testing
         let screen = Screen(Self.phone) { Page() }
         screen.send("onTap", to: "go")
         #expect(field(screen).attributes["focused"] as? Bool == true)
+    }
+
+    /// Whatever else a page has, it has one field, and its bar takes no room without anything in it.
+    @Test func aPageHasOneFieldWhateverIsAroundIt() {
+        struct Page: View {
+            let place: SearchFieldPlacement, title: String, isInTabs, hasButton, scrolls: Bool
+            @State var text = ""
+            @State var isSearching: Bool
+            var body: some View { if isInTabs { TabView { stack.tabItem { Text(verbatim: "tab") } } } else { stack } }
+            var stack: some View {
+                NavigationStack {
+                    Group { if scrolls { List { Text(verbatim: "row") } } else { Text(verbatim: "row") } }
+                        .navigationTitle(title).toolbar { if hasButton { ToolbarItem { Button("go") {} } } }.searchable(text: $text, isPresented: $isSearching, placement: place, prompt: "find")
+                }
+            }
+        }
+        for place in [SearchFieldPlacement.automatic, .toolbar, .navigationBarDrawer, .navigationBarDrawer(displayMode: .always)] {
+            for title in ["", "title"] { for tabs in [false, true] { for button in [false, true] { for scrolls in [false, true] { for searches in [false, true] { for width in [390.0, 1000] {
+                let screen = Screen(CGSize(width: width, height: 844)) { Page(place: place, title: title, isInTabs: tabs, hasButton: button, scrolls: scrolls, isSearching: searches) }
+                screen.settle()
+                let fields = screen.all.filter { $0.name == "textfield" }
+                #expect(fields.count == 1, "\(place) \(title) tabs \(tabs) button \(button) scrolls \(scrolls) searches \(searches) \(width)")
+                #expect(screen.all.contains { ($0.attributes["value"] as? String) == "row" })
+            } } } } } }
+        }
     }
 }

@@ -150,6 +150,10 @@ Rect GlassScene::clip_bounds(uint32_t clip_id) const {
     return clip_chains[clip_id < clip_chains.size() ? clip_id : 0].bounds;
 }
 
+bool GlassScene::is_rect_clip(uint32_t clip_id) const {
+    return clip_id == 0 || (clip_id < clips.size() && is_plain_clip(clips, clip_id) && clips[clip_id].parent == 0);
+}
+
 static CompositorLayer resolve_batch_layer(GlassScene& sc, BatchKind kind) {
     bool is_glass_like = (kind == BatchKind::GlassBg || kind == BatchKind::GlassFg ||
                           kind == BatchKind::JfaGlass || kind == BatchKind::VariableBlur);
@@ -321,6 +325,7 @@ bool GlassScene::begin_group(GroupLook look) {
     if (look.level >= kMaxGroupLevels || (is_mask && open_group == 0)) return false;
     look.opacity = std::clamp(look.opacity, 0.0f, 1.0f);
     look.blur = std::max(look.blur, 0.0f);
+    if (!is_rect_clip(look.clip_id)) look.clip_id = 0;
     group_looks.push_back(look);
     open_group = static_cast<uint32_t>(group_looks.size());
     return true;
@@ -671,8 +676,10 @@ void hash_group(ContentHasher& h, const GlassScene& scene, const DrawBatch& b) {
     const uint32_t before = &b != scene.batches.data() ? (&b)[-1].group : 0u;
     for (uint32_t group = b.group; group != 0; group = scene.group_look(group).parent) {
         GroupLook look = scene.group_look(group);
-        look.parent = 0;
+        const uint32_t clip = look.clip_id;
+        look.parent = look.clip_id = 0;
         h.value(look);
+        hash_clip_chain(h, scene.clips, clip);
         h.value(scene.group_at(before, look.level) == group);
     }
     h.value(b.group == 0);

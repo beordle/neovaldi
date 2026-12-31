@@ -9,7 +9,7 @@ import Testing
         var rows = [Row(id: 1, name: "one"), Row(id: 2, name: "two", children: [Row(id: 10, name: "ten")]), Row(id: 3, name: "three")]
         var last = 20; var chosen: Set<Int> = [2]; var mode = EditMode.inactive; var look = 0; var path: [Int] = []; var shown: Shown?
         var detent = PresentationDetent.medium; var search = ""; var scope = 0; var isSearching = false
-        var page = 0; var isFolded = false; var badge = 0; var order = [KeyPathComparator(\Row.name)]; var tab = 0
+        var page = 0; var isFolded = false; var badge = 0; var order = [KeyPathComparator(\Row.name)]; var tab = 0; var isBare = false
     }
     enum Shown: CaseIterable { case sheet, popover, pane, dialog, alert, cover, inspector }
     /// Keeps the name that it came with: a view that took the place of another shows two.
@@ -44,15 +44,18 @@ import Testing
             NavigationStack(path: $model.path) {
                 list
                     .environment(\.editMode, $model.mode)
-                    .navigationTitle("rows \(model.rows.count)").navigationSubtitle(model.look == 1 ? "below" : "")
+                    .navigationTitle(model.isBare ? "" : "rows \(model.rows.count)").navigationSubtitle(model.look == 1 && !model.isBare ? "below" : "")
                     .toolbarTitleDisplayMode(model.look == 2 ? .inline : .automatic)
                     .toolbarBackground(model.look == 1 ? .visible : .automatic, for: .navigationBar, .bottomBar).toolbarBackground(model.look == 1 ? AnyShapeStyle(Color.red) : AnyShapeStyle(.bar), for: .tabBar)
+                    .containerBackground(model.look == 2 ? .red : .blue, for: .navigation)
                     .toolbarColorScheme(model.badge == 1 ? .dark : nil, for: .navigationBar, .tabBar)
                     .overlay(alignment: .bottom) { if !model.search.isEmpty { ContentUnavailableView.search.fixedSize() } }
                     .toolbar {
-                        Count(model: model)
-                        ToolbarItem(placement: .topBarLeading) { Named("b") }
-                        ToolbarItem(placement: .primaryAction) { Button("dialog") {}.confirmationDialog("sure?", isPresented: shows(.dialog), titleVisibility: .visible) { Button("yes") {} } }
+                        if !model.isBare {
+                            Count(model: model)
+                            ToolbarItem(placement: .topBarLeading) { Named("b") }
+                        }
+                        if !model.isBare { ToolbarItem(placement: .primaryAction) { Button("dialog") {}.confirmationDialog("sure?", isPresented: shows(.dialog), titleVisibility: .visible) { Button("yes") {} } } }
                         if model.look > 0 { ToolbarItem(placement: .bottomBar) { Button("pane") {}.popover(isPresented: shows(.pane)) { Text(verbatim: "pane").padding().presentationCompactAdaptation(.popover) } } }
                     }
                     .navigationDestination(for: Int.self) { page in
@@ -78,14 +81,14 @@ import Testing
                     OutlineGroup(model.rows, children: \.children) { Text(verbatim: "leaf \($0.name)").listRowSeparator(model.look == 1 ? .hidden : .automatic).selectionDisabled(model.badge > 1) }
                     Text(verbatim: "swipe").swipeActions(edge: .leading) { Button("lead") {} }.swipeActions { if model.badge == 0 { Button("trail") {} } }
                         .popover(isPresented: shows(.popover)) { Text(verbatim: "popover") }
-                }.headerProminence(model.badge == 1 ? .increased : .standard)
+                }.headerProminence(model.badge == 1 ? .increased : .standard).listRowBackground(model.badge == 2 ? Color.red : nil).listRowInsets(model.look == 1 ? EdgeInsets() : nil)
             }.listRowSpacing(model.badge == 2 ? 6 : nil)
             switch model.look { case 0: list; case 1: list.listStyle(.plain); default: list.listStyle(.sidebar) }
         }
     }
     static func change(_ model: Model, _ random: inout some RandomNumberGenerator) {
         let index = model.rows.indices.randomElement(using: &random)
-        switch Int.random(in: 0..<19, using: &random) {
+        switch Int.random(in: 0..<20, using: &random) {
         case 0: model.last += 1; model.rows.insert(Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -102,6 +105,7 @@ import Testing
         case 15: model.scope = 1 - model.scope
         case 16: model.page = Int.random(in: 0..<3, using: &random)
         case 17: model.tab = 1 - model.tab
+        case 18: model.isBare.toggle()
         default: model.badge = Int.random(in: 0..<3, using: &random); model.isFolded.toggle()
         }
         // What a view presents comes when that is first seen: over another tab, it depends on whether it was.
@@ -118,6 +122,7 @@ import Testing
                 return screen
             }
             let rows = Rows(), screen = open(rows)
+            var held = HeldViews()
             for step in 1...25 {
                 var log = ""
                 for _ in 0..<Int.random(in: 1...3, using: &random) {
@@ -135,7 +140,10 @@ import Testing
                 screen.settle()
                 // How a page came there is not a part of what is there.
                 func describe(_ screen: Screen) -> [String] { RebuildTests.describe(screen.backend.root!).map { $0.replacingOccurrences(of: " contentOffsetAnimated=true", with: "") } }
-                let newRows = Rows(), there = describe(screen), new = describe(open(newRows))
+                let newRows = Rows()
+                var window: Screen? = open(newRows)
+                let there = describe(screen), new = describe(window!)
+                if let problem = held.problem(screen) ?? HeldViews.problem(closing: &window) { Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): \(problem)"); return }
                 if there != new {
                     let at = zip(there, new).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? min(there.count, new.count)
                     Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): line \(at)\n  has \(at < there.count ? there[at] : "nothing")\n  not \(at < new.count ? new[at] : "nothing")")
@@ -143,11 +151,73 @@ import Testing
                 }
                 if rows.there != newRows.there { Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): the rows \(rows.there) are there, not \(newRows.there)"); return }
                 if !model.path.isEmpty, !rows.there.isEmpty { Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): the rows \(rows.there) are there under a page"); return }
-                // Nothing lies over what it has nothing to say about.
-                if screen.all.contains(where: { $0.attributes["accessibilityCategory"] as? String == "list" && !$0.all.contains { $0.attributes["value"] is String } }) {
+                // Nothing lies over what it has nothing to say about. A table of no rows is empty by right.
+                if !(model.shown == .cover && model.rows.isEmpty), screen.all.contains(where: { $0.attributes["accessibilityCategory"] as? String == "list" && !$0.all.contains { $0.attributes["value"] is String } }) {
                     Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): a list without anything in it")
                     return
                 }
+            }
+        }
+    }
+
+    // MARK: Columns
+
+    @Observable final class Columns {
+        var visibility = NavigationSplitViewVisibility.automatic; var compact = NavigationSplitViewColumn.sidebar; var hasInspector = false; var hasToggle = true
+        var chosen: Int? = 1; var width: CGFloat = 260; var isLarge = false; var tools = 1; var isTinted = false; var size = CGSize(width: 1376, height: 1032)
+    }
+    struct Split: View {
+        @Bindable var model: Columns
+        var body: some View {
+            NavigationSplitView(columnVisibility: $model.visibility, preferredCompactColumn: $model.compact) {
+                List { Section("side") { ForEach(0..<3) { Label("\($0)", systemImage: "star") } } }.navigationTitle("side")
+                    .navigationSplitViewColumnWidth(model.width).toolbar(removing: model.hasToggle ? nil : .sidebarToggle)
+            } content: {
+                List(selection: $model.chosen) { Section("rows") { ForEach(0..<4) { Text(verbatim: "row \($0)").tag($0) } } }.navigationTitle("rows")
+                    .toolbar { ToolbarItem(placement: .primaryAction) { Button("new", systemImage: "plus") {} } }
+            } detail: {
+                ScrollView { Text(verbatim: "page \(model.chosen ?? -1)") }.navigationTitle("page").toolbarTitleDisplayMode(model.isLarge ? .large : .inline)
+                    .toolbar { ForEach(0..<model.tools, id: \.self) { index in ToolbarItem(placement: .primaryAction) { Button("tool \(index)", systemImage: "star") {} } } }
+                    .inspector(isPresented: $model.hasInspector) { Form { Text(verbatim: "about") }.navigationTitle("about").inspectorColumnWidth(300).toolbar { Button("close", systemImage: "xmark") {} } }
+                    .tint(model.isTinted ? .red : nil)
+            }
+        }
+    }
+    /// The window of a tablet, turned, halved and made large again, is what it would be had it been opened so.
+    @Test(arguments: RebuildTests.seeds) func columnsAreWhatANewWindowHas(_ seed: UInt64) {
+        var random = SplitMix(state: seed)
+        let model = Columns(), edges = EdgeInsets(top: 32, leading: 0, bottom: 20, trailing: 0)
+        func change() {
+            switch Int.random(in: 0..<11, using: &random) {
+            case 0, 1: model.visibility = [.automatic, .all, .doubleColumn, .detailOnly].randomElement(using: &random)!
+            case 2: model.compact = [.sidebar, .content, .detail].randomElement(using: &random)!
+            case 3: model.hasInspector.toggle()
+            case 4: model.hasToggle.toggle()
+            case 5: model.chosen = [nil, 0, 1, 2].randomElement(using: &random)!
+            case 6: model.width = [220, 260, 320].randomElement(using: &random)!
+            case 7: model.isLarge.toggle()
+            case 8: model.tools = Int.random(in: 0..<4, using: &random)
+            case 9: model.isTinted.toggle()
+            default: model.size = [CGSize(width: 1376, height: 1032), CGSize(width: 1032, height: 1376), CGSize(width: 688, height: 1032), CGSize(width: 440, height: 1032)].randomElement(using: &random)!
+            }
+        }
+        let screen = Screen(model.size, safeArea: edges) { Split(model: model) }
+        var held = HeldViews()
+        for step in 1...25 {
+            for _ in 0..<Int.random(in: 1...3, using: &random) { if Bool.random(using: &random) { withAnimation { change() } } else { change() } }
+            screen.session.resize(model.size, safeArea: edges)
+            screen.session.update()
+            screen.clock.isWatched = true
+            if step < 25, Bool.random(using: &random) { screen.pass(Double.random(in: 0...0.4, using: &random)); continue }
+            screen.clock.isWatched = false
+            screen.settle()
+            let there = RebuildTests.describe(screen.backend.root!), window = Screen(model.size, safeArea: edges) { Split(model: model) }
+            let new = RebuildTests.describe(window.backend.root!)
+            if let problem = held.problem(screen) { Issue.record("seed \(seed), \(model.size), step \(step): \(problem)"); return }
+            if there != new {
+                let at = zip(there, new).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? min(there.count, new.count)
+                Issue.record("seed \(seed), \(model.size), step \(step), \(model.visibility.columns) \(model.compact.order) inspector \(model.hasInspector) toggle \(model.hasToggle) large \(model.isLarge): line \(at)\n  has \(at < there.count ? there[at] : "nothing")\n  not \(at < new.count ? new[at] : "nothing")")
+                return
             }
         }
     }

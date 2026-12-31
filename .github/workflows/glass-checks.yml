@@ -4,6 +4,8 @@ on:
   pull_request:
     paths: &engine
       - "valdi_glass/**"
+      # The blur under a bar, whose numbers a spec of the kit compares with its own.
+      - "valdi_swiftui/Sources/SwiftUI/API/ScrollView.swift"
       # What it is built from and by.
       - "snap_drawing/**"
       - "valdi/**"

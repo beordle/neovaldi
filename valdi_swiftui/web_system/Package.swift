@@ -5,7 +5,8 @@ import PackageDescription
 // built for the web: anywhere else these names are the system's. `../tools/check_web_system.sh` checks it.
 let package = Package(
     name: "web_system",
-    products: [.library(name: "Dispatch", targets: ["Dispatch"]), .library(name: "LanguageData", targets: ["LanguageData"]), .library(name: "WebTasks", targets: ["WebTasks"]),
+    products: [.library(name: "Dispatch", targets: ["Dispatch"]), .library(name: "LanguageData", targets: ["LanguageData"]), .library(name: "RunLoops", targets: ["RunLoops"]),
+               .library(name: "WebTasks", targets: ["WebTasks"]),
                .library(name: "FoundationNetworking", targets: ["FoundationNetworking"])],
     targets: [
         .target(name: "CWebSystem"),
@@ -14,9 +15,11 @@ let package = Package(
         // Runs Swift's tasks on the page's event loop.
         .target(name: "WebTasks", dependencies: ["CWebSystem"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "Dispatch", dependencies: ["CWebSystem"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // What Foundation's timers stand on, queues of operations, and notifications by a name.
+        .target(name: "RunLoops", dependencies: ["CWebSystem", "Dispatch"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Swift's own, whose transfers the page does: `PageTransport.swift`. Its README has what differs.
-        .target(name: "FoundationNetworking", dependencies: ["CWebSystem", "Dispatch"], exclude: ["LICENSE.txt", "README.md"],
+        .target(name: "FoundationNetworking", dependencies: ["CWebSystem", "Dispatch", "RunLoops"], exclude: ["LICENSE.txt", "README.md"],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
-        .executableTarget(name: "WebSystemCheck", dependencies: ["Dispatch", "FoundationNetworking", "LanguageData", "WebTasks"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "WebSystemCheck", dependencies: ["Dispatch", "FoundationNetworking", "LanguageData", "RunLoops", "WebTasks"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

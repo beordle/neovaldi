@@ -76,7 +76,10 @@ async function boot(showFailure, screen, home, app) {
   let nativeApp = null;
   if (app) {
     const { loadNativeApp } = await import('./page_native_app.mjs');
-    nativeApp = await loadNativeApp({ mod, rhi }, app, ...['files', 'extension', 'languages'].map((name) => document.querySelector(`meta[name="neovaldi-app-${name}"]`).content));
+    const option = (name) => document.querySelector(`meta[name="neovaldi-${name}"]`).content;
+    nativeApp = await loadNativeApp({ mod, rhi }, app, {
+      files: option('app-files'), extension: option('app-extension'), id: option('app-id'), languages: option('app-languages'), map: option('map'),
+    });
     nativeApp.start(viewport);
   } else {
     followPlace(mod, home);

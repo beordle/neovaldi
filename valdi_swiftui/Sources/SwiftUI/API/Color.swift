@@ -33,7 +33,7 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
     @available(*, deprecated) public init(_ cgColor: CGColor) { self.init(cgColor: cgColor) }
     /// Nil for a color that is not the same in the light and in the dark.
     public var cgColor: CGColor? {
-        light == dark ? CGColor(srgbRed: CGFloat(light.red), green: CGFloat(light.green), blue: CGFloat(light.blue), alpha: CGFloat(light.opacity)) : nil
+        light == dark && contrasted == nil ? CGColor(srgbRed: CGFloat(light.red), green: CGFloat(light.green), blue: CGFloat(light.blue), alpha: CGFloat(light.opacity)) : nil
     }
     struct RGBA: Hashable, Sendable {
         var red, green, blue, opacity: Double
@@ -41,6 +41,8 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
         func opacity(_ opacity: Double) -> RGBA { RGBA(red: red, green: green, blue: blue, opacity: self.opacity * opacity) }
         private var brightness: Double { 0.2126 * red + 0.7152 * green + 0.0722 * blue }
         var isLight: Bool { brightness > 0.75 }
+        /// What stands on it is light or dark for it; nil where what is behind it shows, and halfway between the two.
+        var isDarkGround: Bool? { opacity < 0.9 || (0.4...0.6).contains(brightness) ? nil : brightness < 0.4 }
         /// As bright, and gray.
         var withoutHue: RGBA { RGBA(red: brightness, green: brightness, blue: brightness, opacity: opacity) }
         /// Partly another color, as the eye sees what is between the two.
@@ -71,6 +73,9 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
         }
     }
     private let light, dark: RGBA
+    /// Where the user asked for more contrast, if it is others then.
+    private var contrasted: Contrasted?
+    private struct Contrasted: Hashable, Sendable { var light, dark: RGBA }
     /// The tint loses its color behind a sheet.
     private var isTint = false
     /// Hue, saturation and brightness, each from 0 to 1.
@@ -97,6 +102,25 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
         }
         self.init(color(light, opacity.0), color(dark, opacity.1))
     }
+    /// A layer's own in a symbol of an app: of the system, or `#rrggbb`.
+    nonisolated init?(ofSymbol name: String) {
+        if let system = _SystemColors.all[name] { self.init(system) } else if name.hasPrefix("#"), let hex = UInt32(name.dropFirst(), radix: 16) {
+            self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
+        } else { return nil }
+    }
+    nonisolated init(_ shades: _ColorShades) {
+        func color(_ shade: SIMD4<Double>) -> RGBA { RGBA(red: shade.x, green: shade.y, blue: shade.z, opacity: shade.w) }
+        self.init(color(shades.light), color(shades.dark))
+        let others = Contrasted(light: color(shades.contrastedLight), dark: color(shades.contrastedDark))
+        if others != Contrasted(light: light, dark: dark) { contrasted = others }
+    }
+    nonisolated var shades: _ColorShades {
+        func shade(_ color: RGBA) -> SIMD4<Double> { SIMD4(color.red, color.green, color.blue, color.opacity) }
+        return _ColorShades(shade(light), shade(dark), contrastedLight: shade(contrasted?.light ?? light), contrastedDark: shade(contrasted?.dark ?? dark))
+    }
+    /// One of the app's catalogs. Clear if there is none of that name, which the log says.
+    nonisolated public init(_ name: String, bundle: Bundle? = nil) { self.init(_AssetCatalog.of(bundle).expectedColor(name)) }
+    nonisolated public init(_ resource: ColorResource) { self.init(resource._name, bundle: resource._bundle) }
     public enum RGBColorSpace: Hashable, Sendable { case sRGB, sRGBLinear, displayP3 }
     nonisolated public init(_ colorSpace: RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1) {
         // Kept as sRGB; a P3 color outside of it is below 0 or above 1.
@@ -123,13 +147,15 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
     nonisolated public init(red: Double, green: Double, blue: Double) { self.init(.sRGB, red: red, green: green, blue: blue) }
 
     nonisolated func resolved(in environment: EnvironmentValues) -> RGBA {
-        let color = environment.colorScheme == .dark ? dark : light
+        let shades = environment.colorSchemeContrast == .increased ? contrasted ?? Contrasted(light: light, dark: dark) : Contrasted(light: light, dark: dark)
+        var color = environment.colorScheme == .dark ? shades.dark : shades.light
+        if isTint, let accent = environment.accent, !accent.isTint { color = accent.resolved(in: environment).opacity(color.opacity) }
         return isTint && environment.isTintDimmed ? color.withoutHue : color
     }
     nonisolated private var asTint: Color { var color = self; color.isTint = true; return color }
     nonisolated public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle { _ResolvedStyle(paint: .color(resolved(in: environment))) }
     nonisolated public func opacity(_ opacity: Double) -> Color {
-        var color = Color(light.opacity(opacity), dark.opacity(opacity))
+        var color = with(self) { color, _ in color.opacity(opacity) }
         color.isTint = isTint
         return color
     }
@@ -139,7 +165,14 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
         return [Color.secondary, .tertiary, .quaternary, .quinary][min(level, 4) - 1]._resolve(in: environment)
     }
     /// Another color for that of each scheme.
-    nonisolated private func with(_ other: Color, _ change: (RGBA, RGBA) -> RGBA) -> Color { Color(change(light, other.light), change(dark, other.dark)) }
+    nonisolated private func with(_ other: Color, _ change: (RGBA, RGBA) -> RGBA) -> Color {
+        var color = Color(change(light, other.light), change(dark, other.dark))
+        if contrasted != nil || other.contrasted != nil {
+            let own = contrasted ?? Contrasted(light: light, dark: dark), others = other.contrasted ?? Contrasted(light: other.light, dark: other.dark)
+            color.contrasted = Contrasted(light: change(own.light, others.light), dark: change(own.dark, others.dark))
+        }
+        return color
+    }
     nonisolated public func mix(with rhs: Color, by fraction: Double, in colorSpace: Gradient.ColorSpace = .perceptual) -> Color {
         let part = min(max(fraction, 0), 1)
         return with(rhs) { colorSpace == .perceptual ? $0.blended(with: $1, by: part) : $0.mixed(with: $1, by: part) }
@@ -150,20 +183,21 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
         func lit(_ value: Double) -> Double { _DisplayP3.encoded(_DisplayP3.light(value) * gain) }
         return with(self) { color, _ in RGBA(red: lit(color.red), green: lit(color.green), blue: lit(color.blue), opacity: color.opacity) }
     }
-    /// The color, a little lighter at the top.
-    nonisolated public var gradient: AnyGradient { AnyGradient(Gradient(colors: [lighter, self])) }
+    /// The color, a little lighter at the top; from two thirds of the way on it is as it was.
+    nonisolated public var gradient: AnyGradient { AnyGradient(Gradient(stops: [.init(color: lighter, location: 0), .init(color: self, location: 2.0 / 3)])) }
     nonisolated var lighter: Color {
-        func lighten(_ color: RGBA) -> RGBA { color.mixed(with: RGBA(red: 1, green: 1, blue: 1, opacity: color.opacity), by: 0.22) }
-        return Color(lighten(light), lighten(dark))
+        with(self) { color, _ in
+            let shown = _DisplayP3.fromSRGB(SIMD3(color.red, color.green, color.blue)) + 0.12, lit = _DisplayP3.toSRGB(SIMD3(min(shown.x, 1), min(shown.y, 1), min(shown.z, 1)))
+            return RGBA(red: lit.x, green: lit.y, blue: lit.z, opacity: color.opacity)
+        }
     }
 
     public static let clear = Color(white: 0, opacity: 0), black = Color(white: 0), white = Color(white: 1)
     // The system colors of iOS, light and dark.
-    public static let red = Color(0xFF383C, 0xFF4245), orange = Color(0xFF8D28, 0xFF9230), yellow = Color(0xFFCC00, 0xFFD600)
-    public static let green = Color(0x34C759, 0x30D158), mint = Color(0x00C8B3, 0x00DAC3), teal = Color(0x00C3D0, 0x00D2E0)
-    public static let cyan = Color(0x00C0E8, 0x3CD3FE), blue = Color(0x0088FF, 0x0091FF), indigo = Color(0x6155F5, 0x6D7CFF)
-    public static let purple = Color(0xCB30E0, 0xDB34F2), pink = Color(0xFF2D55, 0xFF375F), brown = Color(0xAC7F5E, 0xB78A66)
-    public static let gray = Color(0x8E8E93, 0x8E8E93)
+    private static func system(_ name: String) -> Color { Color(_SystemColors.all[name]!) }
+    public static let red = system("systemRed"), orange = system("systemOrange"), yellow = system("systemYellow"), green = system("systemGreen"), mint = system("systemMint")
+    public static let teal = system("systemTeal"), cyan = system("systemCyan"), blue = system("systemBlue"), indigo = system("systemIndigo"), purple = system("systemPurple")
+    public static let pink = system("systemPink"), brown = system("systemBrown"), gray = system("systemGray")
     public static let primary = Color(0x000000, 0xFFFFFF)
     public static let secondary = Color(0x3C3C43, 0xEBEBF5, (0.6, 0.6))
     static let tertiary = Color(0x3C3C43, 0xEBEBF5, (0.3, 0.3)), quaternary = Color(0x3C3C43, 0xEBEBF5, (0.18, 0.16))
@@ -176,10 +210,13 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
     static let tabThumb = Color(0x787880, 0x02070F, (0.16, 0.6))
     /// The pane of a sheet, and what stands out on it.
     static let raised = Color(0xFFFFFF, 0xFFFFFF, (0.7, 0.1))
+    /// Between the rows of a list: twice or three times as thick as one that an app draws, and fainter.
+    static let rowSeparator = Color(0x3C3C43, 0x545458, (0.13, 0.5))
     static let separator = Color(0x3C3C43, 0x545458, (0.29, 0.6))
     static let groupedBackground = Color(0xF2F2F7, 0x000000), card = Color(0xFFFFFF, 0x1C1C1E), boxGround = Color(0xF2F2F7, 0x1C1C1E), innerBoxGround = Color(0xFFFFFF, 0x2C2C2E), thumb = Color(0xFFFFFF, 0xFFFFFF, (1, 0.27))
-    /// The tint of the environment, where nothing set one.
-    public static let accentColor = blue.asTint
+    /// What `accentColor(_:)` says around the view. It is the tint as well, where nothing set one: that of the app's
+    /// catalog, if it has one.
+    public static let accentColor = (_AssetCatalog.main.accent.map { Color($0) } ?? blue).asTint
 
     public var description: String {
         for (name, color) in Self.names where self == color { return name }
@@ -192,8 +229,8 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
 
     public var body: Never { fatalError() }
     @MainActor public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
-        LeafNode(view, context) { [graph = context.graph] node in
-            FillItem(graph) { [unowned node] in node.view.resolved(in: node.environment) }
+        LeafNode(view, context) { node in
+            FillItem(node.graph) { [unowned node] in node.view.resolved(in: node.environment) }
         }
     }
 }

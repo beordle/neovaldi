@@ -1,6 +1,9 @@
 import Foundation
 import Testing
 @testable import CoreGraphics
+import AVKit
+import PhotosUI
+import QuickLook
 @testable import SwiftUI
 
 /// Whatever the state went through, the screen is the one that a new session makes of the same state.
@@ -15,7 +18,11 @@ import Testing
         var tab = 0; var search = ""; var page: Int?; var isPlain = false; var showsCover = false; var hidesBar = false
         var isMirrored = false; var isLarge = false
         var look = 0
+        var looked: URL?
+        let player = AVPlayer()
         let named = Named()
+        /// None of them is there.
+        static let files = (0..<3).map { URL(fileURLWithPath: "/nothing/\($0).txt") }
     }
     final class Named: ObservableObject { @Published var name = "" }
     /// What the rest of the window says, and an object that both are given.
@@ -46,6 +53,23 @@ import Testing
     }
     /// The text of a control's label, made in a body.
     struct OwnLabel: View { let model: Model; var body: some View { Text(verbatim: "own \(model.choice)"); if model.isOpen { Text(verbatim: model.title) } } }
+    /// What a screen reader, a voice and the keys get at.
+    struct Assisted: View {
+        @Bindable var model: Model
+        @AccessibilityFocusState private var isRead: Bool
+        @FocusState private var hearsKeys: Bool
+        private var level: AccessibilityHeadingLevel { model.look == 0 ? .h2 : .unspecified }
+        var body: some View {
+            Text(verbatim: "acts").accessibilityActions { ForEach(model.rows) { Button($0.name) {} } }.accessibilityHeading(level).accessibilityCustomContent("rows", "\(model.rows.count)", importance: model.isWide ? .high : .default)
+                .accessibilityInputLabels(model.isOpen ? ["act", model.title] : []).accessibilityFocused($isRead)
+            HStack { Text(verbatim: "\(model.choice)"); if model.isWide { Text(verbatim: "wide") } }.accessibilityElement(children: model.isOpen ? .combine : .ignore).accessibilityLabel("steps").accessibilityAdjustableAction { _ in }
+            Color.red.frame(width: 8, height: 8).accessibilityChartDescriptor(AssistedUseTests.Described(counts: model.rows.map(\.level), asked: .init()))
+            Text(verbatim: "seen").accessibilityRepresentation { Toggle(model.title, isOn: $model.isOpen); if model.isWide { Button("wide") {}.disabled(model.look == 1) } }
+            Text(verbatim: "keys").focusable(model.look != 1).focused($hearsKeys).onKeyPress(.space) { .handled }.onContinuousHover { _ in }.accessibilityRespondsToUserInteraction(model.isOpen).accessibilityActivationPoint(model.isWide ? .top : .center)
+            Button("save") {}.keyboardShortcut(model.isOpen ? KeyboardShortcut("s") : nil).help(model.title).focused($hearsKeys)
+            HStack { Text(verbatim: model.title); Button("more") {}; if model.isWide { Button("less") {} } }.accessibilityAction {}.focusable(model.isOpen)
+        }
+    }
     /// Every control, in looks that change.
     struct Controls: View {
         @Bindable var model: Model
@@ -61,6 +85,7 @@ import Testing
         var body: some View {
             picker
             gauge
+            Section { Assisted(model: model) }.accentColor(model.isWide ? .red : nil)
             Section(model.title) {
                 DatePicker("due", selection: .constant(Date(timeIntervalSince1970: Double(model.choice) * 100_000))).environment(\.timeZone, TimeZone(identifier: "UTC")!)
                 Stepper("of \(model.choice)", value: $model.choice, in: 0...3)
@@ -133,7 +158,9 @@ import Testing
                     }
                     .listStyle(.plain).searchable(text: $model.search, prompt: "find")
                     .navigationTitle(model.title).toolbar(model.hidesBar ? .hidden : .visible, for: .navigationBar)
-                    .toolbar { ToolbarItem(placement: .bottomBar) { if model.isOpen { Button("low") {} } } }
+                    .toolbar { ToolbarItem(placement: .bottomBar) { if model.isOpen { Button("low", systemImage: "tray") {}.badge(model.choice) }; if model.isWide { Button("lower", systemImage: "star") {} } }
+                        ToolbarItem(placement: .principal) { if model.look == 1 { Picker("shown", selection: $model.choice) { ForEach(0..<3) { Text(verbatim: "\($0)") } }.pickerStyle(.segmented) } }
+                     }
                     .navigationDestination(item: $model.page) { page in
                         ScrollView {
                             Text(verbatim: "page \(page)").padding().background(.ultraThinMaterial, in: Capsule())
@@ -146,6 +173,40 @@ import Testing
                 .tabItem { Label("two", systemImage: "gear") }.tag(1)
             }
             .fullScreenCover(isPresented: $model.showsCover) { Circle().stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [CGFloat(4 + model.rows.count), 3])) }
+        }
+    }
+    /// Pictures in every way to show them.
+    struct Pictures: View {
+        let model: Model
+        var body: some View {
+            let level = CGFloat(model.rows.last?.level ?? 0), picture = UIImage(cgImage: CGImage(width: 20 + model.rows.count, height: 9, []))
+            let image = Image(uiImage: model.isPlain ? picture.withRenderingMode(.alwaysTemplate) : picture).interpolation(model.isLarge ? .none : .high).antialiased(model.isOpen)
+            HStack {
+                image.resizable(capInsets: model.isWide ? EdgeInsets(top: 2, leading: 4, bottom: 3, trailing: level * 4) : EdgeInsets(), resizingMode: model.isOpen ? .tile : .stretch)
+                    .frame(width: 40 + level * 10, height: 20)
+                image.renderingMode(model.isOpen ? .original : nil).foregroundStyle(model.isWide ? AnyShapeStyle(.red) : AnyShapeStyle(LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)))
+                Image(CGImage(width: 8, height: 4, []), scale: 1, orientation: model.isWide ? .right : .upMirrored, label: Text(verbatim: model.title))
+                    .resizable(capInsets: model.isPlain ? EdgeInsets(top: 1, leading: 1, bottom: 1, trailing: 1) : EdgeInsets(), resizingMode: model.isLarge ? .tile : .stretch).frame(width: 12, height: 16)
+                Label("own", image: "none of this name \(model.choice)")
+            }
+        }
+    }
+    /// A view of UIKit with layers that come, go, move and change what they show.
+    struct Layered: UIViewRepresentable {
+        let model: Model
+        func makeUIView(context: Context) -> UIView { UIView() }
+        func updateUIView(_ view: UIView, context: Context) {
+            view.layer.contents = model.isOpen ? CGImage(width: 9, height: 6, []) : nil
+            view.layer.contentsGravity = model.isWide ? .resizeAspectFill : .resizeAspect
+            view.layer.masksToBounds = model.isPlain
+            view.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
+            for (index, row) in model.rows.enumerated() {
+                let layer = CALayer()
+                layer.frame = CGRect(x: CGFloat(index) * 9, y: 0, width: 8, height: 8 + CGFloat(row.level) * 8)
+                layer.backgroundColor = row.isOn ? UIColor.red.cgColor : nil
+                (layer.opacity, layer.isHidden, layer.cornerRadius) = (Float(row.level), row.level < 0.2, model.spacing / 4)
+                view.layer.addSublayer(layer)
+            }
         }
     }
     /// What is painted, cut and moved, and glass that flows together.
@@ -183,6 +244,12 @@ import Testing
         @Bindable var model: Model
         @ViewBuilder private var rows: some View {
             Drawn(model: model)
+            Pictures(model: model)
+            Layered(model: model).frame(width: 60, height: 20)
+            Mapped(model: model)
+            PhotosPicker(selection: .constant([]), maxSelectionCount: model.choice + 1, matching: model.isWide ? .images : .videos) { Label(model.title, systemImage: model.isOpen ? "photo" : "camera") }
+            PasteButton(payloadType: String.self) { _ in }.sensoryFeedback(.selection, trigger: model.choice).fileMover(isPresented: .constant(false), files: model.isOpen ? Model.files : []) { _ in }.disabled(model.isOpen)
+            VideoPlayer(player: model.isWide ? model.player : nil) { if model.isOpen { Text(verbatim: model.title) } }.frame(height: model.isOpen ? 200 : 100)
             ForEach($model.rows) { RowView(row: $0) }
             DisclosureGroup("more", isExpanded: $model.isOpen) { Text(verbatim: "inside \(model.title)"); Slider(value: .constant(0.3)) }
             Picker("choice", selection: $model.choice) { ForEach(0..<3) { Text(verbatim: "choice \($0)") } }
@@ -199,6 +266,7 @@ import Testing
             .environmentObject(model.named).multilineTextAlignment(model.isWide ? .trailing : .leading)
             .disabled(!model.isEnabled).environment(\.layoutDirection, model.isMirrored ? .rightToLeft : .leftToRight).dynamicTypeSize(model.isLarge ? .xxLarge : .large)
             .sheet(isPresented: $model.showsSheet) { Form { ForEach(model.rows) { LabeledContent($0.name, value: "\($0.id)") } }.presentationDetents([.medium, .large]) }
+            .quickLookPreview($model.looked, in: Model.files.prefix(1 + model.choice))
             .alert(model.title, isPresented: $model.showsAlert) { Button("go", role: .destructive) {} }
         }
     }
@@ -207,7 +275,7 @@ import Testing
         let index = model.rows.indices.randomElement(using: &random)
         // A wheel stays where it is when none of its rows is the choice any more, and a new one begins at the top.
         defer { if model.look == 1, !model.isOpen, model.choice == 3 { model.choice = 0 } }
-        switch Int.random(in: 0..<29, using: &random) {
+        switch Int.random(in: 0..<30, using: &random) {
         case 0: model.last += 1; model.rows.insert(Model.Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -221,16 +289,17 @@ import Testing
         case 10: model.isForm.toggle()
         case 11: model.isEnabled.toggle()
         // One at a time: of two, the later is on top, and a new session cannot know which that was.
-        case 12: model.showsSheet.toggle(); (model.showsAlert, model.showsCover) = (false, false)
-        case 13: model.showsAlert.toggle(); (model.showsSheet, model.showsCover) = (false, false)
+        case 12: model.showsSheet.toggle(); (model.showsAlert, model.showsCover, model.looked) = (false, false, nil)
+        case 13: model.showsAlert.toggle(); (model.showsSheet, model.showsCover, model.looked) = (false, false, nil)
         case 15: model.tab = 1 - model.tab
         case 16: model.search = ["", "one", "x"].randomElement(using: &random)!
         case 17: model.page = [nil, 1, 2].randomElement(using: &random)!
         case 18: model.hidesBar.toggle()
-        case 19: model.showsCover.toggle(); (model.showsSheet, model.showsAlert) = (false, false)
+        case 19: model.showsCover.toggle(); (model.showsSheet, model.showsAlert, model.looked) = (false, false, nil)
         case 20, 21: model.tab = 1
         case 22: model.isMirrored.toggle()
         case 23: model.isLarge.toggle()
+        case 29: model.looked = model.looked == nil ? Model.files.randomElement(using: &random) : nil; (model.showsSheet, model.showsAlert, model.showsCover) = (false, false, false)
         case 28: model.named.name += "n"
         case 14: model.isOpen.toggle()
         case 24, 25: model.look = Int.random(in: 0..<4, using: &random); model.tab = 1
@@ -245,7 +314,7 @@ import Testing
             // A place that is asked for once more differs by a hundredth, or the engine would not hear of it.
             key == "externalTextureId" ? key : key == "contentOffsetY" ? "\(key)=\(node.number(key).rounded())" : "\(key)=\(value)"
         }.joined(separator: " ")
-        return ["\(String(repeating: " ", count: depth))\(node.name) \(attributes)"] + node.children.flatMap { describe($0, depth + 1) }
+        return ["\(String(repeating: " ", count: depth))\(node.name) \(attributes) \(node.details ?? "")"] + node.children.flatMap { describe($0, depth + 1) }
     }
 
     /// Tests of an App find each thing by its identifier, once, with the value and the state that it has now.
@@ -285,6 +354,7 @@ import Testing
             return screen
         }
         let screen = open()
+        var held = HeldViews()
         for step in 1...40 {
             let tab = model.tab
             for _ in 0..<Int.random(in: 1...3, using: &random) {
@@ -292,7 +362,7 @@ import Testing
             }
             // What a tab has presented stays when another one is chosen, and a new session only presents it with its tab. Closed and
             // shown again before anyone looks, it was there all along.
-            if model.tab != tab, model.tab == 1 { (model.showsSheet, model.showsAlert) = (false, false) }
+            if model.tab != tab, model.tab == 1 { (model.showsSheet, model.showsAlert, model.looked) = (false, false, nil) }
             if Int.random(in: 0..<10, using: &random) == 0 {
                 let dark = Bool.random(using: &random)
                 screen.session.setColorScheme(dark ? .dark : .light)
@@ -315,7 +385,9 @@ import Testing
             screen.session.update()
             if let problem = Self.whatATestMisses(screen, model) { Issue.record("Step \(step): \(problem)"); return }
             screen.settle()
-            let there = Self.describe(screen.backend.root!), wanted = Self.describe(open().backend.root!)
+            var new: Screen? = open()
+            let there = Self.describe(screen.backend.root!), wanted = Self.describe(new!.backend.root!)
+            if let problem = held.problem(screen) ?? HeldViews.problem(closing: &new) { Issue.record("Step \(step): \(problem)"); return }
             if there != wanted {
                 let line = zip(there, wanted).first { $0 != $1 }
                 Issue.record("Step \(step): \(there.count) and \(wanted.count) elements, first other: \(line.map { "\($0.0)\n\($0.1)" } ?? "at the end")")

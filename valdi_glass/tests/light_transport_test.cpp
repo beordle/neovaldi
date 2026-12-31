@@ -148,6 +148,25 @@ TEST(LightTransport, ANeckIsAWayAndAGapIsNot) {
     EXPECT_GT(total(source, GlassOutline(fused), arrives), total(source, GlassOutline(apart), arrives) * 1.5f + 0.1f);
 }
 
+TEST(LightTransport, TheNeckIsAsRoundAsTheGroupAsks) {
+    // Two circles of radius 27, 12 points apart. A fillet joins what is nearer than 2 - √2 of its radius.
+    const auto pair = [](float radius) {
+        GlassInstance a = glassAt(100, 100, 54, 54, 27), b = glassAt(166, 100, 54, 54, 27);
+        a.merge_radius = b.merge_radius = radius;
+        return std::vector<GlassInstance>{a, b};
+    };
+    const std::vector<GlassInstance> near = pair(16), joined = pair(24);
+    EXPECT_GT(GlassOutline(near).distance({160, 127}), 0.0f);
+    const GlassOutline neck(joined);
+    EXPECT_LT(neck.distance({160, 127}), -0.9f);
+    // Where the neck is narrowest, both circles are (1 - √½) of the radius away.
+    const float half = std::sqrt((27 + 24 * 0.29289f) * (27 + 24 * 0.29289f) - 33 * 33);
+    EXPECT_NEAR(neck.distance({160, 127 - half}), 0.0f, 0.02f);
+    // What is further from one than the radius is as it was.
+    EXPECT_NEAR(neck.distance({127, 100}), 0.0f, 0.02f);
+    EXPECT_NEAR(neck.distance({90, 127}), 10.0f, 0.02f);
+}
+
 TEST(LightTransport, WhiteLightIsFannedOutAndALaserIsNot) {
     const GlassInstance drop[] = {glassAt(150, 150, 100, 100, 50)};
     LightSource source;

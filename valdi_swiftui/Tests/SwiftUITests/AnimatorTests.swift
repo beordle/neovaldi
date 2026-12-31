@@ -161,6 +161,17 @@ import Testing
         let past = watched { TimelineView(.explicit([start.addingTimeInterval(-20), start.addingTimeInterval(-10)])) { Text(verbatim: "\(Int($0.date.timeIntervalSince(start).rounded()))") } }
         #expect(past.texts == ["-10"])
     }
+    @Test func aWheelTurnsBySpokes() {
+        let screen = watched { ProgressView() }
+        func turned() -> [Double] { screen.all.compactMap { $0.attributes["rotation"] as? Double } }
+        #expect(screen.all.filter { $0.attributes["borderRadius"] != nil }.count == 8)
+        var seen: Set<[Double]> = [turned()]
+        for _ in 0..<8 {
+            screen.play(0.12)
+            seen.insert(turned())
+        }
+        #expect(seen.count == 8)
+    }
     @Test func aLongPastIsPassed() {
         let start = Date(), dates = (0..<20_000).map { start.addingTimeInterval(Double($0 - 20_000) * 60) }
         let screen = watched { TimelineView(.explicit(dates + [start.addingTimeInterval(60)])) { Text(verbatim: "\(Int($0.date.timeIntervalSince(start).rounded()))") } }

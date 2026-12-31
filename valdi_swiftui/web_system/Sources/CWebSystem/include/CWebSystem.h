@@ -17,6 +17,11 @@ static inline uint64_t web_system_now(clockid_t clock) {
 static inline uint64_t web_system_uptime(void) { return web_system_now(CLOCK_MONOTONIC); }
 static inline uint64_t web_system_wall_time(void) { return web_system_now(CLOCK_REALTIME); }
 
+/// What Foundation gives with a timer that it makes, as it lays it out.
+typedef struct { long version; void* info; const void *retain, *release, *describe; } web_system_timer_context;
+/// The mode that Foundation puts a timer into. There is only one on a page.
+extern const void* const kCFRunLoopDefaultMode;
+
 // Transfers over the network. The page tells the module's export `web_transfer_event` what becomes of each, by its number.
 
 #define WEB_SYSTEM_IMPORT(name) __attribute__((import_module("web_system"), import_name(name)))

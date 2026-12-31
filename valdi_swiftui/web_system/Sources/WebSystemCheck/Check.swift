@@ -1,6 +1,7 @@
 import Dispatch
 import Foundation
 import FoundationNetworking
+import RunLoops
 import WASILibc
 import WebTasks
 
@@ -46,6 +47,18 @@ nonisolated(unsafe) var log: [String] = []
     await pause(20)
     expect("work runs in order", ["at once", "1", "2", "3", "4"])
 
+    let name = Notification.Name("happened"), one = NSObject()
+    let listeners = [NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { log.append("any \($0.userInfo?["n"] ?? "none")") },
+                     NotificationCenter.default.addObserver(forName: name, object: one, queue: nil) { _ in log.append("one") },
+                     NotificationCenter.default.addObserver(forName: nil, object: nil, queue: .main) { _ in log.append("queue") }]
+    NotificationCenter.default.post(name: name, object: one, userInfo: ["n": 1])
+    NotificationCenter.default.post(name: name, object: NSObject())
+    NotificationCenter.default.post(name: Notification.Name("other"), object: one)
+    await wait(for: 6)
+    listeners.forEach(NotificationCenter.default.removeObserver)
+    NotificationCenter.default.post(name: name, object: one)
+    expect("notifications go to who listens", ["any 1", "one", "any none", "queue", "queue", "queue"])
+
     serial.asyncAfter(deadline: .now() + .milliseconds(60)) { log.append("later") }
     serial.asyncAfter(deadline: .now() + 0.02) { log.append("sooner") }
     let given = DispatchWorkItem { log.append("cancelled") }
@@ -65,6 +78,25 @@ nonisolated(unsafe) var log: [String] = []
     timer.cancel()
     await pause(80)
     expect("a timer ticks until cancelled", ["tick", "tick", "tick", "over"])
+
+    let begun = Date()
+    let repeating = Timer(timeInterval: 0.02, repeats: true) { log.append($0.isValid ? "tick" : "late") }
+    await pause(50)
+    expect("Foundation's timer waits for a run loop", [])
+    RunLoop.main.add(repeating, forMode: .common)
+    await wait(for: 3)
+    repeating.invalidate()
+    precondition(Date().timeIntervalSince(begun) >= 0.079 && !repeating.isValid)
+    await pause(50)
+    expect("Foundation's timer", ["tick", "tick", "tick"])
+    let once = scheduled(after: 0.02, "once"), moved = scheduled(after: 60, "moved")
+    precondition(abs(moved.fireDate.timeIntervalSinceNow - 60) < 5 && moved.timeInterval == 0)
+    moved.fireDate = Date(timeIntervalSinceNow: 0.06)
+    RunLoop.main.perform { log.append("performed") }
+    await wait(for: 3)
+    await pause(30)
+    precondition(!once.isValid && !moved.isValid)
+    expect("timers that fire once", ["performed", "once", "moved"])
 
     let group = DispatchGroup()
     for i in 0..<3 { serial.async(group: group) { log.append("\(i)") } }
@@ -108,6 +140,8 @@ nonisolated(unsafe) var log: [String] = []
     try! await checkNetwork(URL(string: ProcessInfo.processInfo.environment["SERVER"]!)!)
     print("all passed")
 }
+
+func scheduled(after time: TimeInterval, _ name: String) -> Timer { .scheduledTimer(withTimeInterval: time, repeats: false) { _ in log.append(name) } }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,

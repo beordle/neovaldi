@@ -124,11 +124,16 @@ private struct GlassContainerModifier: PrimitiveModifier, Equatable {
     /// How far two are from each other.
     private func gap(_ a: CGRect, _ b: CGRect) -> CGFloat { hypot(max(a.minX - b.maxX, b.minX - a.maxX, 0), max(a.minY - b.maxY, b.minY - a.maxY, 0)) }
 
-    /// Those that are nearer to each other than the container's spacing are one group for the engine.
+    /// The radius of the neck between two glasses, of the container's spacing, and so how near they begin to reach for each other.
+    /// Measured of one container on iOS 26, with a spacing of 30, whose necks are round to a fifth of a point.
+    private static let shareOfSpacing: CGFloat = 0.8
+    private var reach: CGFloat { max(modifier.spacing, 0) * Self.shareOfSpacing }
+
+    /// Those that are within reach of each other are one group for the engine.
     private func flowing(_ pieces: [Piece]) -> [Element] {
         var groups: [[Piece]] = []
         for piece in pieces {
-            let near = groups.indices.filter { groups[$0].contains { gap($0.frame, piece.frame) < modifier.spacing } }
+            let near = groups.indices.filter { groups[$0].contains { gap($0.frame, piece.frame) < reach } }
             let joined = near.flatMap { groups[$0] } + [piece]
             for index in near.reversed() { groups.remove(at: index) }
             groups.append(joined)
@@ -148,7 +153,12 @@ private struct GlassContainerModifier: PrimitiveModifier, Equatable {
                     for (name, value) in [("left", frame.minX), ("top", frame.minY), ("width", frame.width), ("height", frame.height)] { attributes[name] = .number(Double(value)) }
                 }
                 lie(piece.frame, &glass.attributes)
-                if group.count > 1 { glass.attributes["mergeGroup"] = .number(Double(index + 1)) }
+                if group.count > 1 {
+                    glass.attributes["mergeGroup"] = .number(Double(index + 1))
+                    glass.attributes["mergeRadius"] = .number(Double(reach))
+                    // What flows together casts no shadow that would set it off in light colors, but can have a line along its edge.
+                    if glass.attributes["shadowBlur"] != nil { glass.attributes["outerStrokeAlpha"] = .number(0.2) }
+                }
                 if before[piece.element.id] == nil, !before.isEmpty {
                     let nearest = before.values.min { gap($0, piece.frame) < gap($1, piece.frame) }!, same = piece.tag.name.flatMap { known[$0] }
                     let transition = piece.tag.transition ?? .matchedGeometry
@@ -169,7 +179,7 @@ private struct BackgroundExtensionModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { BackgroundExtensionItem(self, inner, node) }
 }
 @MainActor private final class BackgroundExtensionItem: ModifierItem<BackgroundExtensionModifier> {
-    private lazy var copies = (0..<4).map { _ in ElementCopies(graph) }
+    private lazy var copies = (0..<8).map { _ in ElementCopies(graph) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         // It ends where its frame does, so that nothing of it lies on its mirror images.
         let first = pass.elements.count
@@ -184,11 +194,20 @@ private struct BackgroundExtensionModifier: PrimitiveModifier {
             for (index, place) in places.enumerated() where place.width > 0.5 && place.height > 0.5 {
                 let isVertical = index < 2
                 pass.add(elementID("side \(index)"), "view", place, ["slowClipping": .bool(true), "touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored")]) { side in
-                    // Mirrored at the edge that it goes on from.
+                    // Mirrored at the edge that it goes on from. Out of focus together with what is on the other side of that edge, or it would fade out there.
+                    let own = CGRect(x: frame.minX - place.minX, y: frame.minY - place.minY, width: frame.width, height: frame.height)
                     let mirrored = CGRect(x: index == 2 ? place.width - frame.width : 0, y: index == 0 ? place.height - frame.height : 0, width: frame.width, height: frame.height)
-                    side.add(elementID("mirrored \(index)"), "view", mirrored, ["scaleX": .number(isVertical ? 1 : -1), "scaleY": .number(isVertical ? -1 : 1), "contentBlur": .number(24)]) {
-                        copies[index].begin()
-                        $0.elements.append(copies[index].copy(shown, at: .zero))
+                    let both = own.union(mirrored)
+                    side.add(elementID("soft \(index)"), "view", both, ["contentBlur": .number(24)]) { soft in
+                        soft.add(elementID("mirrored \(index)"), "view", mirrored.offsetBy(dx: -both.minX, dy: -both.minY), ["scaleX": .number(isVertical ? 1 : -1), "scaleY": .number(isVertical ? -1 : 1)]) {
+                            copies[index].begin()
+                            $0.elements.append(copies[index].copy(shown, at: .zero))
+                        }
+                        copies[index + 4].begin()
+                        var there = copies[index + 4].copy(shown, at: CGPoint(x: own.minX - both.minX, y: own.minY - both.minY))
+                        // Nothing of it is seen itself.
+                        there.attributes["ignoreParentViewport"] = .bool(true)
+                        soft.elements.append(there)
                     }
                 }
             }

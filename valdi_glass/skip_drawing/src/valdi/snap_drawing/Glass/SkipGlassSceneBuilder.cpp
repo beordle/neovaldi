@@ -293,13 +293,23 @@ bool isSealed(const SkipOpticalState& opt) {
 // faded and is in a group that is only faded needs none: its opacity goes into what is pushed, which
 // shows the same but where that lies over itself.
 struct GroupedLayer {
-    GroupedLayer(valdi_glass::GlassScene& scene, const Layer& layer, float inherited) : _scene(scene) {
+    GroupedLayer(valdi_glass::GlassScene& scene, const Layer& layer, float inherited, uint32_t clipId) : clip(clipId), _scene(scene) {
         const float own = layer.getOpacity();
         const SkipOpticalState& opt = layer.optical();
         valdi_glass::GroupLook look = groupLookOf(opt);
         look.opacity = own;
+        // The blur is of what is there, and the clip cuts the picture that has it. What is out of reach
+        // of the clip still is not drawn.
+        const bool cutsBlurred = clipId != 0 && look.blur > 0.0f && opt.blend_mode != valdi_glass::BlendMode::DestinationIn && scene.is_rect_clip(clipId);
+        if (cutsBlurred) look.clip_id = clipId;
         const bool needs = isSealed(opt) || !valdi_glass::is_only_faded(look) || (own < 0.999f && scene.open_group == 0);
         _opened = needs && scene.begin_group(look);
+        if (_opened && cutsBlurred) {
+            constexpr float kReach = 2.0f;  // Of a blur, in its spreads: four standard deviations.
+            const float reach = look.blur * kReach;
+            const valdi_glass::Rect seen = scene.clip_bounds(clipId);
+            clip = scene.push_clip({seen.x - reach, seen.y - reach, seen.w + 2.0f * reach, seen.h + 2.0f * reach});
+        }
         content = _opened ? inherited : inherited * own;
         // A mask that cannot be one is not something to look at.
         drawn = _opened || opt.blend_mode != valdi_glass::BlendMode::DestinationIn;
@@ -312,6 +322,8 @@ struct GroupedLayer {
 
     // The opacity left for what is pushed to have of its own.
     float content = 1.0f;
+    // The clip for what is in it.
+    uint32_t clip = 0;
     bool drawn = true;
 
 private:
@@ -524,6 +536,7 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     g.saturation = 1.0f + (opt.saturation - 1.0f) * effOpacity;
     g.squircle_n = opt.squircle_n;
     g.merge_group = opt.merge_group;
+    g.merge_radius = space.length(std::max(opt.merge_radius, 0.0f));
     g.inner_bevel_width = space.length(opt.inner_bevel_width);
     g.vibrancy_lift = opt.vibrancy_lift * effOpacity;
     g.edr_specular_gain = opt.edr_specular_gain;
@@ -575,9 +588,19 @@ uint64_t hashVectorPath(const SkPath& path, float strokeW, bool isStroke, int px
             mix(static_cast<uint64_t>(static_cast<int32_t>(std::round(pts[i].fX * 8.0f))));
             mix(static_cast<uint64_t>(static_cast<int32_t>(std::round(pts[i].fY * 8.0f))));
         }
+        if (v == SkPath::kConic_Verb) mix(static_cast<uint64_t>(static_cast<int64_t>(std::round(it.conicWeight() * 1024.0f))));
     }
     return valdi_glass::TextAtlas::hashed_key(h);
 }
+
+// Into how many straight parts a curve has to be cut to stay within a tenth of a pixel of itself. `bend` is the greatest
+// second difference of its points, in pixels, and `factor` is n(n-1)/8 for a curve of degree n (Wang's formula).
+int partsOfCurve(float bend, float factor) {
+    constexpr float kTolerance = 0.1f;
+    return std::clamp(static_cast<int>(std::ceil(std::sqrt(factor * bend / kTolerance))), 1, 256);
+}
+
+float secondDifference(SkPoint a, SkPoint b, SkPoint c) { return std::hypot(a.fX - 2 * b.fX + c.fX, a.fY - 2 * b.fY + c.fY); }
 
 // The longest side, in pixels, a vector path is rasterised at.
 constexpr float kMaxPathMaskSide = 512.0f;
@@ -592,13 +615,17 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
     float halfStroke = isStroke ? std::max(0.5f, paint.getStrokeWidth() * 0.5f) : 0.0f;
     b.outset(halfStroke + 1.0f, halfStroke + 1.0f);
     if (b.isEmpty()) return nullptr;
-    outLocalBoundsPts = b;
-    // The rasteriser below visits every segment for every pixel, so what it draws is bounded: a
-    // larger path is drawn at a lower resolution and scaled up as a sprite.
+    // The room in the atlas is bounded: a larger path is drawn at a lower resolution and scaled up as a sprite.
     scaleFactor = std::min(scaleFactor, kMaxPathMaskSide / std::max(b.width(), b.height()));
+    // Its pixels are those of its layer, wherever the path begins: between them, every edge would be drawn twice as soft.
+    b.fLeft = std::floor(b.fLeft * scaleFactor) / scaleFactor;
+    b.fTop = std::floor(b.fTop * scaleFactor) / scaleFactor;
 
     int pxW = std::max(1, static_cast<int>(std::ceil(b.width() * scaleFactor)));
     int pxH = std::max(1, static_cast<int>(std::ceil(b.height() * scaleFactor)));
+    // What the whole pixels cover: in a box without the last part of one, the picture would be squeezed.
+    outLocalBoundsPts =
+        SkRect::MakeXYWH(b.fLeft, b.fTop, static_cast<float>(pxW) / scaleFactor, static_cast<float>(pxH) / scaleFactor);
 
     uint64_t key = hashVectorPath(path, paint.getStrokeWidth() * scaleFactor, isStroke, pxW, pxH);
     if (const auto* cached = atlas.use(key)) {
@@ -621,17 +648,33 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
             segs.push_back({a.fX, a.fY, c.fX, c.fY});
         } else if (v == SkPath::kQuad_Verb) {
             SkPoint prev = toPx(pts[0]);
-            for (int k = 1; k <= 8; ++k) {
-                float t = k / 8.0f, mt = 1.0f - t;
+            const int parts = partsOfCurve(secondDifference(pts[0], pts[1], pts[2]) * scaleFactor, 0.25f);
+            for (int k = 1; k <= parts; ++k) {
+                float t = static_cast<float>(k) / static_cast<float>(parts), mt = 1.0f - t;
                 SkPoint cur = toPx({mt * mt * pts[0].fX + 2 * mt * t * pts[1].fX + t * t * pts[2].fX,
                                     mt * mt * pts[0].fY + 2 * mt * t * pts[1].fY + t * t * pts[2].fY});
                 segs.push_back({prev.fX, prev.fY, cur.fX, cur.fY});
                 prev = cur;
             }
+        } else if (v == SkPath::kConic_Verb) {
+            // Part of a circle or an ellipse: a quadratic whose middle point has a weight.
+            SkPoint prev = toPx(pts[0]);
+            const float w = it.conicWeight();
+            const int parts = partsOfCurve(secondDifference(pts[0], pts[1], pts[2]) * scaleFactor * std::max(1.0f, w), 0.25f);
+            for (int k = 1; k <= parts; ++k) {
+                float t = static_cast<float>(k) / static_cast<float>(parts), mt = 1.0f - t;
+                const float a = mt * mt, m = 2 * mt * t * w, c = t * t, sum = a + m + c;
+                SkPoint cur = toPx({(a * pts[0].fX + m * pts[1].fX + c * pts[2].fX) / sum,
+                                    (a * pts[0].fY + m * pts[1].fY + c * pts[2].fY) / sum});
+                segs.push_back({prev.fX, prev.fY, cur.fX, cur.fY});
+                prev = cur;
+            }
         } else if (v == SkPath::kCubic_Verb) {
             SkPoint prev = toPx(pts[0]);
-            for (int k = 1; k <= 10; ++k) {
-                float t = k / 10.0f, mt = 1.0f - t;
+            const float bend = std::max(secondDifference(pts[0], pts[1], pts[2]), secondDifference(pts[1], pts[2], pts[3]));
+            const int parts = partsOfCurve(bend * scaleFactor, 0.75f);
+            for (int k = 1; k <= parts; ++k) {
+                float t = static_cast<float>(k) / static_cast<float>(parts), mt = 1.0f - t;
                 SkPoint cur = toPx({mt * mt * mt * pts[0].fX + 3 * mt * mt * t * pts[1].fX +
                                         3 * mt * t * t * pts[2].fX + t * t * t * pts[3].fX,
                                     mt * mt * mt * pts[0].fY + 3 * mt * mt * t * pts[1].fY +
@@ -645,13 +688,21 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
     std::vector<uint8_t> buf(static_cast<size_t>(pxW * pxH), 0);
     float strokeRadiusPx = halfStroke * scaleFactor;
     const bool evenOdd = isEvenOdd(path);
+    // A pixel is changed by the segments this near to it, and what is filled also by those that its row crosses.
+    const float reach = isStroke ? strokeRadiusPx + 0.5f : 0.5f;
+    std::vector<Seg> row;
     for (int y = 0; y < pxH; ++y) {
         float py = y + 0.5f;
+        row.clear();
+        for (const auto& s : segs) {
+            if (std::min(s.y0, s.y1) <= py + reach && std::max(s.y0, s.y1) >= py - reach) row.push_back(s);
+        }
+        if (row.empty()) continue;
         for (int x = 0; x < pxW; ++x) {
             float px = x + 0.5f;
             float minDist2 = 1e18f;
             int winding = 0;
-            for (const auto& s : segs) {
+            for (const auto& s : row) {
                 float vx = s.x1 - s.x0, vy = s.y1 - s.y0;
                 float len2 = vx * vx + vy * vy;
                 float t = (len2 > 1e-6f) ? std::clamp(((px - s.x0) * vx + (py - s.y0) * vy) / len2, 0.0f, 1.0f) : 0.0f;
@@ -932,13 +983,13 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     const bool masks = layer.optical().blend_mode == valdi_glass::BlendMode::DestinationIn;
     if (!shows && !masks) return;
     // A layer that is faded fades as one with what is in it.
-    const GroupedLayer grouped(_scene, layer, parent.opacity);
+    const GroupedLayer grouped(_scene, layer, parent.opacity, parent.clip);
     if (!grouped.drawn) return;
     if (masks) {
         // There is a mask also where nothing is drawn in it: it leaves nothing.
         valdi_glass::QuadInstance nothing{};
         valdi_glass::set_place(nothing, parent.space.place({0.0f, 0.0f, 1.0f, 1.0f}));
-        nothing.clip_id = parent.clip;
+        nothing.clip_id = grouped.clip;
         _scene.push_quad(nothing);
         if (!shows) return;
     }
@@ -947,6 +998,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
 
     Place at = parent;
     at.space = skipLayerSpace(layer, parent.space);
+    at.clip = grouped.clip;
     at.opacity = grouped.content;
     at.sealed = parent.sealed || isSealed(layer.optical());
     if (layer.optical().vibrancy != 0) at.vibrancy = layer.optical().vibrancy;
@@ -954,11 +1006,11 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     // instances have no angle: the plane is turned for it. At a quarter turn those are exact as they are.
     const valdi_glass::Rect frame{0.0f, 0.0f, layer.getFrame().width(), layer.getFrame().height()};
     float turn = 0.0f;
-    if (hasNoAngle(layer, parent) && !at.space.is_square_on() && !_scene.in_plane(parent.clip)) {
+    if (hasNoAngle(layer, parent) && !at.space.is_square_on() && !_scene.in_plane(grouped.clip)) {
         turn = at.space.rotation;
         at.space = at.space.unturned(frame);
     }
-    at.clip = _scene.push_plane(parent.clip,
+    at.clip = _scene.push_plane(grouped.clip,
                                 at.space.bounds(frame),
                                 valdi_glass::Tilt::sine(layer.optical().tilt_x),
                                 valdi_glass::Tilt::sine(layer.optical().tilt_y),
@@ -973,7 +1025,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     // A layer that clips holds its whole subtree inside its box, so the subtree goes with it; under
     // any other layer the children may reach past the box, and only what the layer draws itself is
     // dropped.
-    const bool culled = isOutsideClip(d, parent.clip);
+    const bool culled = isOutsideClip(d, grouped.clip);
     if (culled && (clips || layer.getChildrenSize() == 0)) return;
     if (scrollLayer != nullptr && scrollLayer->isActivelyScrolling()) _scrollIsMoving = true;
 
@@ -1066,10 +1118,11 @@ void SceneWriter::drawFusedGlass(Layer& parent, size_t first, size_t end, const 
         Place within = inside;
         within.space = skipLayerSpace(*member, inside.space);
         ++within.glassDepth;
-        if (member->clipsToBounds()) within.clip = clipToBox(*member, within);
         if (member->optical().vibrancy != 0) within.vibrancy = member->optical().vibrancy;
-        const GroupedLayer grouped(_scene, *member, inside.opacity);
+        const GroupedLayer grouped(_scene, *member, inside.opacity, inside.clip);
         within.opacity = grouped.content;
+        within.clip = grouped.clip;
+        if (member->clipsToBounds()) within.clip = clipToBox(*member, within);
         drawChildren(*member, within);
     }
     _scene.push_glass_fg(firstGlass, static_cast<uint32_t>(end - first));
@@ -1101,8 +1154,8 @@ uint32_t SceneWriter::clipToFadingEdges(const ScrollLayer& layer, const Place& a
     const auto edges = layer.getFadingEdges();
     if (edges.leading <= 0.0f && edges.trailing <= 0.0f) return box;
     const bool across = layer.isHorizontal();
-    const float w = static_cast<float>(layer.getFrame().width()), h = static_cast<float>(layer.getFrame().height()), hidden = edges.hidden;
-    const auto placed = at.space.place(across ? valdi_glass::Rect{hidden, 0.0f, std::max(w - hidden, 0.0f), h} : valdi_glass::Rect{0.0f, hidden, w, std::max(h - hidden, 0.0f)});
+    const float w = static_cast<float>(layer.getFrame().width()), h = static_cast<float>(layer.getFrame().height());
+    const auto placed = at.space.place({0.0f, 0.0f, w, h});
     const float leading = at.space.length(edges.leading), trailing = at.space.length(edges.trailing);
     const auto fade = across ? valdi_glass::ClipFade{leading, 0.0f, trailing, 0.0f} : valdi_glass::ClipFade{0.0f, leading, 0.0f, trailing};
     return _scene.push_child_clip(box, placed.box, {}, 4.0f, placed.rotation, fade);
@@ -1695,6 +1748,16 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
         const auto r = radiiOfPath(path);
         return {r[0], r[1], r[2], r[3]};
     };
+    // Whether it is a box whose corners are parts of circles, as the boxes of a scene have them. Those of an ellipse are not, nor those that were
+    // stretched one way.
+    const auto isRoundedBox = [](const SkPath& path) {
+        if (path.simpleShape() == SkPath::SimpleShape::None) return false;
+        const auto& r = path.simpleRadii();
+        for (size_t corner = 0; corner < 8; corner += 2) {
+            if (std::fabs(r[corner] - r[corner + 1]) > 0.1f) return false;
+        }
+        return true;
+    };
     // A rounded rectangle of `at`, in a colour or a gradient, filled or outlined.
     const auto pushBox = [&](const State& state,
                              const valdi_glass::LayerSpace& at,
@@ -1764,7 +1827,7 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
                 const bool simple = cmd.path.simpleShape() != SkPath::SimpleShape::None;
                 const SkRect r = simple ? cmd.path.simpleRect() : cmd.path.getBounds();
                 const bool isOval = cmd.path.simpleShape() == SkPath::SimpleShape::Oval;
-                if (!simple || (isOval && std::fabs(r.width() - r.height()) > 0.5f)) {
+                if (!isRoundedBox(cmd.path)) {
                     reportUnsupported(d.layer.getLogger(), Unsupported::ClipPath, "a clip that is neither a rounded rectangle nor a circle cuts to the box around it");
                 }
                 const auto placed = at.place({r.fLeft, r.fTop, r.width(), r.height()});
@@ -1780,7 +1843,7 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
                 if (isInvisible(cmd.paint)) break;
                 SkPath p = cmd.path;
                 p.transform(state.mat);
-                if (p.simpleShape() != SkPath::SimpleShape::None) {
+                if (isRoundedBox(p)) {
                     const bool oval = p.simpleShape() == SkPath::SimpleShape::Oval;
                     pushBox(state, space, state.mat, p.simpleRect(), radiiOfPath(p), oval ? 2.0f : squircleN, oval ? 0u : d.quadFlags, cmd.paint);
                     break;

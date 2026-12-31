@@ -60,6 +60,16 @@ extension View {
     nonisolated public func keyboardType(_ type: UIKeyboardType) -> some View { environment(\.keyboardType, type) }
     nonisolated public func textContentType(_ textContentType: UITextContentType?) -> some View { environment(\.textContentType, textContentType) }
     nonisolated public func textInputAutocapitalization(_ autocapitalization: TextInputAutocapitalization?) -> some View { environment(\.textCapitalization, autocapitalization) }
+    /// As older code asks for it.
+    nonisolated public func autocapitalization(_ style: UITextAutocapitalizationType) -> some View {
+        let letters: TextInputAutocapitalization? = switch style {
+        case .none: .never
+        case .allCharacters: .characters
+        // The keyboard's own way.
+        case .words, .sentences: nil
+        }
+        return textInputAutocapitalization(letters)
+    }
     nonisolated public func autocorrectionDisabled(_ disable: Bool = true) -> some View { environment(\.autocorrectionDisabled, disable) }
     nonisolated public func disableAutocorrection(_ disable: Bool?) -> some View { environment(\.autocorrectionDisabled, disable ?? false) }
     nonisolated public func submitLabel(_ submitLabel: SubmitLabel) -> some View { environment(\.submitLabel, submitLabel) }
@@ -186,6 +196,7 @@ struct TypedText: View {
         var handlers: [String: Element.Handler] = [
             "onEditBegin": { [unowned node] _ in
                 node.graph.setEditingText(true, in: node)
+                if let type = node.environment.textContentType { node.graph.backend.describeField(type.rawValue) }
                 node.environment.focus?.report(true)
                 node.view.isEditing(true)
             },

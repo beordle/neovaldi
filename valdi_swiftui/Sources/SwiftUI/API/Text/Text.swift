@@ -96,7 +96,7 @@ public struct Text: View, Equatable, @unchecked Sendable {
 extension Text {
     @_disfavoredOverload
     nonisolated public init(_ resource: LocalizedStringResource) {
-        self.init(.localized(resource.defaultValue.key.known(as: resource.key), table: resource.table, bundle: resource.bundle.bundle))
+        self.init(.localized(LocalizedStringKey(resource.content), table: resource.table, bundle: resource.bundle.bundle))
     }
 }
 #endif
@@ -162,11 +162,11 @@ protocol FormattedInput {
 }
 private struct StringInput<F: FormatStyle>: FormattedInput where F.FormatInput: Equatable, F.FormatOutput == String {
     let input: F.FormatInput, format: F
-    func content(in locale: Locale) -> Text.Content { .verbatim(format.locale(locale).format(input)) }
+    func content(in locale: Locale) -> Text.Content { .verbatim(format.read(in: locale).format(input)) }
     func isSame(as other: any FormattedInput) -> Bool { (other as? Self).map { $0.input == input && $0.format == format } ?? false }
 }
 private struct AttributedInput<F: FormatStyle>: FormattedInput where F.FormatInput: Equatable, F.FormatOutput == AttributedString {
     let input: F.FormatInput, format: F
-    func content(in locale: Locale) -> Text.Content { .attributed(format.locale(locale).format(input)) }
+    func content(in locale: Locale) -> Text.Content { .attributed(format.read(in: locale).format(input)) }
     func isSame(as other: any FormattedInput) -> Bool { (other as? Self).map { $0.input == input && $0.format == format } ?? false }
 }

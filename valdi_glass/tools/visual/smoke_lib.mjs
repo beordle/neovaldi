@@ -32,7 +32,8 @@ const STALLED_MS = 300000;
 /** A line the page logs when something went wrong that it survived. */
 export const BAD_LOG = /Failed to render|destroyed component|Uncaught JS error/;
 
-export const launchBrowser = () => chromium.launch({ args: CHROMIUM_ARGS });
+/** `channel` 'chromium' is the browser that has a window, without it: it also shows notifications. */
+export const launchBrowser = (more = [], channel) => chromium.launch({ channel, args: [...CHROMIUM_ARGS, ...more] });
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -241,6 +242,8 @@ export class Session {
     const cdp = await context.newCDPSession(page);
     const session = new Session(context, page, cdp, viewport, outDir);
     session.byFrames = frameMs !== undefined;
+    // A picture is taken after the frames that are due, and those may each take seconds to draw.
+    if (session.byFrames) page.setDefaultTimeout(STALLED_MS);
     page.on('console', message => session.logs.push({ type: message.type(), text: message.text() }));
     page.on('pageerror', error => session.logs.push({ type: 'pageerror', text: String(error) }));
     await prepare?.(page);

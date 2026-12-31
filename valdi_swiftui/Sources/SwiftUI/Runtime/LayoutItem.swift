@@ -45,10 +45,20 @@ import Foundation
     func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {}
 
     var priority: Double { 0 }
+    /// How far in front of the others in its container it is drawn. Nothing outside of that container knows of it.
+    var zIndex: Double { 0 }
     /// Not nil for a `Spacer`: there is no other space around it.
     var spacer: SpacerItem? { nil }
     /// How far it wants to be from what stands beside it.
-    var spacing: ViewSpacing { ViewSpacing() }
+    final var spacing: ViewSpacing {
+        // Kept, as a size is: that of a stack is made of those in it.
+        if let wish, wish.generation == graph.layoutGeneration { return wish.spacing }
+        let spacing = computeSpacing()
+        wish = (spacing, graph.layoutGeneration)
+        return spacing
+    }
+    private var wish: (spacing: ViewSpacing, generation: Int)?
+    func computeSpacing() -> ViewSpacing { ViewSpacing() }
     /// The stack that this item is in lays out along `axis`, if it does along one: spacers and dividers follow it, also inside
     /// of a frame or a padding.
     func join(stackAlong axis: Axis?) {}
@@ -67,7 +77,13 @@ import Foundation
     var parts: [LayoutItem] { [] }
     /// The first one that says something counts.
     var presentationTraits: PresentationTraits { parts.reduce(PresentationTraits()) { $0.over($1.presentationTraits) } }
-    var barTraits: BarTraits { BarTraits(of: parts) }
+    var barTraits: BarTraits {
+        var traits = BarTraits(of: parts)
+        if !fillsWithPart { traits.isStack = false }
+        return traits
+    }
+    /// Whether what is in it may be all of a page: a stack of pages is not, that scrolls or stands beside something, and leaves the page its own bar.
+    var fillsWithPart: Bool { true }
     var tabTraits: TabTraits { TabTraits() }
     var isText: Bool { false }
     var rowTraits: RowTraits { RowTraits(of: parts) }
@@ -93,8 +109,13 @@ import Foundation
 /// What is free of bars, corners and cameras, in what there is around it.
 struct SafeArea {
     var inner, outer: CGRect
-    /// How much of what lies above it is taken by what the app put there: what scrolls goes on behind that as it is, and fades out only below a bar.
+    /// How much of what lies above it is taken by what the app put there: a title does not scroll away from above that.
     var above: CGFloat = 0
+    /// The sides where what scrolls on behind them is blurred, and how far outside of `inner` that ends: between the two is what
+    /// the app put there without a bar, and what goes on behind that is seen as it is. Under a status bar and a navigation bar it always
+    /// is blurred, at the other sides only under a `safeAreaBar`, and nowhere under a bar that is painted. Under a tab bar, a toolbar and
+    /// a search field at the bottom it is not: on genuine iPhones what scrolls is sharp around their glass to the end of the window.
+    var blurs: [Edge: CGFloat] = [.top: 0]
 }
 
 /// What a scroll view tells what it scrolls, and hears from it. Places are in what is scrolled.
@@ -113,8 +134,14 @@ struct SafeArea {
     var place: WindowPlace?
     /// Whether something goes by each step of a scroll.
     var isWatched = false
-    /// Whether the header of a section stays at the top.
-    var pinsHeaders = false
+    /// Whether the header of a section stays at the top, and whether one stays there now, with things going on behind it.
+    var pinsHeaders = false, holdsHeader = false
+    /// How far down from the top of what shows a bar takes what goes on behind it out of sight. None where no bar does.
+    var edge: CGFloat?
+    /// The offsets, along the way that it scrolls, at which something is laid out in another way.
+    var turns: [CGFloat] = []
+    /// And those across it.
+    var sideTurns: [CGFloat] = []
     /// Those that it comes to rest at, where some view says so.
     var targets: [AnyHashable] = []
     /// How many views with an identity the one being drawn lies in, within the layout whose views are targets.
@@ -195,10 +222,13 @@ struct RenderPass {
     var container: ContainerShape?
     /// The bar that the page is under, until something that scrolls has taken it up.
     var underBar: UnderBar?
+    /// The place of a column at the end of the page, for the navigation stack that the page is: its bar goes over both.
+    var inspector: InspectorPlace?
 
     /// The element that these are put into.
     var parent: UInt32 = 0
-    var ghosts: Ghosts?
+    /// Those of the window. What is laid out keeps its pass, and they keep what may leave: they are not a pass's to hold.
+    unowned var ghosts: Ghosts?
     /// What goes along with the change that is laid out, as far as it concerns what is here.
     var transaction = Transaction()
     /// What went along before each of the scopes around, for the content that they are not about.
@@ -249,6 +279,8 @@ struct RenderPass {
         attributes["width"] = .number(max(0, frame.width))
         attributes["height"] = .number(max(0, frame.height))
         for name in handlers.keys { attributes[name] = .event }
+        // Glass gives way as it moves. A pane that holds something cuts it to its box, and has to stay as that is.
+        if elementClass == "LiquidGlassView", attributes["slowClipping"] == .bool(true) { attributes["glassRigid"] = .bool(true) }
         elements.append(Element(id: id, elementClass: elementClass, attributes: attributes, handlers: handlers, entering: entering, leaving: leaving, transaction: elementTransaction, children: inside.elements))
         if let leaving { ghosts?.mayLeave[id] = leaving }
     }
@@ -265,7 +297,8 @@ struct RenderPass {
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { inner.guide(key, ViewDimensions(item: inner, size: dimensions.size, proposal: dimensions.proposal)) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { inner.render(frame, proposal, &pass) }
     override var priority: Double { inner.priority }
-    override var spacing: ViewSpacing { inner.spacing }
+    override var zIndex: Double { inner.zIndex }
+    override func computeSpacing() -> ViewSpacing { inner.spacing }
     override func join(stackAlong axis: Axis?) { inner.join(stackAlong: axis) }
     override func trait(_ key: ObjectIdentifier) -> Any? { inner.trait(key) }
     override var transition: (any TransitionHolder)? { inner.transition }
@@ -302,14 +335,26 @@ struct RenderPass {
     }
 
     override var parts: [LayoutItem] { contents() }
+    override func computeSpacing() -> ViewSpacing { ViewSpacing(of: contents().map(\.spacing), along: nil) }
     override var tabTraits: TabTraits { contents().first?.tabTraits ?? TabTraits() }
+    override var barTraits: BarTraits {
+        let contents = contents()
+        return contents.count == 1 ? contents[0].barTraits : BarTraits(of: contents)
+    }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { arrange(proposal).size }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         combinedGuide(key, arrange(dimensions.proposal).frames.map { ($0.0, $0.1, dimensions.proposal) })
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        for (item, place) in arrange(proposal).frames { item.render(place.offsetBy(dx: frame.minX, dy: frame.minY), proposal, &pass) }
+        for (item, place) in backToFront(arrange(proposal).frames, \.0) { item.render(place.offsetBy(dx: frame.minX, dy: frame.minY), proposal, &pass) }
     }
+}
+
+/// What a container draws first comes first. Those of the same index stay as they are.
+@MainActor func backToFront<Child>(_ children: [Child], _ item: (Child) -> LayoutItem) -> [Child] {
+    let indices = children.map { item($0).zIndex }
+    guard indices.contains(where: { $0 != 0 }) else { return children }
+    return children.indices.sorted { (indices[$0], $0) < (indices[$1], $1) }.map { children[$0] }
 }
 
 /// Where things start that are to meet in their guides, the first of them at 0. Something endless, as when a stack asks how much
