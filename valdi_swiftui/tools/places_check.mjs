@@ -64,6 +64,15 @@ await step('gestures are actions and keys', async () => {
   await click(button('Scroll Up'));
   await shows('did page 1');
 });
+await step('who presses a button again and again stays at it, while what it does changes what is said', async () => {
+  await button('Scroll Down').first().focus();
+  for (const number of [2, 3]) {
+    await page.keyboard.press('Enter');
+    await shows(`did page ${number}`);
+    await until(async () => (await said('polite')) === `Page ${number} of 5`, 'the page to be read out');
+    equal(await focusedText(), 'Scroll Down');
+  }
+});
 await step('a screen reader is told of the shape of a view', async () => {
   const { width, height } = await mirror('Pad').evaluate((el) => el.getBoundingClientRect());
   equal(`${width} ${height}`, '40 40');
