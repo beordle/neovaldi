@@ -24,7 +24,8 @@ import Testing
                         NavigationStack(path: .constant([1])) {
                             Noted(name: "root", log: log).navigationDestination(for: Int.self) { _ in
                                 Noted(name: "page", log: log).toolbar { Noted(name: "item", log: log) }
-                                    .task { do { try await Task.sleep(for: .seconds(60)) } catch { log.lines.append("cancelled") } }
+                                    // Longer than the whole run: other tests may hold the main actor for minutes.
+                                    .task { do { try await Task.sleep(for: .seconds(86_400)) } catch { log.lines.append("cancelled") } }
                             }
                         }
                     }
