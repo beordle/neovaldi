@@ -17,6 +17,7 @@ def neovaldi_android_library(modules, visibility = None):
     """
     cc_binary(
         name = NEOVALDI_ANDROID_LIBRARY,
+        additional_linker_inputs = ["@androidndk//:system_libs"],
         linkopts = [
             # The oldest system the host runs on (minSdkVersion). The toolchain links for an older
             # one, which has no Vulkan.
