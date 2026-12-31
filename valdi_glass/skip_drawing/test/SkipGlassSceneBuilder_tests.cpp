@@ -6,6 +6,7 @@
 #include "snap_drawing/cpp/Layers/TextLayer.hpp"
 #include "snap_drawing/cpp/Text/TextShaper.hpp"
 #include "snap_drawing/cpp/Text/Typeface.hpp"
+#include "snap_drawing/cpp/Touches/ScrollGestureRecognizer.hpp"
 #include "snap_drawing/cpp/Utils/Image.hpp"
 #include "snap_drawing/cpp/Text/TextLayoutBuilder.hpp"
 #include "snap_drawing/cpp/Utils/UTFUtils.hpp"
@@ -18,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 // What the scene builder draws of a layer tree that has transforms in it, on real layers. What a
@@ -1308,6 +1310,46 @@ TEST_F(SkipGlassSceneBuilderTests, ATapDuringASlowFrameIsNoLongPress) {
         frame(2.9 + i * 0.016);
     }
     EXPECT_LT(0, pressed->counter);
+}
+
+// A frame between two moves can be later than the second of them.
+TEST_F(SkipGlassSceneBuilderTests, FramesBetweenMovesSayNothingOfTheSpeedOfAFinger) {
+    float speed = 0;
+    const auto listen = [&](const auto& gesture, float top) {
+        gesture->setListener([&](const auto&, auto, const DragEvent& event) { speed = std::fabs(event.velocity.dy); });
+        box(_content, 0, top, 400, 400)->addGestureRecognizer(gesture);
+    };
+    listen(Valdi::makeShared<DragGestureRecognizer>(_resources->getGesturesConfiguration()), 0);
+    listen(Valdi::makeShared<ScrollGestureRecognizer>(_resources->getGesturesConfiguration()), 400);
+
+    double clock = 10;
+    // How much later than the next move the frame is; without one, nothing is.
+    for (std::optional<double> late : {std::optional<double>(), std::optional(0.002), std::optional(0.011), std::optional(0.02)}) {
+        for (float bottom : {300.0f, 700.0f}) {
+            clock += 5;
+            const auto start = _root->resolveTouchTime(Valdi::TimePoint::fromSeconds(clock));
+            const auto touch = [&](TouchEventType type, int step, double after) {
+                const auto at = Point::make(50, bottom - static_cast<float>(step) * 16);
+                _root->dispatchTouchEvent(TouchEvent(type, at, at, Vector::makeEmpty(), 1, 0, {},
+                                                     start + Duration::fromSeconds(after), Duration(), nullptr));
+            };
+            touch(TouchEventTypeDown, 0, 0);
+            for (int i = 1; i <= 8; ++i) {
+                touch(TouchEventTypeMoved, i, i * 0.016);
+                if (i > 2) {
+                    EXPECT_NEAR(1000, speed, 20) << "from " << bottom << ", step " << i << ", late by " << late.value_or(0);
+                }
+                if (late) {
+                    _root->stepFrameDirect(Valdi::TimePoint::fromSeconds(clock + (i + 1) * 0.016 + *late));
+                }
+            }
+            // It lifts where it was last. A scroll goes on with the speed that it had.
+            touch(TouchEventTypeUp, 8, 8 * 0.016 + 0.004);
+            if (bottom > 400) {
+                EXPECT_GT(speed, 500) << "late by " << late.value_or(0);
+            }
+        }
+    }
 }
 
 TEST_F(SkipGlassSceneBuilderTests, EnlargedTextIsRasterisedAtTheSizeItIsShownAt) {

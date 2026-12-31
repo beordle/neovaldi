@@ -344,8 +344,7 @@ import Foundation
         var event = ElementEvent(json: arguments)
         if name == "onDrag" {
             if event.state == 0 { drags[element] = nil }
-            // The engine measures from what it heard last, and while a finger is down that can be a frame between two moves: the finger has gone nowhere in that,
-            // and the frame may be later than the move that is heard after it. Such a speed is many times too high, or says that the finger goes back.
+            // The engine says how fast it went from the last move to this one, which is nothing when it lifts where it was. What is thrown goes on as fast as it went lately.
             if event.fields["eventTime"] != nil {
                 drags[element, default: Speed()].add(event.number("eventTime"), CGFloat(event.number("deltaX")), CGFloat(event.number("deltaY")))
                 let speed = drags[element]!.now

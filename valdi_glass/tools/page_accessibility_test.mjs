@@ -25,6 +25,11 @@ class FakeElement extends EventTarget {
   get textContent() { return this.nodes.map((node) => (typeof node === 'string' ? node : node.textContent)).join(''); }
   set textContent(text) { this.replaceChildren(...(text ? [text] : [])); }
   get innerHTML() { return this.nodes.map((node) => (typeof node === 'string' ? node : `<${node.localName} ${JSON.stringify(node.attributes)}>${node.innerHTML}</>`)).join(''); }
+  /** By the attributes that it has: the mirror asks for nothing else. */
+  closest(selector) {
+    const isOne = selector.split(',').some((one) => { const [, name] = /^\s*\[([\w-]+)\]\s*$/.exec(one); return this.hasAttribute(name); });
+    return isOne ? this : this.parentNode?.closest(selector) ?? null;
+  }
   contains(node) { return node === this || this.children.some((child) => child.contains(node)); }
   drop(node) {
     if (typeof node === 'string' || !node.parentNode) return;
@@ -54,7 +59,7 @@ class FakeElement extends EventTarget {
 }
 Object.defineProperty(Event.prototype, 'target', { get() { return this.on; } });
 Object.assign(globalThis, { Element: FakeElement, HTMLElement: FakeElement, NodeFilter: { SHOW_TEXT: 4 } });
-globalThis.document = { createElement: (name) => new FakeElement(name), body: new FakeElement('body') };
+globalThis.document = Object.assign(new EventTarget(), { createElement: (name) => new FakeElement(name), body: new FakeElement('body') });
 document.activeElement = document.body;
 const { createAccessibilityMirror } = await import('../web/page_accessibility.mjs');
 
