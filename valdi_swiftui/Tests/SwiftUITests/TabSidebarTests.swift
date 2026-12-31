@@ -1,0 +1,137 @@
+import Foundation
+import Testing
+@testable import SwiftUI
+
+/// Tabs that stand in a bar or in a sidebar, as the user likes.
+@MainActor struct TabSidebarTests {
+    static let wide = CGSize(width: 1180, height: 820), tall = CGSize(width: 820, height: 1180), phone = CGSize(width: 390, height: 844)
+    final class Kept { var customization = TabViewCustomization() }
+    struct Tabs: View {
+        var kept: Kept?
+        var placement = AdaptableTabBarPlacement.automatic
+        var isEmpty = false
+        @State private var chosen: String? = "home"
+        @State private var customization = TabViewCustomization()
+        @State private var opened = 0
+        private struct Page: View {
+            let name: String
+            @State private var count = 0
+            @Environment(\.tabBarPlacement) private var placement
+            @Environment(\.isTabBarShowingSections) private var showsSections
+            @Environment(\.isTabViewSidebarAvailable) private var hasSidebar
+            var body: some View { Button("page \(name) \(count) \(placement == .sidebar) \(placement == .topBar) \(showsSections) \(hasSidebar)") { count += 1 } }
+        }
+        var body: some View {
+            TabView(selection: $chosen) {
+                Tab("home", systemImage: "house", value: "home") { Page(name: "home") }.customizationBehavior(.disabled, for: .sidebar, .tabBar)
+                Tab("news", systemImage: "bell", value: "news") { Page(name: "news") }.customizationID("news").badge(3).accessibilityHint("tells")
+                Tab("search", systemImage: "magnifyingglass", value: "search", role: .search) { Page(name: "search") }.customizationID("search")
+                TabSection("places") {
+                    if !isEmpty {
+                        Tab("north", systemImage: "star", value: "north") { Page(name: "north") }.customizationID("north")
+                        Tab("south", systemImage: "star", value: "south") { Page(name: "south") }.customizationID("south").contextMenu { Button("turn") {} }
+                    }
+                }.customizationID("places").defaultVisibility(.hidden, for: .tabBar).sectionActions { Button("add \(opened)") { opened += 1 } }
+                TabSection("things") { Tab("tool", systemImage: "gear", value: "tool") { Page(name: "tool") }.customizationID("tool").tabPlacement(.sidebarOnly) }.customizationID("things").defaultSectionExpansion(.collapsed)
+            }
+            .tabViewStyle(.sidebarAdaptable).tabViewCustomization(kept.map { kept in Binding(get: { customization }, set: { customization = $0; kept.customization = $0 }) })
+            .tabViewSidebarHeader { Text(verbatim: "header") }.tabViewSidebarFooter { Text(verbatim: "footer") }.tabViewSidebarBottomBar { Text(verbatim: "bottom") }
+            .contentToolbar(for: .tabViewSidebar) { Button("tool of it") {} }
+            .defaultAdaptableTabBarPlacement(placement)
+        }
+    }
+    private func page(_ screen: Screen) -> String { screen.texts.first { $0.hasPrefix("page") } ?? "" }
+
+    @Test func theUserChangesBetweenBarAndSidebar() {
+        let screen = Screen(Self.wide) { Tabs() }
+        #expect(page(screen) == "page home 0 false true false true" && !screen.texts.contains("places") && !screen.texts.contains("north") && !screen.texts.contains("tool") && !screen.texts.contains("header"))
+        // What is pinned is last, whatever comes after it.
+        #expect(screen.text("home").minX < screen.text("news").minX && screen.text("news").minX < screen.text("search").minX)
+        let middle = screen.text(page(screen)).midX
+        screen.send("onTap", toNamed: "边栏")
+        screen.settle()
+        #expect(page(screen) == "page home 0 true false true true")
+        #expect(["places", "north", "south", "things", "header", "footer", "bottom", "add 0", "3"].allSatisfy(screen.texts.contains) && !screen.texts.contains("tool"))
+        #expect(screen.text(page(screen)).midX == middle + 165 && screen.text("bottom").minY > screen.text("footer").maxY)
+        screen.send("onTap", to: "north")
+        screen.send("onTap", to: "add 0")
+        #expect(page(screen).hasPrefix("page north") && screen.texts.contains("add 1"))
+        screen.send("onTap", toNamed: "边栏")
+        screen.settle()
+        #expect(page(screen) == "page north 0 false true false true" && !screen.texts.contains("places"))
+    }
+    @Test func theSidebarLiesOverAPageInAHighWindow() {
+        let screen = Screen(Self.tall) { Tabs(placement: .sidebar) }
+        #expect(screen.texts.contains("places") && screen.text(page(screen)).midX == 410)
+    }
+    @Test func aPhoneHasOneBarWithAllOfThem() {
+        let screen = Screen(Self.phone) { Tabs(placement: .sidebar) }
+        #expect(screen.texts.contains("north") && !screen.texts.contains("places") && page(screen) == "page home 0 false false false false")
+    }
+    @Test func aSectionWithoutTabsHasItsActions() {
+        let screen = Screen(Self.wide) { Tabs(placement: .sidebar, isEmpty: true) }
+        #expect(screen.texts.contains("places") && screen.texts.contains("add 0") && !screen.texts.contains("north"))
+    }
+    @Test func theUserHidesAndMovesTabs() {
+        let kept = Kept(), screen = Screen(Self.wide) { Tabs(kept: kept, placement: .sidebar) }
+        #expect(!screen.names.contains("在边栏中显示“north”"))
+        screen.send("onTap", to: "编辑")
+        screen.settle()
+        // Those that are folded show too, and what has no name for it cannot be changed.
+        #expect(screen.texts.contains("tool") && screen.names.contains("在边栏中显示“north”"))
+        screen.send("onTap", toNamed: "在边栏中显示“north”")
+        #expect(kept.customization[tab: "north"].sidebarVisibility == .hidden && kept.customization[tab: "south"].sidebarVisibility == .automatic)
+        screen.send("onTap", toNamed: "在标签栏中显示“south”")
+        #expect(kept.customization[tab: "south"].tabBarVisibility == .visible && kept.customization.barOrder == ["news", "search", "south"])
+        screen.send("onTap", toNamed: "下移")
+        #expect(kept.customization.sectionOrder == ["things", "places"])
+        screen.send("onTap", to: "完成")
+        screen.settle()
+        #expect(!screen.texts.contains("north") && screen.text("things").minY < screen.text("places").minY)
+        screen.send("onTap", toNamed: "边栏")
+        screen.settle()
+        #expect(screen.texts.contains("south") && screen.text("south").minX < screen.text("search").minX)
+    }
+    @Test func aCustomizationIsKeptAndReset() throws {
+        var customization = TabViewCustomization()
+        #expect(customization[tab: "a"].sidebarVisibility == .automatic && customization[section: "s"].tabOrder == nil)
+        customization[tab: "a"].sidebarVisibility = .hidden
+        customization.tabOrders["s"] = ["b", "a"]
+        customization.sectionOrder = ["t", "s"]
+        let again = try JSONDecoder().decode(TabViewCustomization.self, from: JSONEncoder().encode(customization))
+        #expect(again == customization && again[section: "s"].tabOrder == ["b", "a"])
+        customization[section: "s"].resetTabOrder()
+        customization.resetSectionOrder()
+        #expect(customization[tab: "a"].sidebarVisibility == .hidden && customization != again)
+        customization.resetVisibility()
+        #expect(customization == TabViewCustomization())
+    }
+    @Test func aCustomizationIsStored() {
+        let store = UserDefaults(suiteName: "tabs \(UUID())")!
+        struct Page: View {
+            @AppStorage("tabs") var tabs: TabViewCustomization
+            var body: some View { Button("\(tabs[tab: "a"].sidebarVisibility == .hidden)") { tabs[tab: "a"].sidebarVisibility = .hidden } }
+        }
+        let screen = Screen(Self.phone) { Page().defaultAppStorage(store) }
+        screen.send("onTap", to: "false")
+        #expect(Screen(Self.phone) { Page().defaultAppStorage(store) }.texts.contains("true"))
+    }
+    @Test func anOrderPutsTheKnownOnesIntoTheirPlaces() {
+        #expect(arranged(["a", "b", "c", "d"], by: ["d", "x", "b"]) { $0 } == ["a", "d", "c", "b"])
+        #expect(arranged([1, 2], by: []) { "\($0)" } == [1, 2])
+    }
+    /// A tab that is hidden keeps what its page was at.
+    @Test func aHiddenTabKeepsItsPage() {
+        struct Tabs: View {
+            @State var hides = false; @State var chosen = 1
+            struct Page: View { @State var count = 0; var body: some View { Button("count \(count)") { count += 1 } } }
+            var body: some View { TabView(selection: $chosen) { Tab("one", systemImage: "house", value: 1) { Button("hide") { hides.toggle() } }; Tab("two", systemImage: "gear", value: 2) { Page() }.hidden(hides) } }
+        }
+        let screen = Screen(Self.phone) { Tabs() }
+        screen.send("onTap", to: "two"); screen.send("onTap", to: "count 0"); screen.send("onTap", to: "one")
+        screen.send("onTap", to: "hide")
+        #expect(!screen.texts.contains("two"))
+        screen.send("onTap", to: "hide"); screen.send("onTap", to: "two")
+        #expect(screen.texts.contains("count 1"))
+    }
+}

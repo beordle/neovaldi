@@ -187,6 +187,8 @@ import Testing
     /// Lets time go by in frames as short as an engine's.
     func play(_ seconds: Double) { for _ in 0..<Int((seconds * 60).rounded()) { pass(1 / 60) } }
     var texts: [String] { all.compactMap { $0.attributes["value"] as? String } }
+    /// What a screen reader calls the elements.
+    var names: [String] { all.compactMap { $0.attributes["accessibilityLabel"] as? String } }
     func text(_ value: String) -> CGRect { all.first { $0.attributes["value"] as? String == value }!.place }
     /// What is filled with a color, the background of the window apart.
     func boxes(_ color: Color) -> [CGRect] {

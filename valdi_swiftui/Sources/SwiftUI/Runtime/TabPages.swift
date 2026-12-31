@@ -55,7 +55,7 @@ private final class PagesNode<Content: View>: _TypedNode<PagesView<Content>> {
         }
         kept.values.forEach { $0.unmount() }
         pages = next
-        let chosen = environment.isChosenPage ? pages.firstIndex { $0.node.items.contains { PagesView<Content>.key($0) == view.selected } } ?? pages.firstIndex { !$0.node.items.isEmpty } : nil
+        let chosen = environment.isChosenPage ? pages.firstIndex { $0.node.items.contains { PagesView<Content>.key($0) == view.selected } } ?? pages.firstIndex { $0.node.items.first?.tabTraits.entry.isThere == true } ?? pages.firstIndex { !$0.node.items.isEmpty } : nil
         // First the page that goes is told, then the one that comes.
         for (index, page) in pages.enumerated() where index != chosen && page.node.environment.isChosenPage { _ = page.node.update(any: page.view, hidden) }
         if let chosen, !pages[chosen].node.environment.isChosenPage { _ = pages[chosen].node.update(any: pages[chosen].view, environment) }

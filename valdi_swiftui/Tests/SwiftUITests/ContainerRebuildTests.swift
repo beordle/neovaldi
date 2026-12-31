@@ -221,4 +221,70 @@ import Testing
             }
         }
     }
+
+    // MARK: Tabs in a bar and in a sidebar
+
+    @Observable final class Tabbed {
+        var customization = TabViewCustomization(); var placement = AdaptableTabBarPlacement.sidebar; var chosen = 0; var names = ["a", "b", "c"]; var hidden: Set<Int> = []; var badge = 0
+        var hasHeader = true; var hasBottom = false; var hasActions = true; var isPopped = false; var isOnlyBar = false; var asksToPin = false; var size = CGSize(width: 1180, height: 820)
+    }
+    struct Tabs: View {
+        @Bindable var model: Tabbed
+        private func value(_ name: String) -> Int { 10 + Int(name.unicodeScalars.first!.value) }
+        var body: some View {
+            TabView(selection: $model.chosen) {
+                Tab("home", systemImage: "house", value: 0) { NavigationStack { Text(verbatim: "home page").navigationTitle("home") } }
+                Tab("more", systemImage: "star", value: 1) { Text(verbatim: "more page") }.customizationID("more").badge(model.badge).hidden(model.hidden.contains(1)).popover(isPresented: $model.isPopped) { Text(verbatim: "popped") }
+                TabSection("named") {
+                    ForEach(model.names, id: \.self) { name in Tab(name, systemImage: "gear", value: value(name)) { Text(verbatim: "page \(name)") }.customizationID(name).contextMenu { Button("menu") {} } }
+                }.customizationID("names").sectionActions { if model.hasActions { Button("act") {} } }.defaultVisibility(model.asksToPin ? .visible : .hidden, for: .tabBar)
+                TabSection { Tab("last", systemImage: "bell", value: 2) { Text(verbatim: "last page") }.customizationID("last") } header: { Label("others", systemImage: "folder") }.customizationID("others").hidden(model.hidden.contains(2))
+                Tab(value: 3, role: .search) { Text(verbatim: "search page") }
+            }
+            .tabViewStyle(Style(isOnlyBar: model.isOnlyBar)).tabViewCustomization($model.customization).defaultAdaptableTabBarPlacement(model.placement)
+            .tabViewSidebarHeader { if model.hasHeader { Text(verbatim: "header") } }.tabViewSidebarBottomBar { if model.hasBottom { Text(verbatim: "bottom") } }
+        }
+    }
+    struct Style: TabViewStyle { let isOnlyBar: Bool; nonisolated var _isAdaptable: Bool { !isOnlyBar } }
+    @Test(arguments: RebuildTests.seeds) func anyChangesOfTabsGiveWhatANewSessionGives(_ seed: UInt64) {
+        var random = SplitMix(state: seed)
+        let model = Tabbed(), edges = EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0)
+        func change() {
+            switch Int.random(in: 0..<15, using: &random) {
+            case 0, 1: model.placement = [.sidebar, .tabBar].randomElement(using: &random)!
+            case 2: model.chosen = [-1, 0, 1, 2, 3, 107, 108].randomElement(using: &random)!
+            case 3: model.names.shuffle(using: &random)
+            case 4: if model.names.isEmpty { model.names = ["a", "b", "c"] } else { model.names.removeLast() }
+            case 5: model.hidden.formSymmetricDifference([Int.random(in: 1...2, using: &random)])
+            case 6: model.badge = Int.random(in: 0..<3, using: &random)
+            case 7: model.hasHeader.toggle(); model.hasBottom.toggle()
+            case 8: model.hasActions.toggle()
+            case 9: model.customization[tab: ["a", "b", "more"].randomElement(using: &random)!].sidebarVisibility = [.automatic, .visible, .hidden].randomElement(using: &random)!
+            case 10: model.customization.tabOrders["names"] = [nil, ["c", "a", "b"], ["b", "c"]].randomElement(using: &random)!
+            case 11: model.customization.sectionOrder = [[], ["others", "names"]].randomElement(using: &random)!
+            case 12: model.asksToPin.toggle(); model.customization.barOrder = [[], ["b", "more", "a"]].randomElement(using: &random)!
+            case 13: model.isOnlyBar.toggle()
+            default: model.size = [CGSize(width: 1180, height: 820), CGSize(width: 820, height: 1180), CGSize(width: 390, height: 844)].randomElement(using: &random)!
+            }
+        }
+        let screen = Screen(model.size, safeArea: edges) { Tabs(model: model) }
+        var held = HeldViews()
+        for step in 1...25 {
+            for _ in 0..<Int.random(in: 1...3, using: &random) { if Bool.random(using: &random) { withAnimation { change() } } else { change() } }
+            screen.session.resize(model.size, safeArea: edges)
+            screen.session.update()
+            screen.clock.isWatched = true
+            if step < 25, Bool.random(using: &random) { screen.pass(Double.random(in: 0...0.4, using: &random)); continue }
+            screen.clock.isWatched = false
+            screen.settle()
+            var window: Screen? = Screen(model.size, safeArea: edges) { Tabs(model: model) }
+            let there = RebuildTests.describe(screen.backend.root!), new = RebuildTests.describe(window!.backend.root!)
+            if let problem = held.problem(screen) ?? HeldViews.problem(closing: &window) { Issue.record("seed \(seed), \(model.size), step \(step): \(problem)"); return }
+            if there != new {
+                let at = zip(there, new).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? min(there.count, new.count)
+                Issue.record("seed \(seed), \(model.size), step \(step), chosen \(model.chosen) \(model.names) \(model.hidden): line \(at)\n  has \(at < there.count ? there[at] : "nothing")\n  not \(at < new.count ? new[at] : "nothing")")
+                return
+            }
+        }
+    }
 }

@@ -4,13 +4,13 @@ import SwiftUI
 struct ContainersGallery: View {
     enum Page: String, CaseIterable, Identifiable {
         case navigation = "导航", columns = "分栏", list = "列表", styles = "列表样式", tree = "层级列表", index = "索引", scrolling = "滚动", sheets = "面板"
-        case dialogs = "对话框与菜单", inspector = "检查器", toolbar = "工具栏", tabs = "标签栏", pages = "翻页", search = "搜索", table = "表格"
+        case dialogs = "对话框与菜单", inspector = "检查器", toolbar = "工具栏", tabs = "标签栏", sidebar = "标签的边栏", pages = "翻页", search = "搜索", table = "表格"
         var id: Self { self }
         var symbol: String {
             switch self {
             case .navigation: "arrow.right"; case .columns: "sidebar.trailing"; case .list: "list.bullet"; case .styles: "paintpalette"; case .tree: "folder"; case .index: "text.alignleft"
             case .scrolling: "arrow.up.arrow.down"; case .sheets: "square.stack.3d.up"; case .dialogs: "bubble.left"; case .inspector: "info"; case .toolbar: "slider.horizontal.3"
-            case .tabs: "square.grid.2x2"; case .pages: "doc.on.doc"; case .search: "magnifyingglass"; case .table: "square.grid.3x3"
+            case .tabs: "square.grid.2x2"; case .sidebar: "sidebar.left"; case .pages: "doc.on.doc"; case .search: "magnifyingglass"; case .table: "square.grid.3x3"
             }
         }
     }
@@ -19,7 +19,7 @@ struct ContainersGallery: View {
         NavigationStack {
             List(Page.allCases) { page in
                 // These have a stack or a bar of their own, so they fill the window.
-                if [.columns, .inspector, .tabs, .search].contains(page) { Button { shown = page } label: { Label(page.rawValue, systemImage: page.symbol) }.buttonStyle(.plain) } else {
+                if [.columns, .inspector, .tabs, .sidebar, .search].contains(page) { Button { shown = page } label: { Label(page.rawValue, systemImage: page.symbol) }.buttonStyle(.plain) } else {
                     NavigationLink(value: page) { Label(page.rawValue, systemImage: page.symbol) }
                 }
             }
@@ -41,6 +41,7 @@ struct ContainersGallery: View {
         case .inspector: InspectorPage()
         case .toolbar: ToolbarPage()
         case .tabs: TabsPage()
+        case .sidebar: SidebarPage()
         case .pages: PagesPage()
         case .search: SearchPage()
         case .table: TablePage()
@@ -310,6 +311,33 @@ private struct TabsPage: View {
         }
         .tabBarMinimizeBehavior(.onScrollDown).tabViewBottomAccessory { HStack { Image(systemName: "printer"); Text("齿轮盒，还有 35 分钟"); Spacer(); Button("暂停", systemImage: "pause") {}.labelStyle(.iconOnly) }.padding(.horizontal) }
         .tabViewSearchActivation(.searchTabSelection)
+    }
+}
+/// In a wide window the tabs stand in a sidebar too, where the user puts them in order.
+private struct SidebarPage: View {
+    @State private var tab = "首页"
+    @AppStorage("gallery.tabs") private var customization: TabViewCustomization
+    private func page(_ name: String) -> some View {
+        NavigationStack { List(0..<30) { Text("\(name)的第 \($0 + 1) 行") }.navigationTitle(name).toolbar { CloseButton() } }
+    }
+    var body: some View {
+        TabView(selection: $tab) {
+            Tab("首页", systemImage: "house", value: "首页") { page("首页") }.customizationBehavior(.disabled, for: .sidebar, .tabBar)
+            Tab("消息", systemImage: "bubble.left", value: "消息") { page("消息") }.badge(3).customizationID("messages")
+            Tab(value: "搜索", role: .search) { page("搜索") }
+            TabSection("材料") {
+                ForEach(["PLA", "PETG", "TPU"], id: \.self) { name in Tab(name, systemImage: "shippingbox", value: name) { page(name) }.customizationID(name).contextMenu { Button("加一卷", systemImage: "plus") {} } }
+            }
+            .customizationID("materials").defaultVisibility(.hidden, for: .tabBar).sectionActions { Button("加一种材料", systemImage: "plus") {} }
+            TabSection("记录") {
+                Tab("完成的", systemImage: "checkmark.circle", value: "完成的") { page("完成的") }.customizationID("done")
+                Tab("失败的", systemImage: "exclamationmark.triangle", value: "失败的") { page("失败的") }.customizationID("failed")
+            }
+            .customizationID("history").tabPlacement(.sidebarOnly)
+        }
+        .tabViewStyle(.sidebarAdaptable).tabViewCustomization($customization).defaultAdaptableTabBarPlacement(.sidebar)
+        .tabViewSidebarHeader { Text("打印工坊").font(.title2.bold()) }.tabViewSidebarFooter { Text("一共 8 页").font(.footnote).foregroundStyle(.secondary) }
+        .tabViewSidebarBottomBar { Label("齿轮盒，还有 35 分钟", systemImage: "printer").font(.footnote).padding(12) }
     }
 }
 private struct PagesPage: View {

@@ -31,6 +31,7 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `API/Accessibility/SpokenDetails.swift`：上面这些话和它们的 JSON。`AccessibilityRotors.swift` 是转子、转子的去处、成对的标签和内容、相连的一组：转子在页面上是一个 `navigation`，里面每个去处一个按钮，按了先跑 `prepare`，再由 `SpokenGoal` 找到那个视图（没做出来的先让滚动视图滚过去），页面把焦点放过去、选中那几个字；标签用 `aria-labelledby`，相连的用 `aria-flowto` 和一个“前往”按钮。`AccessibilityGestures.swift` 是代替手势的动作：缩放（按钮，或 `+`、`-`）、滚动（按钮，或 Page Up、Page Down）、直接触摸（`application`）、按名字拖放（“拖动”之后，每个肯收的地方多出放下的动作，Escape 取消）。`LargeContentViewer.swift` 在长按时把小控件放大给人看。
   - `API/Text/Speech.swift`：怎么念：拼读、标点、音高写成 CSS 的 `speak-as` 和 `data-ssml`，读屏软件认不认由它自己决定；文字的种类（代码、文档）写成页面的角色。
   - `API/Gestures/Hold.swift`：长按之后手指去了哪。引擎只说长按开始了，后面的由 `onTouch` 说；拖放和放大都用它。
+  - `API/TabCustomization.swift`、`Runtime/TabSidebar.swift`：标签页的边栏。宽窗口里 `.sidebarAdaptable` 的标签可以站在顶上的栏里，也可以站在左边的边栏里，用户自己换；窗口高过宽时边栏盖在页面上。先后和藏没藏都由 `TabArrangement` 一处算出。App 给了 `tabViewCustomization` 时边栏有「编辑」：勾掉、排序、把段上下移、把标签钉到栏里（按图钉，或拖过去）；没有 `customizationID` 的不能改。藏起来的标签（`hidden`）页面还在，再出现时停在原处。手机上只有底部的栏，这些设置不起作用，和系统一样。
 - **`Sources/SwiftUIMacros`**：`@Entry`、`#Preview` 的编译器插件，自己说编译器的 JSON 协议，不依赖 swift-syntax。预览在 App 里不留下东西。
 - **`Sources/Accessibility`**：App 自己画的图对看不见的人说什么（`AXChartDescriptor` 和它的轴、系列、数据点）。`accessibilityChartDescriptor(_:)` 把它变成一张表交给页面，页面放在镜像里那个视图的 `aria-details` 上。
 - **`Sources/Symbols`**：符号能做的效果和它们的选项（`.bounce.byLayer`、`.variableColor.iterative`、`.replace.magic(fallback:)`），照苹果分成单独的模块，`SwiftUI` 带着它。这里只说效果要什么，怎么动由 `SwiftUI` 做。
