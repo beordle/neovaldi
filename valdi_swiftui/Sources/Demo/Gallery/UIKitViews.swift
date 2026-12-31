@@ -169,8 +169,7 @@ private struct Letters: Shape {
                 all.addPath(path, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: place.x, ty: -place.y))
             }
         }
-        // The strokes of a letter lie over each other in the font. One area has no lines within.
-        let path = Path(all).normalized(eoFill: false), box = path.boundingRect
+        let path = Path(all), box = path.boundingRect
         guard fits else { return path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY + CTFontGetAscent(font))) }
         guard box.width > 0, box.height > 0 else { return Path() }
         let scale = min(rect.width / box.width, rect.height / box.height)

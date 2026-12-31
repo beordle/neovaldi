@@ -9,6 +9,7 @@ final class FontFace: @unchecked Sendable {
     /// The app may ask from any thread.
     private let lock = NSLock()
     private var outlines: [Int: [CGPath._Element]] = [:]
+    private var areas: [Int: CGPath] = [:]
 
     init(_ file: FontFile, _ values: [String: Double]) {
         self.file = file
@@ -38,6 +39,24 @@ final class FontFace: @unchecked Sendable {
         let path = curves(points(glyph, 0))
         outlines[glyph] = path
         return path
+    }
+
+    /// The area of a glyph. Fonts lay the strokes of a letter over each other, which nobody sees who only fills them; whoever draws along its edge, or
+    /// gives it to glass, would see lines within. Goes around the same way as the outline: contours that meet those of others fill as before.
+    func area(_ glyph: Int) -> CGPath {
+        let outline = outline(glyph)
+        lock.lock()
+        defer { lock.unlock() }
+        if let known = areas[glyph] { return known }
+        let strokes = CGPath(_elements: outline)
+        var area = strokes.normalized()
+        if strokes.lines().reduce(0, { $0 + $1.area }) * area.lines().reduce(0, { $0 + $1.area }) < 0 {
+            let back = CGMutablePath()
+            for line in area.lines() { back.addLines(between: line.points.reversed()); back.closeSubpath() }
+            area = back
+        }
+        areas[glyph] = area
+        return area
     }
 
     private struct Point { var x: Double, y: Double, isOn: Bool, isLast: Bool }

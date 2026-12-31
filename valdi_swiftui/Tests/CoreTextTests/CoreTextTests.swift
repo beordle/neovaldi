@@ -118,6 +118,20 @@ import UIKit
         var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 5, ty: 0)
         #expect(CTFontCreatePathForGlyph(font(), glyphs(run)[1], &flip)!.boundingBox.maxY < 0.01)
     }
+    @Test func theStrokesOfALetterAreOneArea() {
+        // An A has its outside and the hole in it, though its font lays a bar over two legs; an S keeps its curves.
+        func contours(_ letter: String) -> [CGPath._Element] {
+            CTFontCreatePathForGlyph(font(92, "AvenirNext-DemiBold"), CTFontGetGlyphWithName(font(92, "AvenirNext-DemiBold"), letter as CFString), nil)!._elements
+        }
+        for (letter, count) in [("A", 2), ("L", 1), ("O", 2), ("S", 1), ("B", 3), ("K", 1), ("t", 1), ("f", 1)] {
+            let path = CGPath(_elements: contours(letter)), lines = path.lines()
+            #expect(lines.count == count, "\(letter)")
+            // Whatever is in, is in once, and all outsides go around the same way.
+            #expect(lines.map(\.area).filter { $0 < 0 }.count == 1, "\(letter)")
+            #expect(path.normalized() == path)
+        }
+        #expect(contours("S").contains { if case .quadCurve = $0 { true } else { false } })
+    }
     @Test func whatNoFontHereWritesHasNoShape() {
         let runs = CTLineGetGlyphRuns(line("ab中文c")) as! [CTRun]
         #expect(runs.count == 3 && glyphs(runs[1]) == [0, 0] && CTFontCreatePathForGlyph(font(), 0, nil) == nil)

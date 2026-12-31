@@ -135,11 +135,11 @@ public func CTFontGetGlyphWithName(_ font: CTFont, _ glyphName: CFString) -> CGG
 /// and how the browser writes it nobody is told.
 public func CTFontCreatePathForGlyph(_ font: CTFont, _ glyph: CGGlyph, _ matrix: UnsafePointer<CGAffineTransform>?) -> CGPath? {
     guard glyph != 0, let face = font.face else { return nil }
-    let outline = face.outline(Int(glyph)), unit = CGFloat(font.unit)
-    guard !outline.isEmpty else { return nil }
+    let area = face.area(Int(glyph)), unit = CGFloat(font.unit)
+    guard !area.isEmpty else { return nil }
     let transform = CGAffineTransform(scaleX: unit, y: unit).concatenating(font._matrix).concatenating(matrix?.pointee ?? .identity)
     let path = CGMutablePath()
-    path.addPath(CGPath(_elements: outline), transform: transform)
+    path.addPath(area, transform: transform)
     return path.copy()
 }
 /// Around each of them, and around all as if they stood on one place.
