@@ -1,5 +1,9 @@
 import CoreGraphics
 
+/// Which way a view goes where the language is read from the right.
+public enum UISemanticContentAttribute: Int, Sendable { case unspecified, playback, spatial, forceLeftToRight, forceRightToLeft }
+public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, rightToLeft }
+
 @preconcurrency @MainActor open class UIResponder: NSObject {
     nonisolated public override init() {}
 }
@@ -12,19 +16,65 @@ import CoreGraphics
         self.frame = frame
         bounds = CGRect(origin: .zero, size: frame.size)
     }
-    open var frame: CGRect { didSet { if frame != oldValue { bounds.size = frame.size; changed() } } }
+    open var frame: CGRect {
+        didSet {
+            guard frame != oldValue else { return }
+            bounds.size = frame.size
+            _layoutRulesChanged()
+            changed()
+        }
+    }
     open var bounds: CGRect {
         didSet {
             guard bounds != oldValue else { return }
             setNeedsDisplay()
             guard bounds.size != oldValue.size else { return }
-            for view in subviews { view.resize(from: oldValue.size, to: bounds.size) }
+            if autoresizesSubviews { for view in subviews where view.translatesAutoresizingMaskIntoConstraints { view.resize(from: oldValue.size, to: bounds.size) } }
+            _layoutRulesChanged()
             setNeedsLayout()
         }
     }
     open var alpha: CGFloat = 1 { didSet { if alpha != oldValue { changed() } } }
-    open var isHidden = false { didSet { if isHidden != oldValue { changed() } } }
+    open var isHidden = false {
+        didSet {
+            guard isHidden != oldValue else { return }
+            // A stack closes up.
+            if superview?._hasLayoutRules == true { _layoutRulesChanged() }
+            changed()
+        }
+    }
     open var isOpaque = true
+    /// Whether what is in it ends where it does.
+    open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
+    /// The middle of it, in the view that it is in.
+    open var center: CGPoint {
+        get { CGPoint(x: frame.midX, y: frame.midY) }
+        set { frame.origin = CGPoint(x: newValue.x - frame.width / 2, y: newValue.y - frame.height / 2) }
+    }
+    open var tag = 0
+    open func viewWithTag(_ tag: Int) -> UIView? { self.tag == tag ? self : subviews.lazy.compactMap { $0.viewWithTag(tag) }.first }
+    /// How what a view shows lies in it where it has another size.
+    public enum ContentMode: Int, Sendable { case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight }
+    open var contentMode = ContentMode.scaleToFill { didSet { if contentMode != oldValue { changed() } } }
+
+    private var ownTint: UIColor?
+    /// The color of what can be used in it. That of the view around it where it was given none.
+    open var tintColor: UIColor! {
+        get { ownTint ?? superview?.tintColor ?? Self._tint }
+        set {
+            guard newValue != ownTint else { return }
+            ownTint = newValue
+            tellOfTint()
+            changed()
+        }
+    }
+    private func tellOfTint() {
+        tintColorDidChange()
+        for view in subviews where view.ownTint == nil { view.tellOfTint() }
+    }
+    open func tintColorDidChange() {}
+    /// That of the app. Told by what shows the views.
+    public static var _tint = UIColor.systemBlue
     open var backgroundColor: UIColor? {
         get { made?.color }
         set { layer.color = newValue }
@@ -50,31 +100,107 @@ import CoreGraphics
     /// Whose view it is, if it is a controller's.
     public internal(set) weak var _controller: UIViewController?
     func _changed() { changed() }
-    private func changed() {
-        var top = self
-        while let above = top.superview { top = above }
-        top._onChange()
-    }
+    private func changed() { _top._onChange() }
     open var isUserInteractionEnabled = true
 
     public private(set) weak var superview: UIView?
     public private(set) var subviews: [UIView] = []
-    open func addSubview(_ view: UIView) {
-        view.removeFromSuperview()
+    open func addSubview(_ view: UIView) { insertSubview(view, at: view.superview === self ? subviews.count - 1 : subviews.count) }
+    open func insertSubview(_ view: UIView, at index: Int) {
+        if view.superview === self {
+            subviews.removeAll { $0 === view }
+            subviews.insert(view, at: min(max(index, 0), subviews.count))
+            return changed()
+        }
+        let before = view.window
+        view.willMove(toSuperview: self)
+        view.leave()
         view.superview = self
-        subviews.append(view)
+        subviews.insert(view, at: min(max(index, 0), subviews.count))
+        view.tellOfWindow(before)
+        view.didMoveToSuperview()
+        didAddSubview(view)
+        if view.ownTint == nil { view.tellOfTint() }
+        _layoutRulesChanged()
         setNeedsLayout()
         changed()
     }
-    open func insertSubview(_ view: UIView, at index: Int) {
-        view.removeFromSuperview()
-        view.superview = self
-        subviews.insert(view, at: min(max(index, 0), subviews.count))
-        setNeedsLayout()
+    open func insertSubview(_ view: UIView, aboveSubview siblingSubview: UIView) { insert(view, beside: siblingSubview, 1) }
+    open func insertSubview(_ view: UIView, belowSubview siblingSubview: UIView) { insert(view, beside: siblingSubview, 0) }
+    private func insert(_ view: UIView, beside sibling: UIView, _ step: Int) {
+        guard view !== sibling else { return }
+        let others = subviews.filter { $0 !== view }
+        insertSubview(view, at: others.firstIndex { $0 === sibling }.map { $0 + step } ?? others.count)
+    }
+    open func exchangeSubview(at index1: Int, withSubviewAt index2: Int) {
+        subviews.swapAt(index1, index2)
         changed()
     }
     open func bringSubviewToFront(_ view: UIView) { if view.superview === self { insertSubview(view, at: subviews.count) } }
     open func sendSubviewToBack(_ view: UIView) { if view.superview === self { insertSubview(view, at: 0) } }
+    open func removeFromSuperview() {
+        guard let above = superview else { return }
+        let before = window
+        willMove(toSuperview: nil)
+        leave()
+        tellOfWindow(before)
+        didMoveToSuperview()
+        above.changed()
+    }
+    private func leave() {
+        guard let above = superview else { return }
+        above.willRemoveSubview(self)
+        _leaveConstraints()
+        above.subviews.removeAll { $0 === self }
+        superview = nil
+        above._layoutRulesChanged()
+        above.setNeedsLayout()
+    }
+    open func didAddSubview(_ subview: UIView) {}
+    open func willRemoveSubview(_ subview: UIView) {}
+    open func willMove(toSuperview newSuperview: UIView?) {}
+    open func didMoveToSuperview() {}
+    /// Called when it has come to a window, or gone from one.
+    open func didMoveToWindow() {}
+    open func willMove(toWindow newWindow: UIWindow?) {}
+    /// The window that it is shown in.
+    open var window: UIWindow? { self as? UIWindow ?? (_top.isOnScreen ? UIApplication.shared.keyWindow : nil) }
+    /// Of the topmost view: whether what shows the views shows it.
+    fileprivate var isOnScreen = false {
+        didSet {
+            guard isOnScreen != oldValue else { return }
+            tellOfWindow(oldValue ? UIApplication.shared.keyWindow : nil)
+        }
+    }
+    private func tellOfWindow(_ before: UIWindow?) {
+        let now = window
+        guard now !== before else { return }
+        func tell(_ view: UIView) {
+            view.willMove(toWindow: now)
+            view.didMoveToWindow()
+            view.subviews.forEach(tell)
+        }
+        tell(self)
+    }
+
+    /// Where the topmost view stands in the window. Told by what shows it.
+    public var _originInWindow = CGPoint.zero
+    private var origin: CGPoint {
+        guard let superview else { return CGPoint(x: _originInWindow.x - bounds.minX, y: _originInWindow.y - bounds.minY) }
+        let around = superview.origin
+        return CGPoint(x: around.x + frame.minX - bounds.minX, y: around.y + frame.minY - bounds.minY)
+    }
+    /// With nil, from the coordinates of the window or to them.
+    open func convert(_ point: CGPoint, to view: UIView?) -> CGPoint {
+        let from = origin, to = view?.origin ?? .zero
+        return CGPoint(x: point.x + from.x - to.x, y: point.y + from.y - to.y)
+    }
+    open func convert(_ point: CGPoint, from view: UIView?) -> CGPoint {
+        let from = view?.origin ?? .zero, to = origin
+        return CGPoint(x: point.x + from.x - to.x, y: point.y + from.y - to.y)
+    }
+    open func convert(_ rect: CGRect, to view: UIView?) -> CGRect { CGRect(origin: convert(rect.origin, to: view), size: rect.size) }
+    open func convert(_ rect: CGRect, from view: UIView?) -> CGRect { CGRect(origin: convert(rect.origin, from: view), size: rect.size) }
 
     // MARK: Layout
 
@@ -85,21 +211,31 @@ import CoreGraphics
         public static let flexibleLeftMargin = AutoresizingMask(rawValue: 1), flexibleWidth = AutoresizingMask(rawValue: 2), flexibleRightMargin = AutoresizingMask(rawValue: 4)
         public static let flexibleTopMargin = AutoresizingMask(rawValue: 8), flexibleHeight = AutoresizingMask(rawValue: 16), flexibleBottomMargin = AutoresizingMask(rawValue: 32)
     }
-    open var autoresizingMask: AutoresizingMask = []
+    open var autoresizingMask: AutoresizingMask = [] { didSet { if autoresizingMask != oldValue { _layoutRulesChanged() } } }
+    open var autoresizesSubviews = true
     private func resize(from old: CGSize, to new: CGSize) {
         guard !autoresizingMask.isEmpty else { return }
+        frame = resized(from: old, to: new)
+    }
+    private func resized(from old: CGSize, to new: CGSize) -> CGRect {
         /// The change goes to what may give way, to each as much as it has of the length.
         func share(_ start: CGFloat, _ length: CGFloat, _ old: CGFloat, _ new: CGFloat, _ gives: (Bool, Bool, Bool)) -> (CGFloat, CGFloat) {
             let end = old - start - length, parts = [gives.0 ? start : 0, gives.1 ? length : 0, gives.2 ? end : 0], sum = parts.reduce(0, +)
             let count = CGFloat([gives.0, gives.1, gives.2].count { $0 })
             guard count > 0 else { return (start, length) }
             func part(_ index: Int, _ isFlexible: Bool) -> CGFloat { isFlexible ? (new - old) * (sum > 0 ? parts[index] / sum : 1 / count) : 0 }
-            return (start + part(0, gives.0), max(0, length + part(1, gives.1)))
+            return (start + part(0, gives.0), length + part(1, gives.1))
         }
         let mask = autoresizingMask
         let (x, width) = share(frame.minX, frame.width, old.width, new.width, (mask.contains(.flexibleLeftMargin), mask.contains(.flexibleWidth), mask.contains(.flexibleRightMargin)))
         let (y, height) = share(frame.minY, frame.height, old.height, new.height, (mask.contains(.flexibleTopMargin), mask.contains(.flexibleHeight), mask.contains(.flexibleBottomMargin)))
-        frame = CGRect(x: x, y: y, width: width, height: height)
+        return CGRect(x: x, y: y, width: max(0, width), height: max(0, height))
+    }
+    /// Of each point that the view around grows by, what goes to the place and the size of this one.
+    var _autoresizingShares: (left: Double, top: Double, width: Double, height: Double) {
+        guard let size = superview?.bounds.size, !autoresizingMask.isEmpty, superview?.autoresizesSubviews == true else { return (0, 0, 0, 0) }
+        let grown = resized(from: size, to: CGSize(width: size.width + 1, height: size.height + 1))
+        return (Double(grown.minX - frame.minX), Double(grown.minY - frame.minY), Double(grown.width - frame.width), Double(grown.height - frame.height))
     }
 
     private var needsLayout = true
@@ -108,24 +244,234 @@ import CoreGraphics
         needsLayout = true
         changed()
     }
+    /// Works out the constraints, and has every view here that asked for it lay out what is in it.
     open func layoutIfNeeded() {
+        // A layout may change what it goes by, such as the width of a text. That comes to an end soon, or not at all.
+        for _ in 0..<8 {
+            let top = _top
+            top.updateConstraintsIfNeeded()
+            top.solve()
+            layOut()
+            if !top.isLayoutOld { break }
+        }
+    }
+    private func layOut() {
         if needsLayout {
             needsLayout = false
             _controller?.viewWillLayoutSubviews()
             layoutSubviews()
             _controller?.viewDidLayoutSubviews()
         }
-        subviews.forEach { $0.layoutIfNeeded() }
+        subviews.forEach { $0.layOut() }
     }
-    open func layoutSubviews() {}
+    /// Puts the views in it where their constraints say.
+    open func layoutSubviews() {
+        let isInside = Self.isPlacing
+        Self.isPlacing = true
+        defer { Self.isPlacing = isInside }
+        for view in subviews { if let place = view.solved, !view.translatesAutoresizingMaskIntoConstraints { view.frame = place } }
+        for guide in _allLayoutGuides { if let place = solvedGuides[ObjectIdentifier(guide)] { guide.layoutFrame = place } }
+    }
+
+    // MARK: Constraints
+
+    var _rules = LayoutRules()
+    /// Of the topmost view: whether its places have to be worked out again.
+    private var isLayoutOld = false
+    /// Where its constraints put it, in the view that it is in.
+    private var solved: CGRect?
+    private var solvedGuides: [ObjectIdentifier: CGRect] = [:]
+    /// While the views are put where they were found to belong, their places are no news.
+    private static var isPlacing = false
+    func _layoutRulesChanged() {
+        guard !Self.isPlacing else { return }
+        let top = _top
+        guard !top.isLayoutOld else { return }
+        top.isLayoutOld = true
+        top.changed()
+    }
+    private func solve() {
+        guard isLayoutOld else { return }
+        isLayoutOld = false
+        guard LayoutSystem.isNeeded(for: self) else { return }
+        let pixels = UIScreen.main.scale
+        /// The edges lie on pixels.
+        func onPixels(_ place: CGRect) -> CGRect {
+            func round(_ value: CGFloat) -> CGFloat { (value * pixels).rounded() / pixels }
+            return CGRect(x: round(place.minX), y: round(place.minY), width: round(place.maxX) - round(place.minX), height: round(place.maxY) - round(place.minY))
+        }
+        _solve { LayoutSystem(self) }.tell { view, place in
+            view.solved = onPixels(place)
+            if view.solved != view.frame { view.superview?.setNeedsLayout() }
+        } _: { guide, place in
+            guard let owner = guide.owner else { return }
+            owner.solvedGuides[ObjectIdentifier(guide)] = onPixels(place)
+            if guide.layoutFrame != onPixels(place) { owner.setNeedsLayout() }
+        }
+    }
+    /// Whether the view has rules of its own for those in it, as a stack does.
+    var _hasLayoutRules: Bool { false }
+    func _addLayoutRules(to system: LayoutSystem) {}
+    /// Whether its frame goes for constraints. A view that is to be placed by constraints has to say no.
+    open var translatesAutoresizingMaskIntoConstraints = true {
+        didSet {
+            guard translatesAutoresizingMaskIntoConstraints != oldValue else { return }
+            solved = nil
+            _layoutRulesChanged()
+        }
+    }
+    open class var requiresConstraintBasedLayout: Bool { false }
+
+    private var needsConstraints = true
+    open func needsUpdateConstraints() -> Bool { needsConstraints }
+    open func setNeedsUpdateConstraints() {
+        needsConstraints = true
+        _layoutRulesChanged()
+        changed()
+    }
+    /// Those in it first.
+    open func updateConstraintsIfNeeded() {
+        subviews.forEach { $0.updateConstraintsIfNeeded() }
+        guard needsConstraints else { return }
+        needsConstraints = false
+        _controller?.updateViewConstraints()
+        updateConstraints()
+    }
+    open func updateConstraints() {}
+
+    public static let noIntrinsicMetric: CGFloat = -1
+    /// How large the view is by what is in it. `noIntrinsicMetric` for a side that it does not care about.
+    open var intrinsicContentSize: CGSize { CGSize(width: Self.noIntrinsicMetric, height: Self.noIntrinsicMetric) }
+    open func invalidateIntrinsicContentSize() {
+        _layoutRulesChanged()
+        changed()
+    }
+    private var hugging = [UILayoutPriority.defaultLow, .defaultLow], resistance = [UILayoutPriority.defaultHigh, .defaultHigh]
+    /// How much it minds being larger than what is in it.
+    open func contentHuggingPriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { hugging[axis.rawValue] }
+    open func setContentHuggingPriority(_ priority: UILayoutPriority, for axis: NSLayoutConstraint.Axis) {
+        hugging[axis.rawValue] = priority
+        _layoutRulesChanged()
+        changed()
+    }
+    /// How much it minds being smaller than what is in it.
+    open func contentCompressionResistancePriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { resistance[axis.rawValue] }
+    open func setContentCompressionResistancePriority(_ priority: UILayoutPriority, for axis: NSLayoutConstraint.Axis) {
+        resistance[axis.rawValue] = priority
+        _layoutRulesChanged()
+        changed()
+    }
+    /// The width that its lines have to do with, once it is known. Nil for as wide as they are.
+    var _widthOfLines: CGFloat?
+    /// Whether its height is by its width.
+    var _wrapsWriting: Bool { false }
+    /// How far its first baseline is from its top, and its last one from its bottom. Nil for a view without writing.
+    var _baselines: (fromTop: CGFloat, fromBottom: CGFloat)? { nil }
+    /// From one line of its writing to the next.
+    var _lineHeight: CGFloat? { nil }
+    /// The view whose baseline is that of this one: a text in it.
+    open var forFirstBaselineLayout: UIView { forLastBaselineLayout }
+    open var forLastBaselineLayout: UIView { self }
+
+    /// What of the view constraints go by, where it has a shadow or something else around it.
+    open var alignmentRectInsets: UIEdgeInsets { .zero }
+    open func alignmentRect(forFrame frame: CGRect) -> CGRect { frame.inset(by: alignmentRectInsets) }
+    open func frame(forAlignmentRect alignmentRect: CGRect) -> CGRect {
+        let insets = alignmentRectInsets
+        return alignmentRect.inset(by: UIEdgeInsets(top: -insets.top, left: -insets.left, bottom: -insets.bottom, right: -insets.right))
+    }
+
+    public static let layoutFittingCompressedSize = CGSize.zero
+    public static let layoutFittingExpandedSize = CGSize(width: 10_000, height: 10_000)
+    /// The size that constraints give the view, as near to the target as the priorities say.
+    open func systemLayoutSizeFitting(_ targetSize: CGSize, withHorizontalFittingPriority horizontalFittingPriority: UILayoutPriority, verticalFittingPriority: UILayoutPriority) -> CGSize {
+        updateConstraintsIfNeeded()
+        let size = _solve { LayoutSystem(self, fitting: (targetSize, horizontalFittingPriority, verticalFittingPriority)) }.size, pixels = UIScreen.main.scale
+        let frame = frame(forAlignmentRect: CGRect(origin: .zero, size: size)).size
+        return CGSize(width: (frame.width * pixels - 0.001).rounded(.up) / pixels, height: (frame.height * pixels - 0.001).rounded(.up) / pixels)
+    }
+
+    // MARK: Margins and direction
+
+    private var margins = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+    /// With what the safe area and the view around it add.
+    open var layoutMargins: UIEdgeInsets {
+        get {
+            let isMirrored = _isRightToLeft
+            var insets = UIEdgeInsets(top: margins.top, left: isMirrored ? margins.trailing : margins.leading, bottom: margins.bottom, right: isMirrored ? margins.leading : margins.trailing)
+            if insetsLayoutMarginsFromSafeArea {
+                let safe = safeAreaInsets
+                insets = UIEdgeInsets(top: insets.top + safe.top, left: insets.left + safe.left, bottom: insets.bottom + safe.bottom, right: insets.right + safe.right)
+            }
+            if preservesSuperviewLayoutMargins, let superview {
+                let around = inset(within: superview, superview.layoutMargins)
+                insets = UIEdgeInsets(top: max(insets.top, around.top), left: max(insets.left, around.left), bottom: max(insets.bottom, around.bottom), right: max(insets.right, around.right))
+            }
+            return insets
+        }
+        set {
+            let isMirrored = _isRightToLeft
+            directionalLayoutMargins = NSDirectionalEdgeInsets(top: newValue.top, leading: isMirrored ? newValue.right : newValue.left, bottom: newValue.bottom, trailing: isMirrored ? newValue.left : newValue.right)
+        }
+    }
+    open var directionalLayoutMargins: NSDirectionalEdgeInsets {
+        get {
+            let all = layoutMargins, isMirrored = _isRightToLeft
+            return NSDirectionalEdgeInsets(top: all.top, leading: isMirrored ? all.right : all.left, bottom: all.bottom, trailing: isMirrored ? all.left : all.right)
+        }
+        set {
+            guard newValue != margins else { return }
+            margins = newValue
+            marginsChanged()
+        }
+    }
+    private func marginsChanged() {
+        layoutMarginsDidChange()
+        _layoutRulesChanged()
+        setNeedsLayout()
+    }
+    open func layoutMarginsDidChange() {}
+    open var preservesSuperviewLayoutMargins = false { didSet { if preservesSuperviewLayoutMargins != oldValue { marginsChanged() } } }
+    open var insetsLayoutMarginsFromSafeArea = true { didSet { if insetsLayoutMarginsFromSafeArea != oldValue { marginsChanged() } } }
+    /// How far insets of the view around reach into this one.
+    private func inset(within around: UIView, _ insets: UIEdgeInsets) -> UIEdgeInsets {
+        UIEdgeInsets(top: max(0, insets.top - (frame.minY - around.bounds.minY)), left: max(0, insets.left - (frame.minX - around.bounds.minX)),
+                     bottom: max(0, insets.bottom - (around.bounds.maxY - frame.maxY)), right: max(0, insets.right - (around.bounds.maxX - frame.maxX)))
+    }
+    /// Of the topmost view. Told by what shows it.
+    public var _safeArea = UIEdgeInsets.zero {
+        didSet {
+            guard _safeArea != oldValue else { return }
+            func tell(_ view: UIView) {
+                view.safeAreaInsetsDidChange()
+                view.subviews.forEach(tell)
+            }
+            tell(self)
+            _layoutRulesChanged()
+            setNeedsLayout()
+        }
+    }
+    /// What the bars and the edges of the screen take of it.
+    open var safeAreaInsets: UIEdgeInsets { superview.map { inset(within: $0, $0.safeAreaInsets) } ?? _safeArea }
+    open func safeAreaInsetsDidChange() {}
+
+    open var semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { _layoutRulesChanged(); changed() } } }
+    /// The direction of the language of the app. Told by what shows the topmost view.
+    public var _languageIsRightToLeft = false { didSet { if _languageIsRightToLeft != oldValue { _layoutRulesChanged() } } }
+    open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection {
+        Self.userInterfaceLayoutDirection(for: semanticContentAttribute, relativeTo: _top._languageIsRightToLeft ? .rightToLeft : .leftToRight)
+    }
+    open class func userInterfaceLayoutDirection(for semanticContentAttribute: UISemanticContentAttribute, relativeTo layoutDirection: UIUserInterfaceLayoutDirection) -> UIUserInterfaceLayoutDirection {
+        switch semanticContentAttribute {
+        case .unspecified: layoutDirection
+        case .playback, .spatial, .forceLeftToRight: .leftToRight
+        case .forceRightToLeft: .rightToLeft
+        }
+    }
+    var _isRightToLeft: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
+
     open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
     open func sizeToFit() { frame.size = sizeThatFits(bounds.size) }
-    open func removeFromSuperview() {
-        guard let above = superview else { return }
-        above.subviews.removeAll { $0 === self }
-        superview = nil
-        above.changed()
-    }
 
     /// Puts the keyboard away. Only a window has text fields in it, those of SwiftUI: false for any other view.
     @discardableResult open func endEditing(_ force: Bool) -> Bool { false }
@@ -195,6 +541,7 @@ import CoreGraphics
         // The same view may be shown in a new place before the old one is gone.
         let times = (shown[ObjectIdentifier(view)]?.times ?? 0) + (isShown ? 1 : -1)
         shown[ObjectIdentifier(view)] = times > 0 ? (view, times) : nil
+        view.isOnScreen = times > 0
         if isShown { view.setNeedsDisplay() }
     }
     public static func _frame(at time: Double) {

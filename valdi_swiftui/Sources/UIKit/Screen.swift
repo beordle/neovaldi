@@ -75,7 +75,7 @@ import CoreGraphics
     /// The one that hears the keyboard: there is no other.
     open var isKeyWindow: Bool { true }
     /// What the system's own things, such as the bar of a phone, take of each side.
-    open var safeAreaInsets: UIEdgeInsets { UIScreen.main.safeArea }
+    open override var safeAreaInsets: UIEdgeInsets { UIScreen.main.safeArea }
     /// Ends the typing in whatever field there is. Set by what has the keyboard.
     public static var _endEditing: () -> Void = {}
     @discardableResult open override func endEditing(_ force: Bool) -> Bool {
