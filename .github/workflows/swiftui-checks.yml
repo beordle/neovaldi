@@ -34,7 +34,7 @@ jobs:
     container: swift:6.4.1-noble
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run the tests
         run: swift test --package-path valdi_swiftui
 
@@ -47,7 +47,7 @@ jobs:
       # The SDK must be of the compiler's own version.
       SWIFT_WASM_SDK: swift-6.4.1-RELEASE_wasm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Swift's Wasm SDK
         run: >
           swift sdk install
@@ -58,7 +58,7 @@ jobs:
       - uses: ./.github/actions/page-checks-setup
       - name: Build for the web, and use the demo
         run: tools/ci/swiftui_web_checks.sh "$RUNNER_TEMP/shots"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: swiftui-web-shots

@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/bazel-cache-restore
         with: { name: glass-tests }
       - name: Run the tests
@@ -57,14 +57,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/bazel-cache-restore
         with: { name: glass-web }
       - name: Build the Wasm engine into valdi_glass/web/wasm
         run: BAZEL=bazelisk valdi_glass/tools/build_wasm_webgpu.sh
       - uses: ./.github/actions/bazel-cache-save
         with: { name: glass-web }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: neovaldi-wasm
           path: valdi_glass/web/wasm
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/bazel-cache-restore
         with: { name: glass-android }
       - name: Install naga
@@ -87,7 +87,7 @@ jobs:
         run: BAZEL=bazelisk valdi_glass/android/build_official_valdi_apk.sh
       - uses: ./.github/actions/bazel-cache-save
         with: { name: glass-android }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gallery-apk
           path: valdi_glass/build/android_official/valdi-glass-official-android.apk
@@ -98,7 +98,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/bazel-cache-restore
         with: { name: glass-ios }
       - name: Install naga
@@ -113,7 +113,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/page-checks-setup
       - name: Install naga and the Vulkan headers
         run: |
@@ -121,7 +121,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libvulkan-dev
       - name: Draw the scenes and compare
         run: tools/ci/glass_native_golden.sh "$RUNNER_TEMP/native_golden"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: native-golden
@@ -133,7 +133,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check TS attributes against the C++ binder
         run: node valdi_glass/tools/check_glass_attributes.mjs
       # The layout of the scene as C++ builds it, the shader declares it, the Web compositor
@@ -157,7 +157,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The TypeScript that valdi_glass/package-lock.json pins.
       - name: Install the pinned TypeScript
         working-directory: valdi_glass

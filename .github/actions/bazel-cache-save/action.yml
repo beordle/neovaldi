@@ -15,7 +15,7 @@ runs:
         # Bazel renews the time of every entry it reads, so an older one is of a past build.
         find ~/.cache/neovaldi-bazel -type f ! -newer ~/.neovaldi-bazel-started -delete
         du -sh ~/.cache/neovaldi-bazel
-    - uses: actions/cache/save@v4
+    - uses: actions/cache/save@v6
       if: github.ref == 'refs/heads/main'
       with:
         path: ~/.cache/neovaldi-bazel

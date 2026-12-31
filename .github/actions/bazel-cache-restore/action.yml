@@ -17,7 +17,7 @@ runs:
         sudo rm -rf /usr/share/dotnet /usr/share/swift /usr/share/miniconda /usr/local/.ghcup \
           /opt/ghc /opt/az /opt/microsoft /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/go
         df -h /
-    - uses: actions/cache/restore@v4
+    - uses: actions/cache/restore@v6
       with:
         path: ~/.cache/neovaldi-bazel
         # Never an exact hit: a cache is written once, and every build of main leaves a newer one.
