@@ -1,5 +1,40 @@
 import CoreGraphics
 
+/// What was asked of views that goes by where they are: how far the safe area and the margins of the view around reach into them, and which of several is the
+/// tallest. Once they are put somewhere else it may be another answer, and the rules that were made with it are old.
+@MainActor struct LayoutReadings {
+    private enum Reading: Equatable { case safeArea(UIEdgeInsets), margins(UIEdgeInsets), firstBaseline(ObjectIdentifier), lastBaseline(ObjectIdentifier) }
+    private struct Asked { weak var view: UIView?; let reading: Reading }
+    private var all: [Asked] = []
+    mutating func safeArea(of view: UIView) -> UIEdgeInsets {
+        let insets = view.safeAreaInsets
+        all.append(Asked(view: view, reading: .safeArea(insets)))
+        return insets
+    }
+    mutating func margins(of view: UIView) -> UIEdgeInsets {
+        let insets = view.layoutMargins
+        all.append(Asked(view: view, reading: .margins(insets)))
+        return insets
+    }
+    mutating func baselineView(of view: UIView, isFirst: Bool) -> UIView {
+        let next = isFirst ? view.forFirstBaselineLayout : view.forLastBaselineLayout
+        if next !== view { all.append(Asked(view: view, reading: isFirst ? .firstBaseline(ObjectIdentifier(next)) : .lastBaseline(ObjectIdentifier(next)))) }
+        return next
+    }
+    /// Whether the views would answer the same now.
+    var hold: Bool {
+        all.allSatisfy { asked in
+            guard let view = asked.view else { return true }
+            return switch asked.reading {
+            case .safeArea(let insets): view.safeAreaInsets == insets
+            case .margins(let insets): view.layoutMargins == insets
+            case .firstBaseline(let next): ObjectIdentifier(view.forFirstBaselineLayout) == next
+            case .lastBaseline(let next): ObjectIdentifier(view.forLastBaselineLayout) == next
+            }
+        }
+    }
+}
+
 /// All that is to hold for the places and the sizes of a view and of those in it, and what comes of it. The numbers count from the upper left corner of the
 /// outermost view, for the rectangles that views are aligned by.
 @MainActor final class LayoutSystem {
@@ -18,7 +53,13 @@ import CoreGraphics
     /// The first of the four numbers of each, which are its left and top edge, its width and its height.
     private var numbers: [ObjectIdentifier: Int] = [:]
     private var rules: [Rule] = []
-    private var solvers: [LinearSolver] = [], solverOf: [Int: Int] = [:]
+    /// What the rules go by that itself goes by where the views are now.
+    private(set) var readings = LayoutReadings()
+    /// How much there was to do.
+    var work: Int { solvers.reduce(0) { $0 + $1.work } }
+    private var solvers: [LinearSolver] = []
+    /// Which of the solvers each number is for, and as which variable of it. None for one that no rule is about.
+    private var solverOf: [(solver: Int, variable: Int)?] = []
 
     /// Whether there is anything in a view that is laid out by rules.
     static func isNeeded(for view: UIView) -> Bool {
@@ -56,7 +97,11 @@ import CoreGraphics
 
     // MARK: Rules
 
+    /// No length on a screen is longer. A longer one, as those are that stand for no limit at all, would take the last digits of all that it is added to.
+    static let farthest = 1e7
     func add(_ expression: LinearExpression, _ relation: LinearSolver.Relation, _ priority: Float = UILayoutPriority.required.rawValue, weight: Double = 1, of constraint: NSLayoutConstraint? = nil) {
+        var expression = expression
+        expression.constant = min(max(expression.constant, -Self.farthest), Self.farthest)
         rules.append(Rule(expression: expression, relation: relation, priority: priority, weight: weight, constraint: constraint))
     }
     struct Box { let left, top, width, height: LinearExpression }
@@ -71,7 +116,7 @@ import CoreGraphics
     /// Nil for what is not in here.
     func line(_ item: any LayoutItemOfUIKit, _ attribute: NSLayoutConstraint.Attribute) -> LinearExpression? {
         guard numbers[ObjectIdentifier(item)] != nil, let home = item._homeOfLayout else { return nil }
-        let isMirrored = home._isRightToLeft, margins = item === home ? home.layoutMargins : UIEdgeInsets()
+        let isMirrored = home._isRightToLeft, margins = item === home && attribute.isWithinMargins ? readings.margins(of: home) : UIEdgeInsets()
         return switch attribute {
         case .left: across(item, 0)
         case .right: across(item, 1)
@@ -102,7 +147,7 @@ import CoreGraphics
         // It may be that of a view in it, and so on.
         var writing = view
         while true {
-            let next = isFirst ? writing.forFirstBaselineLayout : writing.forLastBaselineLayout
+            let next = readings.baselineView(of: writing, isFirst: isFirst)
             guard next !== writing, numbers[ObjectIdentifier(next)] != nil else { break }
             writing = next
         }
@@ -138,7 +183,7 @@ import CoreGraphics
             add(box.width, .atLeast, Self.nearlyRequired)
             return add(box.height, .atLeast, Self.nearlyRequired)
         }
-        let insets = guide.role == .safeArea ? view.safeAreaInsets : view.layoutMargins
+        let insets = guide.role == .safeArea ? readings.safeArea(of: view) : readings.margins(of: view)
         add(box.top - around.top - Double(insets.top), .equal)
         add(box.height - around.height + Double(insets.top + insets.bottom), .equal)
         let width = around.width - Double(insets.left + insets.right)
@@ -181,7 +226,7 @@ import CoreGraphics
     // MARK: What comes of them
 
     /// Those that have nothing to do with each other are worked out by themselves.
-    private func parts() -> [[Rule]] {
+    private func parts() -> [(rules: [Rule], variables: Int)] {
         var above = Array(0..<numbers.count * 4)
         func top(_ number: Int) -> Int {
             var number = number
@@ -201,12 +246,24 @@ import CoreGraphics
             }
             parts[index[own]!].append(rule)
         }
-        for number in above.indices { if let part = index[top(number)] { solverOf[number] = part } }
-        return parts
+        // In each of them the variables are counted anew, in the same order.
+        var counts = Array(repeating: 0, count: parts.count)
+        solverOf = above.indices.map { number in
+            guard let part = index[top(number)] else { return nil }
+            counts[part] += 1
+            return (part, counts[part] - 1)
+        }
+        return zip(parts, counts).map { rules, count in
+            (rules.map { rule in
+                var rule = rule
+                rule.expression = rule.expression.renamed { solverOf[$0]!.variable }
+                return rule
+            }, count)
+        }
     }
     func solve() {
-        solvers = parts().map { rules in
-            var solver = LinearSolver(variables: numbers.count * 4)
+        solvers = parts().map { rules, count in
+            var solver = LinearSolver(variables: count)
             for rule in rules where rule.priority >= UILayoutPriority.required.rawValue && !solver.require(rule.expression, rule.relation) {
                 print("The views cannot be laid out so that all required constraints hold. This one is left out:", rule.constraint?.description ?? "one of the system")
             }
@@ -215,8 +272,10 @@ import CoreGraphics
             return solver
         }
     }
+    /// All of its variables are in one part, or it is about none.
     private func value(_ expression: LinearExpression) -> CGFloat {
-        CGFloat(expression.terms.first.flatMap { solverOf[$0.variable] }.map { solvers[$0].value(of: expression) } ?? expression.constant)
+        guard let first = expression.terms.first, let part = solverOf[first.variable]?.solver else { return CGFloat(expression.constant) }
+        return CGFloat(solvers[part].value(of: expression.renamed { solverOf[$0]!.variable }))
     }
     private func rect(_ item: AnyObject) -> CGRect {
         let box = own(item)
@@ -241,7 +300,7 @@ import CoreGraphics
     func isAmbiguous(_ places: [LayoutPlace]) -> Bool {
         places.contains { place in
             guard let expression = place.item.flatMap({ line($0, place.attribute) }) else { return false }
-            return expression.terms.contains { term in solverOf[term.variable].map { solvers[$0].isAmbiguous(LinearExpression(variable: term.variable)) } ?? true }
+            return expression.terms.contains { term in solverOf[term.variable].map { solvers[$0.solver].isAmbiguous(LinearExpression(variable: $0.variable)) } ?? true }
         }
     }
     /// The constraints that these lines hang on, directly or by others. What is in the way of nothing is no rule for it.

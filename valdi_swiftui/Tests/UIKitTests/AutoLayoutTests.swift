@@ -309,4 +309,155 @@ import Testing
         }
         #expect(gone == nil)
     }
+
+    // MARK: What goes by where the views are
+
+    private struct Dice: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return (state ^ (state >> 31)) &* 0x9E37_79B9_7F4A_7C15
+        }
+    }
+    /// Cards in each other under a bar, with something at each guide, and a row that lies within its margins.
+    private struct Cards: CustomStringConvertible {
+        var safe = CGFloat(50), offsets: [CGFloat] = [100, 0], margins: [CGFloat] = [8, 8], preserves = [false, false], insets = [true, true], isRowInside = true, heights: [CGFloat] = [20, 30], isTop = true
+        mutating func change(_ random: inout Dice) {
+            let which = Int.random(in: 0..<2, using: &random)
+            switch Int.random(in: 0..<8, using: &random) {
+            case 0: safe = CGFloat(Int.random(in: 0...80, using: &random))
+            case 1, 2: offsets[which] = CGFloat(Int.random(in: 0...120, using: &random))
+            case 3: margins[which] = CGFloat(Int.random(in: 0...30, using: &random))
+            case 4: preserves[which].toggle()
+            case 5: insets[which].toggle()
+            case 6: isRowInside.toggle()
+            default: (heights[which], isTop) = (CGFloat(Int.random(in: 10...50, using: &random)), .random(using: &random))
+            }
+        }
+        var description: String { "\(safe) \(offsets) \(margins) \(preserves) \(insets) \(isRowInside) \(heights) \(isTop)" }
+    }
+    @MainActor private final class Shown {
+        let home = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 600)), cards = [UIView(), UIView()], dots = (0..<6).map { _ in UIView() }, blocks = [Block(20, 20, line: 15), Block(20, 30, line: 9)], row: UIStackView
+        var tops: [NSLayoutConstraint] = []
+        init(_ state: Cards) {
+            row = UIStackView(arrangedSubviews: blocks)
+            home.addSubview(cards[0])
+            cards[0].addSubview(cards[1])
+            cards[1].addSubview(row)
+            (cards + [row]).forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
+            for (card, around) in zip(cards, [home, cards[0]]) {
+                tops.append(card.topAnchor.constraint(equalTo: around.topAnchor))
+                NSLayoutConstraint.activate([tops.last!, card.leftAnchor.constraint(equalTo: around.leftAnchor, constant: 5), card.rightAnchor.constraint(equalTo: around.rightAnchor, constant: -5), card.heightAnchor.constraint(equalToConstant: 200)])
+            }
+            NSLayoutConstraint.activate([row.topAnchor.constraint(equalTo: cards[1].topAnchor), row.leftAnchor.constraint(equalTo: cards[1].leftAnchor)])
+            for (index, dot) in dots.enumerated() {
+                let card = cards[index / 3], top = [card.safeAreaLayoutGuide.topAnchor, card.layoutMarginsGuide.topAnchor, row.firstBaselineAnchor][index % 3]
+                dot.translatesAutoresizingMaskIntoConstraints = false
+                card.addSubview(dot)
+                NSLayoutConstraint.activate([dot.topAnchor.constraint(equalTo: top), dot.leftAnchor.constraint(equalTo: card.layoutMarginsGuide.leftAnchor), dot.widthAnchor.constraint(equalToConstant: 5), dot.heightAnchor.constraint(equalToConstant: 5)])
+            }
+            show(state)
+        }
+        func show(_ state: Cards) {
+            home._safeArea = UIEdgeInsets(top: state.safe, left: 0, bottom: 0, right: 0)
+            for index in 0..<2 {
+                tops[index].constant = state.offsets[index]
+                cards[index].directionalLayoutMargins = NSDirectionalEdgeInsets(top: state.margins[index], leading: state.margins[index], bottom: 0, trailing: 0)
+                (cards[index].preservesSuperviewLayoutMargins, cards[index].insetsLayoutMarginsFromSafeArea) = (state.preserves[index], state.insets[index])
+                blocks[index].size.height = state.heights[index]
+            }
+            (row.isLayoutMarginsRelativeArrangement, row.alignment) = (state.isRowInside, state.isTop ? .top : .bottom)
+            home.layoutIfNeeded()
+        }
+        var frames: [CGRect] { (cards + dots + blocks + [row]).map(\.frame) }
+    }
+    /// Whatever was there before, the views stand as if they had been made so.
+    @Test(arguments: 1...60) func aLayoutGoesByWhereTheViewsAreNow(seed: Int) {
+        var random = Dice(state: UInt64(seed)), state = Cards()
+        let shown = Shown(state)
+        for _ in 0..<12 {
+            state.change(&random)
+            shown.show(state)
+            #expect(shown.frames == Shown(state).frames, "\(state)")
+            for (index, card) in shown.cards.enumerated() {
+                let top = state.offsets[0] + (index == 1 ? state.offsets[1] : 0)
+                #expect(shown.dots[index * 3].frame.minY == max(state.safe - top, 0) && shown.dots[index * 3 + 1].frame.minY == card.layoutMargins.top, "\(state)")
+            }
+            // The baseline is that of the taller one.
+            let tall = shown.blocks[state.heights[0] >= state.heights[1] ? 0 : 1]
+            #expect(shown.row.forFirstBaselineLayout === tall && shown.row.forLastBaselineLayout === tall)
+            #expect(shown.dots[5].frame.minY == tall.frame.minY + tall.line!, "\(state)")
+        }
+    }
+    @Test func theBaselineOfAStackIsThatOfWhatSaysSo() {
+        func row(_ axis: NSLayoutConstraint.Axis, _ views: [UIView]) -> UIStackView { let stack = UIStackView(arrangedSubviews: views); stack.axis = axis; return stack }
+        let low = Block(10, 10, line: 8), high = Block(10, 40, line: 30), plain = Block(10, 50), all = row(.horizontal, [low, high])
+        // Before a layout, where they all fill the stack, and where they do not.
+        #expect(all.forFirstBaselineLayout === high && all.forLastBaselineLayout === high)
+        for alignment in [UIStackView.Alignment.fill, .top, .center] {
+            all.alignment = alignment
+            (all.frame.size, high.isHidden) = (CGSize(width: 100, height: 60), false)
+            all.layoutIfNeeded()
+            #expect(all.forFirstBaselineLayout === high && all.forLastBaselineLayout === high)
+            high.isHidden = true
+            all.layoutIfNeeded()
+            #expect(all.forFirstBaselineLayout === low)
+        }
+        high.isHidden = false
+        // The tallest has no writing, and it is the tallest still. One in another says for that.
+        #expect(row(.horizontal, [plain, row(.horizontal, [Block(5, 5)])]).forFirstBaselineLayout === plain)
+        let nested = row(.vertical, [row(.horizontal, [low, high]), plain])
+        #expect(nested.forFirstBaselineLayout === high && nested.forLastBaselineLayout === plain)
+        #expect(row(.horizontal, [Block(10, 60), nested]).forLastBaselineLayout === plain && row(.horizontal, []).forFirstBaselineLayout is UIStackView)
+    }
+    /// A length that stands for no limit is in the way of nothing, wherever it is said.
+    @Test(arguments: [CGFloat.greatestFiniteMagnitude, .infinity, 1e20, 1e7]) func aLengthWithoutEndTakesNothingFromTheOthers(endless: CGFloat) {
+        let one = Block(30, 10), wide = Block(endless, endless), row = UIStackView(arrangedSubviews: [Block(20, 20), Block(40, 20)])
+        put(one, wide, row)
+        let far = row.widthAnchor.constraint(equalToConstant: endless)
+        far.priority = UILayoutPriority(500)
+        NSLayoutConstraint.activate([one, wide, row].flatMap { view in
+            [view.leftAnchor.constraint(equalTo: home.leftAnchor, constant: 10), view.rightAnchor.constraint(lessThanOrEqualTo: home.rightAnchor, constant: -10), view.widthAnchor.constraint(lessThanOrEqualToConstant: endless),
+             view.leftAnchor.constraint(greaterThanOrEqualTo: home.leftAnchor, constant: -endless), view.topAnchor.constraint(equalTo: home.topAnchor), view.bottomAnchor.constraint(lessThanOrEqualTo: home.bottomAnchor)]
+        } + [far, one.rightAnchor.constraint(equalTo: home.rightAnchor, constant: -10)])
+        home.layoutIfNeeded()
+        #expect(one.frame == CGRect(x: 10, y: 0, width: 280, height: 10) && row.frame == CGRect(x: 10, y: 0, width: 280, height: 20), "\(one.frame) \(row.frame)")
+        #expect(wide.frame == CGRect(x: 10, y: 0, width: 280, height: 200), "\(wide.frame)")
+        #expect(row.systemLayoutSizeFitting(CGSize(width: endless, height: endless), withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .fittingSizeLevel).height >= 20)
+    }
+    /// What was changed in a view while it was in another one is known when it is alone, or somewhere else.
+    @Test func aChangeIsNotForgottenOnTheWayOut() {
+        for isElsewhere in [false, true] {
+            let card = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 100)), middle = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 100)), inner = UIView(), other = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+            put(inner, in: card)
+            let width = inner.widthAnchor.constraint(equalToConstant: 20)
+            NSLayoutConstraint.activate([width, inner.leftAnchor.constraint(equalTo: card.leftAnchor), inner.topAnchor.constraint(equalTo: card.topAnchor), inner.heightAnchor.constraint(equalToConstant: 5)])
+            card.layoutIfNeeded()
+            middle.addSubview(card)
+            home.addSubview(middle)
+            width.constant = 50
+            card.removeFromSuperview()
+            if isElsewhere { other.addSubview(card) }
+            card.layoutIfNeeded()
+            #expect(inner.frame.width == 50)
+        }
+    }
+    /// Four times as many rows cost less than the square of that, and no row costs what all of them are.
+    @Test func whatALayoutCosts() {
+        func work(_ count: Int, isFixed: Bool) -> Int {
+            let rows = (0..<count).map { row in UIStackView(arrangedSubviews: (0..<3).map { Block(CGFloat(20 + (row * 7 + $0 * 13) % 40), CGFloat(10 + (row + $0) % 5)) }) }, column = UIStackView(arrangedSubviews: rows)
+            column.axis = .vertical
+            put(column)
+            defer { column.removeFromSuperview() }
+            NSLayoutConstraint.activate([column.topAnchor.constraint(equalTo: home.topAnchor), column.leftAnchor.constraint(equalTo: home.leftAnchor), column.rightAnchor.constraint(equalTo: home.rightAnchor)])
+            if isFixed { column.bottomAnchor.constraint(equalTo: home.bottomAnchor).isActive = true }
+            let system = LayoutSystem(home)
+            system.solve()
+            return system.work
+        }
+        for isFixed in [false, true] {
+            let (few, many) = (work(15, isFixed: isFixed), work(60, isFixed: isFixed))
+            #expect(many < few * 13 && many < 60 * 2500, "\(few) \(many)")
+        }
+    }
 }

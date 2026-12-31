@@ -63,13 +63,22 @@ import CoreGraphics
     // MARK: Layout
 
     override var _hasLayoutRules: Bool { !arrangedSubviews.isEmpty }
-    /// That of what is first and last in it, if they stand side by side or one above the other.
-    open override var forFirstBaselineLayout: UIView { baselineView(isFirst: true) }
-    open override var forLastBaselineLayout: UIView { baselineView(isFirst: false) }
-    private func baselineView(isFirst: Bool) -> UIView {
+    /// That of what is first and last in it, or of the tallest if they stand side by side.
+    open override var forFirstBaselineLayout: UIView { baselineView(isFirst: true).map { ($0 as? UIStackView)?.forFirstBaselineLayout ?? $0 } ?? self }
+    open override var forLastBaselineLayout: UIView { baselineView(isFirst: false).map { ($0 as? UIStackView)?.forLastBaselineLayout ?? $0 } ?? self }
+    private func baselineView(isFirst: Bool) -> UIView? {
         let shown = arrangedSubviews.filter { !$0.isHidden }
-        guard let end = axis == .vertical ? (isFirst ? shown.first : shown.last) : shown.first(where: { $0._baselines != nil }) ?? shown.first else { return self }
-        return isFirst ? end.forFirstBaselineLayout : end.forLastBaselineLayout
+        guard axis == .horizontal else { return isFirst ? shown.first : shown.last }
+        // Of those that are as high as each other, as before the first layout or where the stack has them all fill it, the one with the most in it.
+        func isLower(_ one: UIView, _ other: UIView) -> Bool {
+            one.frame.height == other.frame.height ? one._ownHeight < other._ownHeight : one.frame.height < other.frame.height
+        }
+        return shown.dropFirst().reduce(shown.first) { isLower($0!, $1) ? $1 : $0 }
+    }
+
+    override var _ownHeight: CGFloat {
+        let shown = arrangedSubviews.filter { !$0.isHidden }.map(\._ownHeight)
+        return axis == .horizontal ? shown.max() ?? 0 : shown.reduce(0, +)
     }
 
     override func _addLayoutRules(to system: LayoutSystem) {

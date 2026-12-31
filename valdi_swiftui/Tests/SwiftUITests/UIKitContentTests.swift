@@ -30,6 +30,20 @@ import Testing
     }
     private func glass(_ screen: Screen) -> [RecordingBackend.Node] { screen.all.filter { $0.name == "LiquidGlassView" } }
 
+    /// Some of the views have another default than what they come from: a label ends at its edge, and neither it nor a picture takes a touch.
+    @Test func whatAViewIsBeforeAnythingIsSaidOfIt() {
+        for (view, clips, isTouched) in [(UIView(), false, true), (UILabel(), true, false), (UILabel(frame: CGRect(x: 0, y: 0, width: 9, height: 9)), true, false), (UIImageView(), false, false), (UIImageView(image: nil), false, false),
+                                         (UIVisualEffectView(effect: nil), false, true), (UIStackView(), false, true)] {
+            #expect(view.clipsToBounds == clips && view.isUserInteractionEnabled == isTouched, "\(type(of: view))")
+        }
+        let badged = label("four")
+        badged.addSubview(UIView(frame: CGRect(x: 90, y: -5, width: 20, height: 20)))
+        func cuts(_ screen: Screen) -> Bool { screen.all.contains { $0.attributes["slowClipping"] as? Bool == true && $0.children.contains { $0.frame.origin == CGPoint(x: 90, y: -5) } } }
+        #expect(cuts(screen([(badged, CGRect(x: 0, y: 0, width: 100, height: 20))])))
+        badged.clipsToBounds = false
+        #expect(!cuts(screen([(badged, CGRect(x: 0, y: 0, width: 100, height: 20))])))
+    }
+
     // MARK: Writing
 
     /// A letter is half as wide as the font is high here.

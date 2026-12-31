@@ -153,6 +153,8 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
         _leaveConstraints()
         above.subviews.removeAll { $0 === self }
         superview = nil
+        // What changed in it was noted at the top of the views that it was in, and it has been told nothing of that.
+        isLayoutOld = true
         above._layoutRulesChanged()
         above.setNeedsLayout()
     }
@@ -252,6 +254,7 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
             top.updateConstraintsIfNeeded()
             top.solve()
             layOut()
+            if !top.readings.hold { top.isLayoutOld = true }
             if !top.isLayoutOld { break }
         }
     }
@@ -278,6 +281,8 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
     var _rules = LayoutRules()
     /// Of the topmost view: whether its places have to be worked out again.
     private var isLayoutOld = false
+    /// Of the topmost view: what its last layout was worked out with that may be another once the views have their places.
+    private var readings = LayoutReadings()
     /// Where its constraints put it, in the view that it is in.
     private var solved: CGRect?
     private var solvedGuides: [ObjectIdentifier: CGRect] = [:]
@@ -293,6 +298,7 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
     private func solve() {
         guard isLayoutOld else { return }
         isLayoutOld = false
+        readings = LayoutReadings()
         guard LayoutSystem.isNeeded(for: self) else { return }
         let pixels = UIScreen.main.scale
         /// The edges lie on pixels.
@@ -300,7 +306,9 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
             func round(_ value: CGFloat) -> CGFloat { (value * pixels).rounded() / pixels }
             return CGRect(x: round(place.minX), y: round(place.minY), width: round(place.maxX) - round(place.minX), height: round(place.maxY) - round(place.minY))
         }
-        _solve { LayoutSystem(self) }.tell { view, place in
+        let system = _solve { LayoutSystem(self) }
+        readings = system.readings
+        system.tell { view, place in
             view.solved = onPixels(place)
             if view.solved != view.frame { view.superview?.setNeedsLayout() }
         } _: { guide, place in
@@ -361,6 +369,8 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
         _layoutRulesChanged()
         changed()
     }
+    /// How high it is by what is in it, as far as that is known without a layout.
+    var _ownHeight: CGFloat { max(intrinsicContentSize.height, 0) }
     /// The width that its lines have to do with, once it is known. Nil for as wide as they are.
     var _widthOfLines: CGFloat?
     /// Whether its height is by its width.

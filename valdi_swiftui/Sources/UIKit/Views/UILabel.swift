@@ -8,6 +8,7 @@ open class UILabel: UIView {
     public override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
+        clipsToBounds = true
         isAccessibilityElement = true
         accessibilityTraits = .staticText
     }

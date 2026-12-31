@@ -25,6 +25,7 @@ public struct UILayoutPriority: Hashable, RawRepresentable, Sendable {
             case .notAnAttribute: nil
             }
         }
+        var isWithinMargins: Bool { rawValue >= Self.leftMargin.rawValue }
         /// Whether it is counted in the direction in which the language is read.
         var followsLanguage: Bool { switch self { case .leading, .trailing, .leadingMargin, .trailingMargin: true; default: false } }
     }
