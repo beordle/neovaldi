@@ -67,9 +67,13 @@ struct FrameTargetSize {
 // What cannot draw is not planned: a batch none of whose instances reaches the target (as far as
 // its vertex stage draws, the k*DrawPad* numbers below) has no step, a JFA glass that does not has
 // neither a draw nor a field, and a capture is planned only where something that is drawn reads
-// it. A batch that is not drawn still counts in every other decision exactly as if it were
+// it. The same goes for what something opaque lies over: the page behind a sheet that fills the
+// window (find_what_is_hidden). A batch that is not drawn still counts in every other decision exactly as if it were
 // (which capture the batches after it read, whether a glass lies over an earlier one), so the
 // frame is the same picture with or without it.
+//
+// A capture is one or a few rectangles (PixelRegion): a bar at the top and one at the bottom, not
+// all that is between them.
 //
 // The planner remembers what the frames it planned left behind in the renderer (the background
 // pyramid, the JFA fields, and for a renderer with retained layers the Content and Composite
@@ -269,6 +273,19 @@ private:
         bool any = false;
     };
 
+    // Where the backdrop is read, or a pyramid holds a capture: a few rectangles that are captured one
+    // by one. Glass at the top of the screen and glass at its bottom do not make it all be blurred.
+    struct PixelRegion {
+        static constexpr size_t kMost = 4;
+        std::array<PixelRect, kMost> rects;
+        size_t count = 0;
+        bool any() const { return count != 0; }
+        const PixelRect* begin() const { return rects.data(); }
+        const PixelRect* end() const { return rects.data() + count; }
+        bool contains(const PixelRect& rect) const;
+        bool contains(const PixelRegion& region) const;
+    };
+
     // What a JFA distance field depends on: for a glyph mask, where the glyph is in the atlas
     // and which of the glyphs that have been there it is; for a procedural shape, its kind alone.
     struct JfaFieldKey {
@@ -306,11 +323,14 @@ private:
         PixelRect reads;
     };
 
-    PixelRect backdrop_read_region(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer) const;
+    PixelRegion backdrop_read_region(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer, bool background_only = false) const;
+    void add_to(PixelRegion& region, const PixelRect& rect) const;
+    uint64_t capture_cost(const PixelRect& rect) const;
     size_t overlap_span_end(const GlassScene& scene, size_t first) const;
     bool overlaps_content_seen_through_glass(const GlassScene& scene, size_t batch_index) const;
     void note_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch);
-    void capture(FramePyramid pyramid, const PixelRect* region, FrameTarget src = FrameTarget::Scene);
+    void capture(FramePyramid pyramid, const PixelRegion& region, FrameTarget src);
+    void capture(FramePyramid pyramid, const PixelRect& region, FrameTarget src);
     void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
     void draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, const DrawInto& into);
     bool draw_batch(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
@@ -336,10 +356,15 @@ private:
     PixelRect instance_bounds(const GlassScene& scene, BatchKind kind, uint32_t index) const;
     bool batch_reaches_target(const GlassScene& scene, const DrawBatch& batch) const;
     void find_batches_that_draw(const GlassScene& scene);
+    void find_what_is_hidden(const GlassScene& scene);
+    void find_own_captures(const GlassScene& scene);
+    void add_covers(const GlassScene& scene, size_t batch_index);
+    PixelRect opaque_part(const GlassScene& scene, const RectD& r, float radius, float squircle_n, uint32_t clip_id, bool wide) const;
+    bool is_hidden(size_t batch_index, uint32_t k) const { return !hidden_.empty() && hidden_[hidden_first_[batch_index] + k] != 0; }
     bool is_quarter_res_wallpaper(const GlassScene& scene, const DrawBatch& batch) const;
     uint32_t jfa_slot_for(const JfaFieldKey& key, bool& build);
     bool draw_in_order(const GlassScene& scene, const FramePlanInputs& inputs, size_t end, FrameTarget target, uint64_t background,
-                       const PixelRect& background_reads);
+                       const PixelRegion& background_reads);
 
     // Retained layers.
     void plan_retained(const GlassScene& scene, const FramePlanInputs& inputs, size_t overlay_first);
@@ -349,11 +374,10 @@ private:
     static bool diff_items(const std::vector<LayerItem>& before, const std::vector<LayerItem>& now, std::vector<PixelRect>& damage);
     bool merge_damage(const GlassScene& scene, std::vector<PixelRect>& damage);
     bool layer_draws(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer) const;
-    bool holds_background(uint64_t background, const PixelRect& region) const;
-    PixelRect background_read_region(const GlassScene& scene, size_t overlay_first) const;
+    bool holds_background(uint64_t background, const PixelRegion& region) const;
+    PixelRegion background_read_region(const GlassScene& scene, size_t overlay_first) const;
     bool background_cover(const GlassScene& scene, const PixelRect& rect, size_t end, size_t& batch) const;
     bool redraw_background_in_part(const GlassScene& scene, size_t overlay_first, uint64_t background);
-    bool content_reads_own_captures(const GlassScene& scene, size_t end);
     void redraw(const GlassScene& scene, const std::vector<LayerItem>& items, size_t first, size_t end, CompositorLayer layer,
                 FramePyramid backdrop, const DrawInto& into);
 
@@ -368,14 +392,33 @@ private:
     bool pyramid_levels_are_targets_ = false;
     uint32_t damage_tile_px_ = 0;
     // For each batch of the scene being planned, whether an instance of it can draw in the
-    // target.
+    // target where it is seen.
     std::vector<uint8_t> batch_draws_;
+    // For each instance of the scene being planned, whether opaque things drawn after it lie over all of
+    // it, so that nothing of it is ever seen; and where the instances of each batch start in that. Empty
+    // when nothing is hidden.
+    std::vector<uint8_t> hidden_;
+    std::vector<uint32_t> hidden_first_;
+    // For each batch, whether it reads a capture of what a content glass lies on, not the background.
+    std::vector<uint8_t> reads_own_capture_;
+    // An opaque part of the layer being looked at, and the batch it is of.
+    struct Cover {
+        PixelRect rect;
+        size_t batch = 0;
+    };
+    std::vector<Cover> covers_;
+    // A capture that a glass of it may take, before that batch, and where it is read, as far as the blur carries.
+    struct CaptureRead {
+        size_t batch = 0;
+        PixelRect rect;
+    };
+    std::vector<CaptureRead> capture_reads_;
     std::array<GroupsDrawn, kMaxGroupLevels> groups_drawn_;
     // The background_hash() of the scene whose background the renderer's Background pyramid
     // holds, or 0 when it holds none that can be reused.
     uint64_t held_background_ = 0;
     // The part of the target that pyramid is a capture of.
-    PixelRect held_background_region_;
+    PixelRegion held_background_region_;
     // The fields the renderer holds, least recently used first.
     std::vector<JfaField> jfa_fields_;
     // A plan with more distinct fields than there are slots builds those that do not fit into
@@ -409,7 +452,7 @@ private:
     uint64_t held_overlay_ = 0;
     std::vector<LayerItem> overlay_items_;
     // The part of the Local pyramid that is a capture of Content as it is now.
-    PixelRect local_capture_;
+    PixelRegion local_capture_;
     // What the last plan presented: Content or Composite; Scene when neither can be built on.
     FrameTarget shown_ = FrameTarget::Scene;
     // The target size the kept layers were drawn with.
