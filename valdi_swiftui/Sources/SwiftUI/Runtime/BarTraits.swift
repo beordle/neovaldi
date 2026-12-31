@@ -25,6 +25,7 @@ struct BarLook {
     var hidesBar, hidesBottomBar, hidesTabBar, hidesBack: Bool?
     var looks: [ToolbarPlacement.Bar: BarLook] = [:]
     var role: ToolbarRole?
+    var titleAlignment: ToolbarTitleAlignment?
     var removed: Set<ToolbarDefaultItemKind> = []
     /// The page that is shown over this one, and how to go back from it.
     var next: (page: LayoutItem, back: () -> Void)?
@@ -57,6 +58,7 @@ struct BarLook {
         hidesBack = hidesBack ?? other.hidesBack
         looks.merge(other.looks) { $0.over($1) }
         role = role ?? other.role
+        titleAlignment = titleAlignment ?? other.titleAlignment
         removed.formUnion(other.removed)
         next = next ?? other.next
         destinations += other.destinations
@@ -82,7 +84,8 @@ extension BarTraits {
             [traits.hidesBar, traits.hidesBottomBar, traits.hidesTabBar, traits.hidesBack, traits.isStack, traits.renames == nil, traits.titleMenu == nil, traits.search?.isSearching, traits.search?.isMinimized, traits.ground == nil, traits.isOnDark]
         }
         func parts(_ traits: BarTraits) -> [[ObjectIdentifier]] { traits.items.map { $0.known.map { ObjectIdentifier($0) } } }
-        return words(self) == words(other) && flags(self) == flags(other) && parts(self) == parts(other) && mode == other.mode && removed == other.removed && next?.page === other.next?.page
+        func customs(_ traits: BarTraits) -> [AnyHashable] { traits.items.map { [AnyHashable($0.custom?.id), AnyHashable($0.custom?.toolbar?.isShown), AnyHashable($0.priority)] } }
+        return words(self) == words(other) && customs(self) == customs(other) && role == other.role && titleAlignment == other.titleAlignment && flags(self) == flags(other) && parts(self) == parts(other) && mode == other.mode && removed == other.removed && next?.page === other.next?.page
             && looks.mapValues(\.known) == other.looks.mapValues(\.known) && search?.height == other.search?.height && destinations.count == other.destinations.count && columnWidth?.ideal == other.columnWidth?.ideal
     }
 }
@@ -93,13 +96,21 @@ extension BarTraits {
     let kind: _ToolbarEntry.Kind
     let hasPane: Bool
     var isSidebarToggle = false
-    /// The colors that its bar is to have.
+    var isAlwaysInMenu = false
+    var priority = ToolbarItemVisibilityPriority.automatic
+    var custom: ToolbarCustom?
+    /// What it is as a row of a menu, and whose view that is.
+    var row: (view: AnyView, owner: _ViewNode, place: AnyHashable)?
+    /// The colors that its bar is to have, and where that keeps its title.
     var colorScheme: ColorScheme?
+    var titleAlignment = ToolbarTitleAlignment.automatic
     /// Its views as they were when it was asked for, whatever colors they had.
     var known: [LayoutItem] = []
-    let make: (ColorScheme?) -> [LayoutItem]
+    let make: (ColorScheme?, ToolbarTitleAlignment) -> [LayoutItem]
     /// The views in it: a group has several.
-    var parts: [LayoutItem] { make(colorScheme) }
+    var parts: [LayoutItem] { make(colorScheme, titleAlignment) }
+    /// It can go into the menu at the end where there is no room.
+    var canLeave: Bool { row != nil && kind == .view && !placement.standsAlone && !placement.isStrong && !placement.isPinned && !isSidebarToggle }
 }
 
 struct BarModifier: PrimitiveModifier {
@@ -116,6 +127,7 @@ struct BarModifier: PrimitiveModifier {
     var showsBackground: Bool?
     var colorScheme: ColorScheme?
     var role: ToolbarRole?
+    var titleAlignment: ToolbarTitleAlignment?
     var removed: Set<ToolbarDefaultItemKind> = []
     nonisolated(unsafe) var ground: (any View)?
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { BarModifierItem(self, inner, node) }
@@ -125,7 +137,7 @@ struct BarModifier: PrimitiveModifier {
     private struct EntryPlace: Hashable { let path: [AnyHashable]; let index: Int }
     private var sides: [EntryPlace: SideView] = [:]
     /// The colors that a bar gave them last.
-    private var schemes: [EntryPlace: ColorScheme] = [:]
+    private var schemes: [EntryPlace: (ColorScheme, ToolbarTitleAlignment)] = [:]
     override var barTraits: BarTraits {
         var traits = inner.barTraits, own = BarTraits()
         own.title = modifier.title
@@ -136,7 +148,7 @@ struct BarModifier: PrimitiveModifier {
         own.mode = modifier.mode
         (own.hidesBar, own.hidesBottomBar, own.hidesTabBar, own.hidesBack) = (modifier.hidesBar, modifier.hidesBottomBar, modifier.hidesTabBar, modifier.hidesBack)
         for bar in modifier.bars { own.looks[bar] = BarLook(background: modifier.background?._resolve(in: node.environment).paint, showsBackground: modifier.showsBackground, colorScheme: modifier.colorScheme) }
-        (own.role, own.removed) = (modifier.role, modifier.removed)
+        (own.role, own.titleAlignment, own.removed) = (modifier.role, modifier.titleAlignment, modifier.removed)
         var counts: [[AnyHashable]: Int] = [:], used: Set<EntryPlace> = []
         for entry in modifier.entries {
             if case .standard(.title) = entry.kind, entry.placement.side == .title {
@@ -144,7 +156,7 @@ struct BarModifier: PrimitiveModifier {
                 continue
             }
             guard entry.kind == .view else {
-                own.items.append(BarEntry(placement: entry.placement, kind: entry.kind, hasPane: false, make: { _ in [] }))
+                own.items.append(BarEntry(placement: entry.placement, kind: entry.kind, hasPane: false, make: { _, _ in [] }))
                 continue
             }
             // Buttons as wide as they look best in a bar; what is said of a title is written as one.
@@ -152,14 +164,17 @@ struct BarModifier: PrimitiveModifier {
             counts[entry.path, default: 0] += 1
             sides[place] = side
             used.insert(place)
-            let make = { [unowned self] (scheme: ColorScheme?) in
+            let make = { [unowned self] (scheme: ColorScheme?, alignment: ToolbarTitleAlignment) in
                 let outside = OutsideBar(labelStyle: node.environment.labelStyle, colorScheme: node.environment.colorScheme, dynamicTypeSize: node.environment.dynamicTypeSize), scheme = scheme ?? outside.colorScheme
-                schemes[place] = scheme
+                schemes[place] = (scheme, alignment)
                 // A bar is as high in every size of the text, and so is what stands in it.
-                _ = side.item(AnyView(anyView: dressed(entry)).environment(\.colorScheme, scheme).environment(\.dynamicTypeSize, .large).environment(\.outsideBar, outside), .center, node, token: scheme)
+                _ = side.item(AnyView(anyView: dressed(entry)).environment(\.colorScheme, scheme).environment(\.dynamicTypeSize, .large).environment(\.outsideBar, outside).environment(\.toolbarTitleAlignment, alignment), .center, node, token: [AnyHashable(scheme), AnyHashable(alignment)])
                 return side.parts
             }
-            own.items.append(BarEntry(placement: entry.placement, kind: .view, hasPane: entry.hasPane, isSidebarToggle: entry.isSidebarToggle, known: make(schemes[place]), make: make))
+            // What is in the menu at the end is only made there.
+            let last = schemes[place], known = entry.placement.side == .overflow && last == nil ? [] : make(last?.0, last?.1 ?? .automatic)
+            own.items.append(BarEntry(placement: entry.placement, kind: .view, hasPane: entry.hasPane, isSidebarToggle: entry.isSidebarToggle, isAlwaysInMenu: entry.isAlwaysInMenu, priority: entry.priority, custom: entry.custom,
+                                      row: (AnyView(anyView: entry.view), node, AnyHashable([AnyHashable(ObjectIdentifier(node)), AnyHashable(place)])), known: known, make: make))
         }
         for (place, side) in sides where !used.contains(place) {
             side.unmount()
@@ -174,10 +189,11 @@ struct BarModifier: PrimitiveModifier {
     private func dressed(_ entry: _ToolbarEntry) -> any View {
         func dress<V: View>(_ view: V) -> any View {
             switch entry.placement.side {
-            case .title, .largeTitle, .subtitle, .largeSubtitle: view
-            case .middle: view.environment(\.isInMiddleOfBar, true)
-            case .overflow: Menu { view } label: { Image(systemName: "ellipsis") }.buttonStyle(BarButtonStyle()).toolbarContext()
-            default: view.buttonStyle(BarButtonStyle(isStrong: entry.placement.isStrong, isOfSystem: entry.isSidebarToggle)).toolbarContext()
+            case .title, .largeTitle, .subtitle, .largeSubtitle: return view
+            case .middle: return view.environment(\.isInMiddleOfBar, true)
+            default:
+                let button = view.buttonStyle(BarButtonStyle(isStrong: entry.placement.isStrong, isOfSystem: entry.isSidebarToggle, hasMargins: entry.hasMargins)).toolbarContext()
+                return entry.hasMargins ? button : button.alignmentGuide(HorizontalAlignment(BarButtonsStartID.self)) { _ in 0 }.alignmentGuide(HorizontalAlignment(BarButtonsEndID.self)) { $0.width }
             }
         }
         return dress(entry.view)
@@ -196,7 +212,7 @@ struct OutsideBar {
 }
 private enum OutsideBarKey: EnvironmentKey { static var defaultValue: OutsideBar? { nil } }
 extension EnvironmentValues { var outsideBar: OutsideBar? { get { self[OutsideBarKey.self] } set { self[OutsideBarKey.self] = newValue } } }
-private struct BarLabelStyle: LabelStyle {
+struct BarLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View { IconOnlyLabelStyle().makeBody(configuration: configuration) }
 }
 
@@ -204,12 +220,13 @@ struct BarButtonStyle: ButtonStyle {
     var isStrong = false
     /// One that the app has not put there.
     var isOfSystem = false
-    func makeBody(configuration: Configuration) -> some View { BarButtonLabel(configuration: configuration, isStrong: isStrong, isOfSystem: isOfSystem) }
+    var hasMargins = true
+    func makeBody(configuration: Configuration) -> some View { BarButtonLabel(configuration: configuration, isStrong: isStrong, isOfSystem: isOfSystem, hasMargins: hasMargins) }
 }
 /// Written in the color of the text, or in a tint that the app asks for: it stands on glass, and the most important one on glass in the tint.
 private struct BarButtonLabel: View {
     let configuration: ButtonStyleConfiguration
-    let isStrong, isOfSystem: Bool
+    let isStrong, isOfSystem, hasMargins: Bool
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.self) private var environment
     /// Glass in it is as dense as writing on it needs.
@@ -218,12 +235,12 @@ private struct BarButtonLabel: View {
         return Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.opacity)
     }
     var body: some View {
-        let kind = barLabelKind(configuration.label.view) ?? .words, isWritten = kind == .words, room: CGFloat = isWritten ? 0 : 12
+        let kind = barLabelKind(configuration.label.view) ?? .words, isWritten = kind == .words, room: CGFloat = isWritten || !hasMargins ? 0 : 12
         // A picture that the app has drawn keeps its colors.
         let color = !isEnabled ? Color.tertiary : isStrong ? .white : configuration.role == .destructive ? .red : environment.tint == nil || isOfSystem || kind == .drawing ? .primary : tint
         let label = configuration.label.foregroundStyle(color)
             .opacity(configuration.isPressed ? 0.5 : 1).fontWeight(isStrong ? .semibold : .medium).imageScale(.large)
-            .padding(.horizontal, isWritten ? 16 : 0)
+            .padding(.horizontal, isWritten && hasMargins ? 16 : 0)
             // A symbol alone stands in a circle. Beside others it has the same room at either side, however wide it is.
             .alignmentGuide(HorizontalAlignment(BarButtonsStartID.self)) { _ in -room }.alignmentGuide(HorizontalAlignment(BarButtonsEndID.self)) { $0.width + room }
             .frame(minWidth: 44, minHeight: 44)

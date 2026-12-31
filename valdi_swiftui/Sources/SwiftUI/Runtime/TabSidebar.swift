@@ -132,7 +132,7 @@ struct TabSidebar: View {
             if let header = edge.settings.header { header.listRowBackground(Color.clear) }
             ForEach(groups) { group in
                 if let section = group.section {
-                    if section.header == nil { Section { rows(group) } } else {
+                    if section.header == nil { Section { rows(group) } } else if edge.isEditing { Section { rows(group) } header: { header(section) } } else {
                         Section(isExpanded: isExpanded(section)) { rows(group) } header: { header(section) }
                     }
                 } else { rows(group) }
@@ -143,7 +143,7 @@ struct TabSidebar: View {
         if let bottom = edge.settings.bottomBar { list.safeAreaInset(edge: .bottom) { bottom.frame(maxWidth: .infinity) } } else { list }
     }
     private func isExpanded(_ section: _TabSection) -> Binding<Bool> {
-        Binding(get: { edge.isEditing || !(folded[section.id] ?? (section.expansion == .collapsed)) }, set: { folded[section.id] = !$0 })
+        Binding(get: { !(folded[section.id] ?? (section.expansion == .collapsed)) }, set: { folded[section.id] = !$0 })
     }
     @ViewBuilder private func header(_ section: _TabSection) -> some View {
         let title = section.dressings.reduce(section.header.map { AnyView(anyView: $0) } ?? AnyView(EmptyView())) { $1($0, true) }
@@ -179,13 +179,13 @@ struct TabSidebar: View {
     private func edited(_ tab: TabArrangement.Tab, _ group: TabArrangement.Group) -> some View {
         let isShown = arrangement.isInSidebar(tab), isInBar = arrangement.isInBar(tab), side = tab.settings.behavior(inSidebar: true), bar = tab.settings.behavior(inSidebar: false)
         return HStack(spacing: 10) {
-            Button { change(arrangement.showing(tab, inSidebar: !isShown)) } label: { Image(systemName: isShown ? "checkmark.circle.fill" : "circle").font(.system(size: 20)).frame(width: 28, height: 36).contentShape(Rectangle()) }
+            Button { change(arrangement.showing(tab, inSidebar: !isShown)) } label: { Image(systemName: isShown ? "checkmark.circle.fill" : "circle").font(.system(size: 20)).frame(width: 28, height: 28).contentShape(Rectangle()) }
                 .buttonStyle(.plain).foregroundStyle(side.canHide ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary)).disabled(!side.canHide)
                 .accessibilityLabel(isChinese ? "在边栏中显示“\(tab.name)”" : "Show \(tab.name) in Sidebar").accessibilityAddTraits(isShown ? .isSelected : [])
             label(tab).frame(maxWidth: .infinity, alignment: .leading).opacity(isShown ? 1 : 0.5)
             if tab.settings.placement != .sidebarOnly {
                 Button { change(isInBar ? arrangement.showing(tab, inBar: false) : tab.settings.id.map { arrangement.puttingIntoBar($0, before: nil) }) } label: {
-                    Image(systemName: isInBar ? "pin.fill" : "pin").font(.system(size: 16)).frame(width: 30, height: 36).contentShape(Rectangle())
+                    Image(systemName: isInBar ? "pin.fill" : "pin").font(.system(size: 16)).frame(width: 30, height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(bar.canHide && isShown ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary)).disabled(!bar.canHide || !isShown)
                 .accessibilityLabel(isChinese ? "在标签栏中显示“\(tab.name)”" : "Show \(tab.name) in Tab Bar").accessibilityAddTraits(isInBar ? .isSelected : [])

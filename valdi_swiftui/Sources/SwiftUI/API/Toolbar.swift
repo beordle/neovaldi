@@ -7,11 +7,14 @@ public struct ToolbarItemPlacement: Sendable {
     var isStrong = false
     /// It always has a pane of glass of its own.
     var standsAlone = false
+    /// It stays in the bar at its end, however little room there is.
+    var isPinned = false
     public static let automatic = ToolbarItemPlacement(side: .trailing), principal = ToolbarItemPlacement(side: .middle)
     public static let navigation = ToolbarItemPlacement(side: .leading), topBarLeading = ToolbarItemPlacement(side: .leading)
     public static let primaryAction = ToolbarItemPlacement(side: .trailing), topBarTrailing = ToolbarItemPlacement(side: .trailing)
     public static let navigationBarLeading = ToolbarItemPlacement(side: .leading), navigationBarTrailing = ToolbarItemPlacement(side: .trailing)
-    /// In a menu at the end of the bar.
+    public static let topBarPinnedTrailing = ToolbarItemPlacement(side: .trailing, isPinned: true)
+    /// In a menu at the end of the bar; in the middle of a wide one whose role is to edit or to browse.
     public static let secondaryAction = ToolbarItemPlacement(side: .overflow)
     public static let destructiveAction = ToolbarItemPlacement(side: .trailing, standsAlone: true)
     public static let confirmationAction = ToolbarItemPlacement(side: .trailing, isStrong: true, standsAlone: true)
@@ -37,11 +40,17 @@ public struct _ToolbarEntry {
     var hasPane = true
     /// The button that a split view adds, which can be taken away.
     var isSidebarToggle = false
+    /// In the menu at the end of the bar, wherever others stand.
+    var isAlwaysInMenu = false
+    var hasMargins = true
+    var priority = ToolbarItemVisibilityPriority.automatic
+    /// What the user can do with it, where its toolbar has a name.
+    var custom: ToolbarCustom?
     /// Which branches, elements and places it came through: by these it stays what it is while others come and go.
     var path: [AnyHashable] = []
 }
 extension [_ToolbarEntry] {
-    fileprivate func under(_ id: AnyHashable) -> [_ToolbarEntry] { map { var entry = $0; entry.path.insert(id, at: 0); return entry } }
+    func under(_ id: AnyHashable) -> [_ToolbarEntry] { map { var entry = $0; entry.path.insert(id, at: 0); return entry } }
 }
 @MainActor @preconcurrency public protocol ToolbarContent {
     associatedtype Body: ToolbarContent
@@ -61,13 +70,17 @@ extension ToolbarItem where ID == () {
     nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { entry = _ToolbarEntry(placement: placement, view: content()) }
 }
 extension ToolbarItem where ID == String {
-    /// Its name is for toolbars that a user can rearrange, which a phone has none of.
-    nonisolated public init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { entry = _ToolbarEntry(placement: placement, view: content()) }
+    /// By its name it is known in a toolbar that the user can arrange.
+    nonisolated public init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { entry = _ToolbarEntry(placement: placement, view: content(), custom: ToolbarCustom(id: id)) }
+    @available(*, deprecated, message: "Use the CustomizableToolbarContent/defaultCustomization(_:options) modifier with a value of .hidden")
+    nonisolated public init(id: String, placement: ToolbarItemPlacement = .automatic, showsByDefault: Bool, @ViewBuilder content: () -> Content) {
+        entry = _ToolbarEntry(placement: placement, view: content(), custom: ToolbarCustom(id: id, isHiddenAtFirst: !showsByDefault))
+    }
 }
 public struct ToolbarItemGroup<Content: View>: ToolbarContent {
     nonisolated(unsafe) let entry: _ToolbarEntry
     nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { entry = _ToolbarEntry(placement: placement, view: content()) }
-    /// Its items beside each other. Its label would stand for them where a bar has no room, which it makes by scrolling here.
+    /// Its items beside each other; where the bar has no room for them, its label stands for them in the menu at the end.
     nonisolated public init<C: View, L: View>(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> C, @ViewBuilder label: () -> L) where Content == LabeledToolbarItemGroupContent<C, L> {
         entry = _ToolbarEntry(placement: placement, view: LabeledToolbarItemGroupContent(content: content(), label: label()))
     }
@@ -78,7 +91,8 @@ public struct LabeledToolbarItemGroupContent<Content: View, Label: View>: View {
     nonisolated(unsafe) let content: Content
     nonisolated(unsafe) let label: Label
     nonisolated init(content: Content, label: Label) { (self.content, self.label) = (content, label) }
-    public var body: some View { Named(label) { ControlGroupLike(content: content, name: $0) } }
+    @Environment(\.isInMenu) private var isInMenu
+    public var body: some View { if isInMenu { Menu { content } label: { label } } else { Named(label) { ControlGroupLike(content: content, name: $0) } } }
 }
 private struct ControlGroupLike<Content: View>: View {
     let content: Content
@@ -125,13 +139,18 @@ public struct _ToolbarContents: ToolbarContent {
 }
 extension ToolbarContent {
     /// Without the pane of glass that the items of a bar stand on.
-    nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent {
-        let content = UncheckedBox(self)
-        return _ToolbarContents { content.value._entries.map { var entry = $0; entry.hasPane = visibility != .hidden; return entry } }
-    }
+    nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent { with { $0.hasPane = visibility != .hidden } }
     nonisolated public func hidden(_ hidden: Bool = true) -> some ToolbarContent {
         let content = UncheckedBox(self)
         return _ToolbarContents { hidden ? [] : content.value._entries }
+    }
+    /// Which of the items goes into the menu at the end of the bar first, where there is no room for all.
+    @MainActor @preconcurrency public func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some ToolbarContent { with { $0.priority = priority } }
+    /// Without the room that the bar leaves around it.
+    nonisolated public func contentMarginsRemoved(_ removed: Bool = true) -> some ToolbarContent { with { $0.hasMargins = !removed } }
+    nonisolated private func with(_ change: @escaping (inout _ToolbarEntry) -> Void) -> _ToolbarContents {
+        let content = UncheckedBox((self, change))
+        return _ToolbarContents { content.value.0._entries.map { var entry = $0; content.value.1(&entry); return entry } }
     }
 }
 extension Optional: ToolbarContent where Wrapped: ToolbarContent { public var _entries: [_ToolbarEntry] { self?._entries ?? [] } }
@@ -178,6 +197,16 @@ public struct ToolbarPlacement: Sendable, Equatable {
     public static let automatic = ToolbarPlacement(bar: .automatic), navigationBar = ToolbarPlacement(bar: .navigation)
     public static let bottomBar = ToolbarPlacement(bar: .bottom), tabBar = ToolbarPlacement(bar: .tab)
 }
+/// Which edge the title in the bar keeps to.
+public struct ToolbarTitleAlignment: Hashable, Sendable {
+    private let number: Int
+    public static let automatic = ToolbarTitleAlignment(number: 0), center = ToolbarTitleAlignment(number: 1), leading = ToolbarTitleAlignment(number: 2)
+}
+private enum TitleAlignmentKey: EnvironmentKey { static let defaultValue = ToolbarTitleAlignment.automatic }
+extension EnvironmentValues {
+    /// In a title that the app draws, which edge the bar keeps it to.
+    public var toolbarTitleAlignment: ToolbarTitleAlignment { get { self[TitleAlignmentKey.self] } set { self[TitleAlignmentKey.self] = newValue } }
+}
 public struct ToolbarRole: Sendable, Equatable {
     let isEditor: Bool
     public static let automatic = ToolbarRole(isEditor: false), navigationStack = ToolbarRole(isEditor: false), browser = ToolbarRole(isEditor: true), editor = ToolbarRole(isEditor: true)
@@ -207,6 +236,7 @@ extension View {
     public func toolbar<Content: ToolbarContent>(@ToolbarContentBuilder content: () -> Content) -> some View { modifier(ToolbarModifier(contents: content())) }
     nonisolated public func toolbarTitleMenu<C: View>(@ViewBuilder content: () -> C) -> some View { modifier(BarModifier(titleMenu: content())) }
     nonisolated public func toolbarTitleDisplayMode(_ mode: ToolbarTitleDisplayMode) -> some View { modifier(BarModifier(mode: mode == .automatic ? nil : mode)) }
+    nonisolated public func toolbarTitleAlignment(_ alignment: ToolbarTitleAlignment) -> some View { modifier(BarModifier(titleAlignment: alignment == .automatic ? nil : alignment)) }
     nonisolated public func toolbarRole(_ role: ToolbarRole) -> some View { modifier(BarModifier(role: role)) }
     /// Without something that the system puts into the bar by itself.
     nonisolated public func toolbar(removing defaultItemKind: ToolbarDefaultItemKind?) -> some View { modifier(BarModifier(removed: defaultItemKind.map { [$0] } ?? [])) }

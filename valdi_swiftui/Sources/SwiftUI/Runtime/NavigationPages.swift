@@ -57,14 +57,14 @@ extension _ViewNode {
 private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
 /// What a page keeps while it is there.
 @MainActor final class PageState {
-    let page = SideView(), titleMenu = SideView(), titleField = SideView(), ground = SideView()
+    let page = SideView(), overflow = SideView(), titleMenu = SideView(), titleField = SideView(), ground = SideView()
     /// Whether the large title has scrolled away under the bar.
     var isCollapsed = false
     var isRenaming = false
     /// What on it is sized by the page.
     let container: LayoutContainer
     init(_ graph: ViewGraph) { container = LayoutContainer(graph) }
-    func unmount() { [page, titleMenu, titleField, ground].forEach { $0.unmount() } }
+    func unmount() { [page, overflow, titleMenu, titleField, ground].forEach { $0.unmount() } }
 }
 
 @MainActor private final class BarredItem: LayoutItem, StackPages {

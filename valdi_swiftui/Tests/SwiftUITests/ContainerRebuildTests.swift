@@ -226,14 +226,23 @@ import Testing
 
     @Observable final class Tabbed {
         var customization = TabViewCustomization(); var placement = AdaptableTabBarPlacement.sidebar; var chosen = 0; var names = ["a", "b", "c"]; var hidden: Set<Int> = []; var badge = 0
-        var hasHeader = true; var hasBottom = false; var hasActions = true; var isPopped = false; var isOnlyBar = false; var asksToPin = false; var size = CGSize(width: 1180, height: 820)
+        var hasHeader = true; var hasBottom = false; var hasActions = true; var isPopped = false; var isOnlyBar = false; var asksToPin = false; var isEditor = true; var tools = 3; let store = UserDefaults(suiteName: "tabs \(UUID())")!; var size = CGSize(width: 1180, height: 820)
     }
     struct Tabs: View {
         @Bindable var model: Tabbed
+        private var home: some View {
+            Text(verbatim: "home page").navigationTitle("home").toolbar(id: "home") {
+                ForEach(0..<model.tools, id: \.self) { number in
+                    ToolbarItem(id: "tool \(number)", placement: number % 3 == 2 ? .primaryAction : .secondaryAction) { Button("tool \(number)") {} }
+                        .defaultCustomization(number == 1 ? .hidden : .automatic, options: number == 3 ? .alwaysAvailable : []).visibilityPriority(number == 4 ? .high : .automatic)
+                }
+            }
+            .toolbarRole(model.isEditor ? .editor : .automatic).toolbarTitleAlignment(model.isEditor ? .automatic : .leading).toolbarOverflowMenu { if model.hasActions { Button("always") {} } }
+        }
         private func value(_ name: String) -> Int { 10 + Int(name.unicodeScalars.first!.value) }
         var body: some View {
             TabView(selection: $model.chosen) {
-                Tab("home", systemImage: "house", value: 0) { NavigationStack { Text(verbatim: "home page").navigationTitle("home") } }
+                Tab("home", systemImage: "house", value: 0) { NavigationStack { home } }
                 Tab("more", systemImage: "star", value: 1) { Text(verbatim: "more page") }.customizationID("more").badge(model.badge).hidden(model.hidden.contains(1)).popover(isPresented: $model.isPopped) { Text(verbatim: "popped") }
                 TabSection("named") {
                     ForEach(model.names, id: \.self) { name in Tab(name, systemImage: "gear", value: value(name)) { Text(verbatim: "page \(name)") }.customizationID(name).contextMenu { Button("menu") {} } }
@@ -242,7 +251,7 @@ import Testing
                 Tab(value: 3, role: .search) { Text(verbatim: "search page") }
             }
             .tabViewStyle(Style(isOnlyBar: model.isOnlyBar)).tabViewCustomization($model.customization).defaultAdaptableTabBarPlacement(model.placement)
-            .tabViewSidebarHeader { if model.hasHeader { Text(verbatim: "header") } }.tabViewSidebarBottomBar { if model.hasBottom { Text(verbatim: "bottom") } }
+            .defaultAppStorage(model.store).tabViewSidebarHeader { if model.hasHeader { Text(verbatim: "header") } }.tabViewSidebarBottomBar { if model.hasBottom { Text(verbatim: "bottom") } }
         }
     }
     struct Style: TabViewStyle { let isOnlyBar: Bool; nonisolated var _isAdaptable: Bool { !isOnlyBar } }
@@ -250,7 +259,7 @@ import Testing
         var random = SplitMix(state: seed)
         let model = Tabbed(), edges = EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0)
         func change() {
-            switch Int.random(in: 0..<15, using: &random) {
+            switch Int.random(in: 0..<18, using: &random) {
             case 0, 1: model.placement = [.sidebar, .tabBar].randomElement(using: &random)!
             case 2: model.chosen = [-1, 0, 1, 2, 3, 107, 108].randomElement(using: &random)!
             case 3: model.names.shuffle(using: &random)
@@ -264,6 +273,9 @@ import Testing
             case 11: model.customization.sectionOrder = [[], ["others", "names"]].randomElement(using: &random)!
             case 12: model.asksToPin.toggle(); model.customization.barOrder = [[], ["b", "more", "a"]].randomElement(using: &random)!
             case 13: model.isOnlyBar.toggle()
+            case 14: model.isEditor.toggle()
+            case 15: model.tools = Int.random(in: 0..<9, using: &random)
+            case 16: model.store.set([#"{"order":[],"isShown":{}}"#, #"{"order":["tool 3","tool 0"],"isShown":{"tool 1":true,"tool 3":false}}"#].randomElement(using: &random)!, forKey: "toolbar home")
             default: model.size = [CGSize(width: 1180, height: 820), CGSize(width: 820, height: 1180), CGSize(width: 390, height: 844)].randomElement(using: &random)!
             }
         }

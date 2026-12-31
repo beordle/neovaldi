@@ -4,13 +4,13 @@ import SwiftUI
 struct ContainersGallery: View {
     enum Page: String, CaseIterable, Identifiable {
         case navigation = "导航", columns = "分栏", list = "列表", styles = "列表样式", tree = "层级列表", index = "索引", scrolling = "滚动", sheets = "面板"
-        case dialogs = "对话框与菜单", inspector = "检查器", toolbar = "工具栏", tabs = "标签栏", sidebar = "标签的边栏", pages = "翻页", search = "搜索", table = "表格"
+        case dialogs = "对话框与菜单", inspector = "检查器", toolbar = "工具栏", tabs = "标签栏", sidebar = "标签的边栏", tools = "自己排列的工具栏", pages = "翻页", search = "搜索", table = "表格"
         var id: Self { self }
         var symbol: String {
             switch self {
             case .navigation: "arrow.right"; case .columns: "sidebar.trailing"; case .list: "list.bullet"; case .styles: "paintpalette"; case .tree: "folder"; case .index: "text.alignleft"
             case .scrolling: "arrow.up.arrow.down"; case .sheets: "square.stack.3d.up"; case .dialogs: "bubble.left"; case .inspector: "info"; case .toolbar: "slider.horizontal.3"
-            case .tabs: "square.grid.2x2"; case .sidebar: "sidebar.left"; case .pages: "doc.on.doc"; case .search: "magnifyingglass"; case .table: "square.grid.3x3"
+            case .tabs: "square.grid.2x2"; case .sidebar: "sidebar.left"; case .tools: "pencil"; case .pages: "doc.on.doc"; case .search: "magnifyingglass"; case .table: "square.grid.3x3"
             }
         }
     }
@@ -19,7 +19,7 @@ struct ContainersGallery: View {
         NavigationStack {
             List(Page.allCases) { page in
                 // These have a stack or a bar of their own, so they fill the window.
-                if [.columns, .inspector, .tabs, .sidebar, .search].contains(page) { Button { shown = page } label: { Label(page.rawValue, systemImage: page.symbol) }.buttonStyle(.plain) } else {
+                if [.columns, .inspector, .tabs, .sidebar, .tools, .search].contains(page) { Button { shown = page } label: { Label(page.rawValue, systemImage: page.symbol) }.buttonStyle(.plain) } else {
                     NavigationLink(value: page) { Label(page.rawValue, systemImage: page.symbol) }
                 }
             }
@@ -42,6 +42,7 @@ struct ContainersGallery: View {
         case .toolbar: ToolbarPage()
         case .tabs: TabsPage()
         case .sidebar: SidebarPage()
+        case .tools: ToolsPage()
         case .pages: PagesPage()
         case .search: SearchPage()
         case .table: TablePage()
@@ -311,6 +312,27 @@ private struct TabsPage: View {
         }
         .tabBarMinimizeBehavior(.onScrollDown).tabViewBottomAccessory { HStack { Image(systemName: "printer"); Text("齿轮盒，还有 35 分钟"); Spacer(); Button("暂停", systemImage: "pause") {}.labelStyle(.iconOnly) }.padding(.horizontal) }
         .tabViewSearchActivation(.searchTabSelection)
+    }
+}
+/// In a wide window the user takes these out, adds others and puts them in order, from the menu at the end of the bar.
+private struct ToolsPage: View {
+    @State private var log: [String] = []
+    private func button(_ name: String, _ symbol: String) -> some View { Button(name, systemImage: symbol) { log.append(name) } }
+    var body: some View {
+        NavigationStack {
+            List { ForEach(Array(log.enumerated()), id: \.offset) { Text($1) } }.overlay { if log.isEmpty { ContentUnavailableView("按上面的工具", systemImage: "pencil") } }
+                .navigationTitle("图纸").navigationBarTitleDisplayMode(.inline).toolbarRole(.editor)
+                .toolbar(id: "gallery.tools") {
+                    ToolbarItem(id: "pen", placement: .secondaryAction) { button("画笔", "pencil") }.customizationBehavior(.reorderable)
+                    ToolbarItem(id: "cut", placement: .secondaryAction) { button("剪裁", "scissors") }
+                    ToolbarItem(id: "copy", placement: .secondaryAction) { button("拷贝", "doc.on.doc") }.defaultCustomization(options: .alwaysAvailable)
+                    ToolbarItem(id: "star", placement: .secondaryAction) { button("收藏", "star") }.defaultCustomization(.hidden)
+                    ToolbarItem(id: "lock", placement: .secondaryAction) { button("锁定", "lock") }.defaultCustomization(.hidden)
+                    ToolbarItem(id: "share", placement: .primaryAction) { button("分享", "square.and.arrow.up") }
+                }
+                .toolbarOverflowMenu { button("归档", "archivebox") }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton() } }
+        }
     }
 }
 /// In a wide window the tabs stand in a sidebar too, where the user puts them in order.
