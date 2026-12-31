@@ -1,6 +1,24 @@
 import SwiftUI
 
-/// One of the two dimensions of the plot, before its length is known.
+/// Along which of the dimensions something lies: `z` is there in space only.
+enum Direction: CaseIterable {
+    case x, y, z
+    init(_ axis: Axis) { self = axis == .horizontal ? .x : .y }
+    /// Whose rules its scale and its ticks have.
+    var axis: Axis { self == .y ? .vertical : .horizontal }
+}
+extension Mark {
+    subscript(direction: Direction) -> Place {
+        get { switch direction { case .x: x; case .y: y; case .z: z } }
+        set { switch direction { case .x: x = newValue; case .y: y = newValue; case .z: z = newValue } }
+    }
+}
+extension ChartSettings {
+    func scale(_ direction: Direction) -> PositionSettings { switch direction { case .x: x; case .y: y; case .z: z } }
+    func axis(_ direction: Direction) -> AxisSettings { switch direction { case .x: xAxis; case .y: yAxis; case .z: zAxis } }
+}
+
+/// One of the dimensions of the plot, before its length is known.
 struct Dimension {
     var scale: PositionScale
     /// Whether it goes by the values that are drawn, so that an axis may make it end at a round one.
@@ -57,7 +75,8 @@ final class ChartModel {
     let layers: [Layer]
     let settings: ChartSettings
     let locale: Locale, calendar: Calendar
-    private(set) var x: Dimension?, y: Dimension?
+    private(set) var x: Dimension?, y: Dimension?, z: Dimension?
+    subscript(direction: Direction) -> Dimension? { switch direction { case .x: x; case .y: y; case .z: z } }
     private(set) var colors: LookScale<StyleBox>?, symbols: LookScale<any ChartSymbolShape>?, lines: LookScale<StrokeStyle>?, sizes: LookScale<CGFloat>?
     /// From where to where a mark reaches once those at the same place are stacked, on the axis of its values.
     private(set) var stacked: [(Double, Double)?] = []
@@ -84,6 +103,11 @@ final class ChartModel {
         content._collect(into: collector)
         self.init(collector.marks, collector.layers, settings, locale, calendar)
     }
+    @MainActor convenience init(space content: some Chart3DContent, _ settings: ChartSettings = ChartSettings(), locale: Locale = .current, calendar: Calendar = .current) {
+        let collector = _MarkCollector()
+        content._collectInSpace(into: collector)
+        self.init(collector.marks, collector.layers, settings, locale, calendar)
+    }
     private init(_ marks: [Mark], _ layers: [Layer], _ settings: ChartSettings, _ locale: Locale, _ calendar: Calendar) {
         (self.marks, self.layers, self.settings, self.locale, self.calendar) = (marks, layers, settings, locale, calendar)
         arrange()
@@ -104,8 +128,10 @@ final class ChartModel {
         dodge()
         stack()
         turn()
-        x = dimension(settings.x, .horizontal)
-        y = dimension(settings.y, .vertical)
+        spreadSurfaces()
+        (x, z) = (dimension(.x), dimension(.z))
+        measureSurfaces()
+        y = dimension(.y)
         colors = LookScale(marks.compactMap(\.styleValue), settings.colors, defaults: Self.paletteBoxes, defaultRange: Self.heat)
         symbols = LookScale(marks.compactMap(\.symbolValue), settings.symbols, defaults: Self.symbolShapes, defaultRange: Self.symbolShapes)
         lines = LookScale(marks.compactMap(\.lineValue), settings.lines, defaults: Self.lineStyles, defaultRange: Self.lineStyles)
@@ -245,11 +271,37 @@ final class ChartModel {
         marks = sampled
     }
 
+    // MARK: Surfaces
+
+    /// A surface is there for all values that the scales have; where nothing else says which these are, on both sides of zero.
+    private func spreadSurfaces() {
+        guard marks.contains(where: { $0.kind == .surface }) else { return }
+        for direction in [Direction.x, .z] where !marks.contains(where: { $0[direction].first != nil }) {
+            if case .exactly(let values)? = settings.scale(direction).domain?.values, !values.isEmpty { continue }
+            for index in marks.indices {
+                guard let labels = marks[index].surface?.labels else { continue }
+                let label = direction == .x ? labels.x : labels.z
+                marks[index][direction] = .span(Encoded(label, -1.0), Encoded(label, 1.0))
+            }
+        }
+    }
+    /// Finds out how high and low the surfaces are.
+    private func measureSurfaces() {
+        guard marks.contains(where: { $0.kind == .surface }), let across = plan(.x, length: 300), let along = plan(.z, length: 300) else { return }
+        for index in marks.indices {
+            guard let surface = marks[index].surface else { continue }
+            let heights = SurfaceGrid(surface, x: across.dimension.inSpace, z: along.dimension.inSpace, cells: 48).heights.lazy.filter(\.isFinite)
+            guard let low = heights.min(), let high = heights.max() else { continue }
+            marks[index].y = .span(Encoded(surface.labels.y, low), Encoded(surface.labels.y, high))
+        }
+    }
+
     // MARK: Scales
 
-    private func dimension(_ settings: PositionSettings, _ axis: Axis) -> Dimension? {
-        func place(_ mark: Mark) -> Mark.Place { axis == .horizontal ? mark.x : mark.y }
-        let groups = (axis == .horizontal ? self.settings.xAxis : self.settings.yAxis).groups ?? []
+    private func dimension(_ direction: Direction) -> Dimension? {
+        let settings = settings.scale(direction), axis = direction.axis
+        func place(_ mark: Mark) -> Mark.Place { mark[direction] }
+        let groups = self.settings.axis(direction).groups ?? []
         var explicit: [_Datum]?, isReversed = false, includesZero: Bool?
         switch settings.domain?.values {
         case .exactly(let values)? where !values.isEmpty: explicit = values

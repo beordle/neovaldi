@@ -232,6 +232,18 @@ import Testing
         session.event(element: scroll.id, name: "onScroll", arguments: "[{\"x\": \(Double(offset.x)), \"y\": \(Double(offset.y))}]")
         session.update()
     }
+    /// A finger goes from the first of these places to the last.
+    func drag(_ points: [CGPoint], ends: Bool = true) {
+        let node = touched(at: points[0]).last { $0.attributes["onTouch"] != nil || $0.attributes["onDrag"] != nil }!, name = node.attributes["onTouch"] != nil ? "onTouch" : "onDrag"
+        for (index, point) in (points + (ends ? [points.last!] : [])).enumerated() {
+            clock.time += 0.05
+            let state = index == 0 ? 0 : index < points.count ? 1 : 2
+            session.event(element: node.id, name: name, arguments: """
+            [{"state": \(state), "x": \(point.x - node.place.minX), "y": \(point.y - node.place.minY), "absoluteX": \(point.x), "absoluteY": \(point.y), "deltaX": \(point.x - points[0].x), "deltaY": \(point.y - points[0].y), "eventTime": \(clock.time), "pointerLocations": [{"x": \(point.x - node.place.minX), "y": \(point.y - node.place.minY)}]}]
+            """)
+            session.update()
+        }
+    }
     func touched(at point: CGPoint) -> [RecordingBackend.Node] {
         func hit(_ node: RecordingBackend.Node) -> [RecordingBackend.Node]? {
             guard node.attributes["touchEnabled"] as? Bool != false, node.place.contains(point) else { return nil }

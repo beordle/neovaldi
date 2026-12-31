@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A mark as the chart's content describes it, before anything is known of scales or sizes.
 struct Mark {
-    enum Kind { case bar, line, area, point, rule, rectangle, sector }
+    enum Kind { case bar, line, area, point, rule, rectangle, sector, surface }
     /// Where it lies along one of the two dimensions.
     enum Place {
         /// Points from the start of the plot; nil for the middle of it.
@@ -32,11 +32,15 @@ struct Mark {
 
     var kind: Kind
     var x: Place, y: Place
+    /// In a chart in space: how near it is.
+    var z = Place.fixed(nil)
     var width = MarkDimension.automatic, height = MarkDimension.automatic
     var stacking = MarkStackingMethod.unstacked
     var series: Encoded?
     /// For a function: where it is defined. It is sampled once the scale of x is known.
     var function: PlotFunction?
+    /// How high it is above two values, in a chart in space.
+    var surface: SurfaceFunction?
     var angle: Encoded?
     var innerRadius = MarkDimension.automatic, outerRadius = MarkDimension.automatic, angularInset: CGFloat = 0
 
@@ -46,6 +50,9 @@ struct Mark {
     var symbolSize: SymbolSize?, symbolSizeValue: Encoded?
     var line: StrokeStyle?, lineValue: Encoded?
     var interpolation: InterpolationMethod?
+    /// In space: a style that goes by the shape, how light comes back from it, and what stands at a point.
+    var solid = Solid()
+    struct Solid { var style: BasicChart3DSurfaceStyle?, metalness: Double?, roughness: Double?, symbol: BasicChart3DSymbolShape?, rotation: Rotation3D?, size: CGFloat? }
     var opacity = 1.0
     var corner: (radius: CGFloat, style: RoundedCornerStyle)?
     var offsetStart = CGSize.zero, offsetEnd = CGSize.zero
@@ -89,6 +96,10 @@ struct PlotFunction: Sendable {
     var domain: ClosedRange<Double>?
     var values: Values
     var labels: [PlotLabel]
+}
+struct SurfaceFunction: Sendable {
+    var labels: (x: PlotLabel, y: PlotLabel, z: PlotLabel)
+    var height: @Sendable (Double, Double) -> Double
 }
 /// Something done to several marks as to one picture.
 struct Layer {

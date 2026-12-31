@@ -136,6 +136,7 @@ struct PlotGeometry {
             }
             guard let v = ends(index, .vertical), let x = at(index, .horizontal) else { return nil }
             return .area(CGPoint(x: x + start.width, y: v.1 + end.height), CGPoint(x: x + start.width, y: v.0 + start.height))
+        case .surface: return nil
         case .sector:
             guard let (from, to) = model.turns[index] else { return nil }
             let room = min(plot.width, plot.height) / 2
@@ -162,10 +163,11 @@ struct PlotGeometry {
     // MARK: Looks
 
     /// The paint of a mark: its own, or that of its value, or the first of all.
-    func style(_ mark: Mark) -> StyleBox {
+    func style(_ mark: Mark) -> StyleBox { Self.style(mark, model) }
+    static func style(_ mark: Mark, _ model: ChartModel) -> StyleBox {
         if let style = mark.style { return style }
         if let value = mark.styleValue, let scale = model.colors {
-            if scale.isContinuous { return scale.part(value.datum).map { Self.between(scale.looks, $0) } ?? ChartModel.paletteBoxes[0] }
+            if scale.isContinuous { return scale.part(value.datum).map { between(scale.looks, $0) } ?? ChartModel.paletteBoxes[0] }
             if let look = scale.look(value.datum) { return look }
         }
         return ChartModel.paletteBoxes[0]
@@ -317,6 +319,7 @@ struct PlotGeometry {
             case .rule:
                 guard case .rule(let a, let b)? = form(index) else { continue }
                 if let boxes = line(mark).boxes(from: a, to: b) { draw("rule", boxes, mark) } else { draw("rule", Path { $0.move(to: a); $0.addLine(to: b) }, mark, line: line(mark)) }
+            case .surface: continue
             case .sector:
                 guard case .sector(let sector)? = form(index) else { continue }
                 var path = sector.path()

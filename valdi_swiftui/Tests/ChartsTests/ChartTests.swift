@@ -181,17 +181,6 @@ import Testing
     // MARK: Fingers
 
     @Observable final class Model { var day: String?; var range: ClosedRange<Int>?; var angle: Double?; var start = 10; var bonus = 0.0; var names = ["a", "b"] }
-    private func drag(_ screen: Screen, _ points: [CGPoint], ends: Bool = true) {
-        let node = screen.touched(at: points[0]).last { $0.attributes["onTouch"] != nil || $0.attributes["onDrag"] != nil }!, name = node.attributes["onTouch"] != nil ? "onTouch" : "onDrag"
-        for (index, point) in (points + (ends ? [points.last!] : [])).enumerated() {
-            screen.clock.time += 0.05
-            let state = index == 0 ? 0 : index < points.count ? 1 : 2
-            screen.session.event(element: node.id, name: name, arguments: """
-            [{"state": \(state), "x": \(point.x - node.place.minX), "y": \(point.y - node.place.minY), "absoluteX": \(point.x), "absoluteY": \(point.y), "deltaX": \(point.x - points[0].x), "deltaY": \(point.y - points[0].y), "eventTime": \(screen.clock.time), "pointerLocations": [{"x": \(point.x - node.place.minX), "y": \(point.y - node.place.minY)}]}]
-            """)
-            screen.session.update()
-        }
-    }
     @Test func aFingerSelects() {
         let model = Model()
         var heard: [String?] = []
@@ -199,17 +188,17 @@ import Testing
             Chart(sales, id: \.day) { BarMark(x: .value("Day", $0.day), y: .value("Sales", $0.count)) }.chartXSelection(value: Binding { model.day } set: { model.day = $0; heard.append($0) })
         }
         let bars = read(screen).map(\.place)
-        drag(screen, [CGPoint(x: bars[0].midX, y: 50), CGPoint(x: bars[1].midX, y: 60), CGPoint(x: 1000, y: 60)])
+        screen.drag([CGPoint(x: bars[0].midX, y: 50), CGPoint(x: bars[1].midX, y: 60), CGPoint(x: 1000, y: 60)])
         #expect(heard == ["Mon", "Tue", "Wed", nil], "\(heard)")
     }
     @Test func aFingerSelectsARangeAndAPart() {
         let model = Model()
         let screen = shown { Chart(0..<10, id: \.self) { BarMark(x: .value("x", $0), y: .value("y", 5)) }.chartXSelection(range: Binding { model.range } set: { model.range = $0 }) }
         let bars = read(screen).map(\.place)
-        drag(screen, [CGPoint(x: bars[7].midX, y: 50), CGPoint(x: bars[2].midX, y: 50)], ends: false)
+        screen.drag([CGPoint(x: bars[7].midX, y: 50), CGPoint(x: bars[2].midX, y: 50)], ends: false)
         #expect(model.range == 2...7)
         let ring = shown(CGSize(width: 200, height: 200)) { Chart([1.0, 3], id: \.self) { SectorMark(angle: .value("n", $0)) }.chartAngleSelection(value: Binding { model.angle } set: { model.angle = $0 }) }
-        drag(ring, [CGPoint(x: 150, y: 100)])
+        ring.drag([CGPoint(x: 150, y: 100)])
         #expect(abs(model.angle! - 1) < 1e-6, "It stays when the finger is gone")
     }
     private func scrolling(_ model: Model) -> some View {

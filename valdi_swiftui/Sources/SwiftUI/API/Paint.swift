@@ -240,3 +240,49 @@ public struct _ResolvedStyle: Equatable, @unchecked Sendable {
         for index in shadows.indices { shadows[index].caster = shadows[index].caster.map(change) }
     }
 }
+
+/// The colors of a style that is not laid on by the engine, but point by point on something else: a shape in space, say.
+public struct _SampledStyle {
+    private let paint: Paint, size: CGSize
+    /// Laid out in this size.
+    public init(_ style: any ShapeStyle, in environment: EnvironmentValues, size: CGSize) { (paint, self.size) = (style._resolve(in: environment).paint, size) }
+    /// Whether it is the same everywhere.
+    public var isPlain: Bool { if case .gradient(let gradient) = paint { gradient.stops.count < 2 } else { true } }
+    /// Red, green, blue and opacity in sRGB, as they are encoded.
+    public subscript(point: CGPoint) -> SIMD4<Double> {
+        let color = if case .gradient(let gradient) = paint { gradient.color(at: point, in: gradient.bounds ?? CGRect(origin: .zero, size: size)) } else { paint.color }
+        return SIMD4(color.red, color.green, color.blue, color.opacity)
+    }
+}
+extension GradientPaint {
+    /// What it is at one point, laid out in this box.
+    func color(at point: CGPoint, in box: CGRect) -> Color.RGBA {
+        func place(_ unit: UnitPoint) -> CGPoint { CGPoint(x: box.minX + unit.x * box.width, y: box.minY + unit.y * box.height) }
+        /// From one distance to another; one behind the other where they are the same.
+        func part(_ at: CGFloat, _ start: CGFloat, _ end: CGFloat) -> CGFloat { start == end ? (at < start ? 0 : 1) : (at - start) / (end - start) }
+        let location: CGFloat
+        switch kind {
+        case .linear(let from, let to):
+            let a = place(from), b = place(to), way = CGPoint(x: b.x - a.x, y: b.y - a.y), long = way.x * way.x + way.y * way.y
+            location = long > 0 ? ((point.x - a.x) * way.x + (point.y - a.y) * way.y) / long : 1
+        case .radial(let center, let start, let end):
+            let middle = place(center)
+            location = part(hypot(point.x - middle.x, point.y - middle.y), start, end)
+        case .elliptical(let center, let start, let end):
+            let middle = place(center)
+            location = part(box.width > 0 && box.height > 0 ? hypot((point.x - middle.x) / box.width, (point.y - middle.y) / box.height) : 0, start, end)
+        case .angular(let center, let start, let end):
+            let middle = place(center), turn = 2 * Double.pi, sweep = end.radians - start.radians
+            var angle = (Double(atan2(point.y - middle.y, point.x - middle.x)) - start.radians).truncatingRemainder(dividingBy: turn)
+            if sweep >= 0, angle < 0 { angle += turn } else if sweep < 0, angle > 0 { angle -= turn }
+            // What a part of a turn leaves free takes the nearer end's color.
+            let isFree = abs(angle) > abs(sweep)
+            location = isFree ? (abs(angle) > (abs(sweep) + turn) / 2 ? 0 : 1) : sweep == 0 ? 1 : CGFloat(angle / sweep)
+        }
+        guard let first = stops.first, let last = stops.last else { return .clear }
+        guard location >= first.location else { return first.color }
+        guard let next = stops.firstIndex(where: { $0.location > location }), next > 0 else { return last.color }
+        let a = stops[next - 1], b = stops[next]
+        return a.color.mixed(with: b.color, by: Double((location - a.location) / (b.location - a.location)))
+    }
+}

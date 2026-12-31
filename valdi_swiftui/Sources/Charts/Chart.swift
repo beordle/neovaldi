@@ -234,12 +234,16 @@ extension PlotGeometry {
 
 /// What is read out in the place of the marks.
 struct MarkElements: View {
-    let geometry: PlotGeometry
+    let model: ChartModel
+    let size: CGSize
+    /// Where a mark is seen, if it is.
+    let place: (Int) -> CGRect?
+    init(model: ChartModel, size: CGSize, place: @escaping (Int) -> CGRect?) { (self.model, self.size, self.place) = (model, size, place) }
+    init(geometry: PlotGeometry) { self.init(model: geometry.model, size: geometry.size) { geometry.form($0)?.box } }
     static let most = 100
 
     struct Element: Identifiable { var id: Int, box: CGRect, label: Text, value: Text?, identifier: String? }
     var elements: [Element] {
-        let model = geometry.model
         var shown = model.marks.indices.filter { model.marks[$0].isAccessibilityHidden != true }
         // Nobody listens to thousands: every so manieth stands for those around it.
         if shown.count > Self.most {
@@ -250,9 +254,8 @@ struct MarkElements: View {
             }
         }
         return shown.compactMap { index in
-            guard let form = geometry.form(index) else { return nil }
+            guard var box = place(index) else { return nil }
             let mark = model.marks[index], (label, value) = model.reading(index)
-            var box = form.box
             if box.width < 8 { box = box.insetBy(dx: (box.width - 8) / 2, dy: 0) }
             if box.height < 8 { box = box.insetBy(dx: 0, dy: (box.height - 8) / 2) }
             return Element(id: index, box: box, label: mark.accessibilityLabel ?? label, value: mark.accessibilityValue ?? value, identifier: mark.accessibilityIdentifier)
@@ -268,7 +271,7 @@ struct MarkElements: View {
                     .offset(x: element.box.minX, y: element.box.minY)
             }
         }
-        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
     private struct Described: ViewModifier {
         let value: Text?, identifier: String?
@@ -290,8 +293,9 @@ extension ChartModel {
         if valueAxes[index] == .horizontal { swap(&base, &value) }
         if mark.kind == .sector { (base, value) = (nil, mark.angle.map { $0.label.text + Text(verbatim: ", ") + spoken($0) }) }
         if base == nil { swap(&base, &value) }
+        if let depth = said(mark.z) { value = value.map { $0 + Text(verbatim: ", ") + depth } ?? depth }
         // Which of several it is, unless that is where it stands.
-        var known = Set([mark.x.first?.datum, mark.y.first?.datum].compactMap { $0 })
+        var known = Set([mark.x.first?.datum, mark.y.first?.datum, mark.z.first?.datum].compactMap { $0 })
         for series in [mark.series, mark.styleValue, mark.symbolValue, mark.lineValue, mark.symbolSizeValue, mark.dodge?.value] {
             guard let series, known.insert(series.datum).inserted else { continue }
             if case .string("") = series.label { continue }
