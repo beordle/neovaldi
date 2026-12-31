@@ -790,7 +790,15 @@ struct DrawnLayer {
     // and paint over its parent, so it is a platter: its tint as a fill on the parent's surface,
     // with no backdrop and bend of its own, and over that the edge of liquid glass. The exception is
     // a clear lens (a selection droplet on a frosted track), which is meant to show the backdrop sharply.
-    bool drawsPlatter() const { return isGlass && mode == valdi_glass::GlassSurfaceMode::Platter; }
+    // So is a flat pane whose tint lets nothing through: that is all there is to see of it.
+    bool drawsPlatter() const { return isGlass && (mode == valdi_glass::GlassSurfaceMode::Platter || showsOnlyTint()); }
+    bool showsOnlyTint() const {
+        const bool lit = opt.rim_intensity > 0.0f || opt.inner_shadow_strength > 0.0f || opt.outer_stroke_alpha > 0.0f || opt.edr_specular_gain > 0.0f;
+        return mode != valdi_glass::GlassSurfaceMode::Lens && opt.glass_tint.a * glassOpacity >= 1.0f && !lit && opt.roughness <= 0.0f && opt.body_inset <= 0.0f && opt.glass_ripple <= 0.0f &&
+               !opt.glass_no_bleed && !opt.glass_conic_specular && !opt.glass_motion_blur && !opt.glass_bloom && !opt.glass_gloom && !opt.glass_noir &&
+               opt.glass_distort == 0 && opt.glass_mosaic == 0 && !opt.glass_zoom_blur && !opt.glass_chromatic_rim && !opt.glass_fluted && !opt.glass_thermal &&
+               opt.material_flags == static_cast<uint32_t>(valdi_glass::GlassProfile::Liquid) << valdi_glass::kGlassProfileShift;
+    }
     // An edge has no angle, so a platter that is turned has none.
     bool drawsPlatterEdge() const {
         constexpr uint32_t kProfile = valdi_glass::kGlassProfileMask << valdi_glass::kGlassProfileShift;

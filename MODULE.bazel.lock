@@ -439,7 +439,7 @@
     },
     "//bzl:hermetic_ndk.bzl%hermetic_ndk_extension": {
       "general": {
-        "bzlTransitiveDigest": "hfcAskbaRFt4B+jEVssfOXM6jhENPi/JNc0p4Ka3kpY=",
+        "bzlTransitiveDigest": "CaWBpeHlP0TFtBdtiOJnhsYLvPqKLyr3cGIFvgsAHqQ=",
         "usagesDigest": "Asz/X8MOxKMTqh5IveF4UTGvdOkvozaJhL2YgTqIGDM=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},

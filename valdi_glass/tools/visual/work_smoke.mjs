@@ -23,6 +23,12 @@ const BUDGET = {
   // The rectangles, letters and glasses of a frame, sent anew for each.
   instanceKB: 30,
 };
+/** What a page may ask for beyond that. */
+const BUDGET_OF = {
+  // The site that comes to the middle rises over its neighbours: glass over glass, which has to see
+  // them, so what is beneath it is captured and blurred once more.
+  'screen=sites': { passes: 14, captures: 2, blurPasses: 10 },
+};
 /**
  * How often the shape of a glass that is no rounded box may be worked out in the two scrolls: nine
  * passes, once, when it first comes on screen. It is kept after that.
@@ -127,13 +133,14 @@ const failures = [];
 const browser = await launchBrowser();
 for (const query of PAGES) {
   const name = query || 'gallery';
+  const budget = { ...BUDGET, ...BUDGET_OF[query] };
   const session = await Session.open(browser, baseUrl, { width: 393, height: 852, touch: true }, { query });
   const { atRest, scrolled, shapes, most, afterwards } = await session.page.evaluate(count, { framesToRest: FRAMES_TO_REST });
   const wrong = [
     atRest > 0 && `${atRest} of 120 frames drawn at rest`,
     afterwards > 0 && `${afterwards} frames still drawn ${FRAMES_TO_REST} after a scroll`,
     shapes > MOST_SHAPES && `${shapes} shapes worked out, over ${MOST_SHAPES}`,
-    ...Object.keys(BUDGET).map(what => most[what] > BUDGET[what] && `${most[what].toFixed(0)} ${what} in a frame, over ${BUDGET[what]}`),
+    ...Object.keys(budget).map(what => most[what] > budget[what] && `${most[what].toFixed(0)} ${what} in a frame, over ${budget[what]}`),
   ].filter(Boolean);
   const measured = Object.entries(most).map(([what, amount]) => `${amount.toFixed(0)} ${what}`).join(', ');
   console.log(wrong.length === 0 ? 'ok  ' : 'FAIL', name, `at rest ${atRest}, scroll drew ${scrolled} frames and ${shapes} shapes, at most: ${measured || 'nothing'}`, wrong.join('; '));

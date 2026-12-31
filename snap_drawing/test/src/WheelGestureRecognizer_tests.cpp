@@ -97,6 +97,11 @@ TEST(WheelGestureRecognizer, turnOverNothingThatTakesItGoesToTheNearestLayerThat
     auto farSnapshot = addWheelGesture(farList);
 
     container->dispatchEvent(TouchEventTypeWheel, 10, 10, 0, 10);
+#ifdef SNAP_DRAWING_BACKEND_GLASS
+    // There, a turn over one pane never scrolls the pane beside it (TouchDispatcher::captureNearestWheelCandidate).
+    ASSERT_EQ(0, nearSnapshot->counter);
+    ASSERT_EQ(0, farSnapshot->counter);
+#else
     ASSERT_EQ(1, nearSnapshot->counter);
     ASSERT_EQ(0, farSnapshot->counter);
 
@@ -105,6 +110,7 @@ TEST(WheelGestureRecognizer, turnOverNothingThatTakesItGoesToTheNearestLayerThat
     container->dispatchEvent(TouchEventTypeWheel, 10, 10, 0, 10);
     ASSERT_EQ(1, nearSnapshot->counter);
     ASSERT_EQ(1, farSnapshot->counter);
+#endif
 
     ASSERT_TRUE(container->root->getTouchDispatcher().isEmpty());
 }

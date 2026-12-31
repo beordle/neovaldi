@@ -84,16 +84,31 @@ build --valdi_js_engine=hermes
 # Drawing backend of the SnapDrawing layer tree: skia (default) or glass
 build --flag_alias=valdi_drawing_backend=@valdi//bzl/valdi:drawing_backend
 
+# The engine as every platform of valdi_glass ships it: QuickJS under the glass drawing backend.
+# Its tests run in this configuration too.
+build:glass --valdi_js_engine=quickjs
+build:glass --valdi_drawing_backend=glass
+
+# The gallery for Android and iOS, optimised:
+#   bazel build --config=glass_android //valdi_glass/android/app:libvaldi_glass_android.so
+#   bazel build --config=glass_ios //valdi_glass/ios/gallery:NeoValdi
+build:glass_android --config=glass
+build:glass_android --config=android
+build:glass_android --platforms=@snap_platforms//os:android_arm64
+build:glass_android --compilation_mode=opt
+build:glass_ios --config=glass
+build:glass_ios --config=ios
+build:glass_ios --compilation_mode=opt
+
 # The Wasm build of the Glass gallery (//valdi_glass/valdi_backend:neovaldi_wasm):
 #   bazel build --config=glass_wasm //valdi_glass/valdi_backend:neovaldi_wasm
 # The warning and exception flags are for the Emscripten toolchain.
-build:glass_wasm --valdi_js_engine=quickjs
+build:glass_wasm --config=glass
 build:glass_wasm --copt=-Wno-array-bounds
 build:glass_wasm --copt=-Wno-deprecated-pragma
 build:glass_wasm --copt=-Wno-ignored-attributes
 build:glass_wasm --per_file_copt=.*Future_c\\.cpp\$@-fexceptions
 build:glass_wasm --per_file_copt=.*Logger\\.cpp\$@-fexceptions
-build:glass_wasm --valdi_drawing_backend=glass
 # bzl/valdi/common.bazelrc turns this off, which gives an archive the linker's files for its tools.
 # Emscripten's archiver is a script of its own (emar.sh) that is not among them, so in a sandbox
 # every archive fails with "emar.sh: No such file or directory".

@@ -180,17 +180,16 @@ function patchMslBindings(msl, groupName) {
 // An effect's code is its author's, so whatever it declares gets the stage's name: `effect_vs` becomes
 // `<stage>_vs`, and the rest is prefixed. A name behind `metal::`, or a member, is no declaration's.
 function ownNames(msl, group) {
-  const declared = [
-    /^struct (\w+)/gm,
-    /^typedef [^;]*?(\w+)(?:\[[^\]]*\])*;/gm,
-    /^constant [\w:<> ]*?(\w+) = /gm,
-    /^(?!struct|typedef|constant)[\w:<>, ]*?(\w+)\(/gm,
-  ].flatMap((re) => Array.from(msl.matchAll(re), ([, name]) => name));
-  for (const name of new Set(declared)) {
-    if (name.startsWith('vg_')) continue;
-    const own = name === 'effect_vs' || name === 'effect_fs' ? name.replace('effect', group) : `vg_${group}_${name}`;
-    msl = msl.replace(new RegExp(`(?<!metal::|[.\\w])${name}\\b`, 'g'), own);
-  }
+  const names = (re) => new Set(Array.from(msl.matchAll(re), ([, ...found]) => found.find(Boolean)));
+  const types = names(/^struct (\w+)|^typedef [^;]*?(\w+)(?:\[[^\]]*\])*;|^constant [\w:<> ]*?(\w+) = /gm);
+  const own = (name) => (name === 'effect_vs' || name === 'effect_fs' ? name.replace('effect', group) : `vg_${group}_${name}`);
+  const rename = (name, after) => {
+    if (!name.startsWith('vg_')) msl = msl.replace(new RegExp(`(?<!metal::|[.\\w])${name}\\b${after}`, 'g'), own(name));
+  };
+  for (const name of types) rename(name, '');
+  // Functions begin at the start of a line; what is indented is a call, or a `while`. Only what is called is
+  // the function: a struct may have a member of the same name.
+  for (const name of names(/^(?!struct|typedef|constant|\s)[\w:<>, ]*?(\w+)\(/gm)) rename(name, '(?=\\()');
   return msl;
 }
 

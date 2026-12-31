@@ -651,6 +651,26 @@ TEST_F(SkipGlassSceneBuilderTests, AFrostedGlassOnAnotherIsItsTintAndAnEdge) {
     EXPECT_EQ(0u, edges());
 }
 
+// A flat pane that lets nothing through, as a sheet that fills the window is, is a rectangle of its colour: nothing
+// behind it is blurred for it. What is on it stays as it is on glass.
+TEST_F(SkipGlassSceneBuilderTests, AFlatPaneThatLetsNothingThroughIsAFill) {
+    auto sheet = glass(_content, 0, 0, 300, 300);
+    glass(sheet, 20, 20, 80, 40);
+    auto& pane = sheet->optical();
+    pane.rim_intensity = pane.inner_shadow_strength = pane.edr_specular_gain = 0.0f;
+    const auto bodies = [&] {
+        const auto scene = build();
+        return std::count_if(scene.batches.begin(), scene.batches.end(), [](const auto& batch) { return batch.kind == valdi_glass::BatchKind::GlassBg; });
+    };
+    pane.glass_tint = {0.2f, 0.2f, 0.2f, 0.99f};
+    EXPECT_EQ(1, bodies());
+    pane.glass_tint.a = 1.0f;
+    EXPECT_EQ(0, bodies());
+    // A lit edge is still that of a glass.
+    pane.rim_intensity = 1.0f;
+    EXPECT_EQ(1, bodies());
+}
+
 // A mask is a group in the group of the layer that it is a child of, and says where there is nothing too: with
 // nothing in it, or invisible, it leaves nothing.
 TEST_F(SkipGlassSceneBuilderTests, AMaskIsAPictureInTheOneItTakesFrom) {
