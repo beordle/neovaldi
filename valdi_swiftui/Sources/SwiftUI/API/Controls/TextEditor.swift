@@ -41,6 +41,6 @@ private struct Page: View {
     @Environment(\.textCapitalization) private var capitalization
     var body: some View {
         TypedText(kind: .page, placeholder: "", name: "", value: configuration.text.wrappedValue,
-                  type: { configuration.text.wrappedValue = capitalization == .characters ? $0.uppercased() : $0 }, selection: configuration.selection).padding(.horizontal, 5).padding(.vertical, 8)
+                  type: { configuration.text.wrappedValue = capitalization == .characters ? $0.uppercased() : $0 }, selected: configuration.selection?.wrappedValue, select: configuration.selection.map { selection in { selection.wrappedValue = $0 } }).padding(.horizontal, 5).padding(.vertical, 8)
     }
 }

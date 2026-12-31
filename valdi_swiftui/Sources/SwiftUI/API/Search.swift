@@ -61,6 +61,7 @@ struct SearchSettings {
     var scopes: (picker: AnyView, activation: SearchScopeActivation)?
     var focus: FocusLink?
     var isMinimized = false, keepsBar = false
+    var selection: Binding<TextSelection?>?
 }
 private enum SearchSettingsKey: EnvironmentKey { static var defaultValue: SearchSettings { SearchSettings() } }
 private enum IsSearchingKey: EnvironmentKey { static let defaultValue = false }
@@ -143,7 +144,7 @@ private struct Searchable: ViewModifier {
     func body(content: Content) -> some View {
         let isPresented = given ?? $own, tokens = tokens(), isSearching = isPresented.wrappedValue
         let close = { withAnimation(.snappy(duration: 0.3)) { (text.wrappedValue, isPresented.wrappedValue, isFocused) = ("", false, false) } }
-        let field = SearchField(text: text, prompt: prompt, tokens: tokens.shown, isSearching: isSearching, isFocused: $isFocused, close: close).onSubmit(of: .search) { isDone = true }
+        let field = SearchField(text: text, prompt: prompt, tokens: tokens.shown, isSearching: isSearching, isFocused: $isFocused, selection: settings.selection, close: close).onSubmit(of: .search) { isDone = true }
         let showsScopes = isSearching && settings.scopes.map { $0.activation.when == .presented || !text.wrappedValue.isEmpty } == true
         let suggests = isSearching && !isDone && !settings.hidesSuggestions && (settings.suggestions != nil || !tokens.suggested.isEmpty)
         content.modifier(EnvironmentModifier(value: (isSearching, text.wrappedValue)) { values, state in
@@ -262,9 +263,11 @@ private struct SearchField: View {
     let tokens: [Tokens.Token]
     let isSearching: Bool
     let isFocused: FocusState<Bool>.Binding
+    let selection: Binding<TextSelection?>?
     let close: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.searchIsOnGlass) private var isOnGlass
+    @ViewBuilder private func field(_ prompt: String) -> some View { if let selection { TextField(prompt, text: text, selection: selection) } else { TextField(prompt, text: text) } }
     var body: some View {
         let isChinese = locale.identifier.hasPrefix("zh")
         HStack(spacing: 8) {
@@ -274,7 +277,7 @@ private struct SearchField: View {
                     Button(action: token.act) { token.view.font(.subheadline).lineLimit(1).foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 3).background(.tint, in: Capsule()) }
                         .buttonStyle(.plain).accessibilityHint(isChinese ? "移除" : "Removes it")
                 }
-                TextField(prompt.isEmpty ? (isChinese ? "搜索" : "Search") : prompt, text: text).submitLabel(.search).environment(\.isSearchField, true).focused(isFocused)
+                field(prompt.isEmpty ? (isChinese ? "搜索" : "Search") : prompt).submitLabel(.search).environment(\.isSearchField, true).focused(isFocused)
                 if !text.wrappedValue.isEmpty {
                     Button { text.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").imageScale(.small).foregroundStyle(Color.secondary) }.accessibilityLabel(isChinese ? "清除" : "Clear")
                 }
@@ -308,6 +311,12 @@ extension View {
     nonisolated public func searchable<S: StringProtocol>(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S) -> some View {
         modifier(Searchable(text, isPresented, placement, String(prompt)))
     }
+    @_disfavoredOverload
+    nonisolated public func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource) -> some View { modifier(Searchable(text, nil, placement, Text(prompt).text)) }
+    @_disfavoredOverload
+    nonisolated public func searchable(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource) -> some View {
+        modifier(Searchable(text, isPresented, placement, Text(prompt).text))
+    }
     /// In older code the suggestions are given with the field.
     nonisolated public func searchable<S: View>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder suggestions: () -> S) -> some View {
         searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions)
@@ -322,56 +331,88 @@ extension View {
 
     // MARK: Tokens
     nonisolated private func searchable<C: RandomAccessCollection & RangeReplaceableCollection>(_ text: Binding<String>, _ tokens: Binding<C>, _ suggested: Binding<C>?, _ given: Binding<Bool>?, _ placement: SearchFieldPlacement,
-                                                                                               _ prompt: String, _ view: @escaping (C.Element, C.Index?) -> AnyView) -> some View where C.Element: Identifiable {
-        var search = Searchable(text, given, placement, prompt)
+                                                                                               _ prompt: Text?, _ view: @escaping (C.Element) -> AnyView) -> some View where C.Element: Identifiable {
+        var search = Searchable(text, given, placement, prompt?.text ?? "")
         search.tokens = {
             let taken = Set(tokens.wrappedValue.map { AnyHashable($0.id) })
-            return Tokens(shown: tokens.wrappedValue.indices.map { index in
-                let token = tokens.wrappedValue[index]
-                return .init(id: AnyHashable(token.id), view: view(token, index)) { tokens.wrappedValue.removeAll { $0.id == token.id } }
+            return Tokens(shown: tokens.wrappedValue.map { token in
+                .init(id: AnyHashable(token.id), view: view(token)) { tokens.wrappedValue.removeAll { $0.id == token.id } }
             }, suggested: (suggested?.wrappedValue ?? C()).filter { !taken.contains(AnyHashable($0.id)) }.map { token in
-                .init(id: AnyHashable(token.id), view: view(token, nil)) { tokens.wrappedValue.append(token) }
+                .init(id: AnyHashable(token.id), view: view(token)) { tokens.wrappedValue.append(token) }
             })
         }
         return modifier(search)
     }
-    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
-                                                                                                        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
-        searchable(text, tokens, nil, nil, placement, prompt?.text ?? "") { element, _ in AnyView(token(element)) }
-    }
-    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey,
-                                                                                                        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
-        searchable(text, tokens, nil, nil, placement, Text(prompt).text) { element, _ in AnyView(token(element)) }
-    }
-    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic,
-                                                                                                        prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
-        searchable(text, tokens, nil, isPresented, placement, prompt?.text ?? "") { element, _ in AnyView(token(element)) }
-    }
-    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic,
-                                                                                                        prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
-        searchable(text, tokens, nil, isPresented, placement, Text(prompt).text) { element, _ in AnyView(token(element)) }
-    }
-    nonisolated public func searchable<C: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>,
-                                                                                                                            placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
-                                                                                                                            @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
-        searchable(text, tokens, suggestedTokens, nil, placement, prompt?.text ?? "") { element, _ in AnyView(token(element)) }
-    }
-    nonisolated public func searchable<C: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>,
-                                                                                                                            placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey,
-                                                                                                                            @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
-        searchable(text, tokens, suggestedTokens, nil, placement, Text(prompt).text) { element, _ in AnyView(token(element)) }
-    }
-    nonisolated public func searchable<C: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>,
-                                                                                                                            placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
-                                                                                                                            @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
-        searchable(text, tokens, suggestedTokens, isPresented, placement, prompt?.text ?? "") { element, _ in AnyView(token(element)) }
-    }
-    nonisolated public func searchable<C: MutableCollection & RandomAccessCollection & RangeReplaceableCollection>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic,
-                                                                                                                   prompt: Text? = nil, @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C.Element: Identifiable {
-        searchable(text, editableTokens, nil, nil, placement, prompt?.text ?? "") { element, index in
-            AnyView(token(Binding(get: { element }, set: { if let index { editableTokens.wrappedValue[index] = $0 } })))
+    /// A token that its own view changes is found by its identity: others may have come and gone before it.
+    nonisolated private func searchable<C: RandomAccessCollection & RangeReplaceableCollection>(_ text: Binding<String>, editable tokens: Binding<C>, _ given: Binding<Bool>?, _ placement: SearchFieldPlacement,
+                                                                                               _ prompt: Text?, _ view: @escaping (Binding<C.Element>) -> some View) -> some View where C.Element: Identifiable {
+        searchable(text, tokens, nil, given, placement, prompt) { token in
+            AnyView(view(Binding(get: { tokens.wrappedValue.first { $0.id == token.id } ?? token }, set: { new in
+                guard let index = tokens.wrappedValue.firstIndex(where: { $0.id == token.id }) else { return }
+                tokens.wrappedValue.replaceSubrange(index..<tokens.wrappedValue.index(after: index), with: CollectionOfOne(new))
+            })))
         }
     }
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, nil, nil, placement, prompt) { AnyView(token($0)) } }
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, nil, nil, placement, Text(prompt)) { AnyView(token($0)) } }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, nil, nil, placement, Text(prompt)) { AnyView(token($0)) } }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View, S: StringProtocol>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: S,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, nil, nil, placement, Text(verbatim: String(prompt))) { AnyView(token($0)) } }
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, nil, isPresented, placement, prompt) { AnyView(token($0)) } }
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, nil, isPresented, placement, Text(prompt)) { AnyView(token($0)) } }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, nil, isPresented, placement, Text(prompt)) { AnyView(token($0)) } }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View, S: StringProtocol>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, nil, isPresented, placement, Text(verbatim: String(prompt))) { AnyView(token($0)) } }
+    nonisolated public func searchable<C: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, suggestedTokens, nil, placement, prompt) { AnyView(token($0)) } }
+    nonisolated public func searchable<C: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, suggestedTokens, nil, placement, Text(prompt)) { AnyView(token($0)) } }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, suggestedTokens, nil, placement, Text(prompt)) { AnyView(token($0)) } }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, T: View, S: StringProtocol>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: S,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, suggestedTokens, nil, placement, Text(verbatim: String(prompt))) { AnyView(token($0)) } }
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, suggestedTokens, isPresented, placement, prompt) { AnyView(token($0)) } }
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, suggestedTokens, isPresented, placement, Text(prompt)) { AnyView(token($0)) } }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, suggestedTokens, isPresented, placement, Text(prompt)) { AnyView(token($0)) } }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, T: View, S: StringProtocol>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S,
+        @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text, tokens, suggestedTokens, isPresented, placement, Text(verbatim: String(prompt))) { AnyView(token($0)) } }
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
+        @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C.Element: Identifiable { searchable(text, editable: editableTokens, nil, placement, prompt, token) }
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey,
+        @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C.Element: Identifiable { searchable(text, editable: editableTokens, nil, placement, Text(prompt), token) }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource,
+        @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C.Element: Identifiable { searchable(text, editable: editableTokens, nil, placement, Text(prompt), token) }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: some StringProtocol,
+        @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C.Element: Identifiable { searchable(text, editable: editableTokens, nil, placement, Text(verbatim: String(prompt)), token) }
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection>(text: Binding<String>, editableTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
+        @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C.Element: Identifiable { searchable(text, editable: editableTokens, isPresented, placement, prompt, token) }
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection>(text: Binding<String>, editableTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey,
+        @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C.Element: Identifiable { searchable(text, editable: editableTokens, isPresented, placement, Text(prompt), token) }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection>(text: Binding<String>, editableTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource,
+        @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C.Element: Identifiable { searchable(text, editable: editableTokens, isPresented, placement, Text(prompt), token) }
+    @_disfavoredOverload
+    nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection>(text: Binding<String>, editableTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: some StringProtocol,
+        @ViewBuilder token: @escaping (Binding<C.Element>) -> some View) -> some View where C.Element: Identifiable { searchable(text, editable: editableTokens, isPresented, placement, Text(verbatim: String(prompt)), token) }
 
     // MARK: What stands around it
     nonisolated private func search(_ change: @escaping (inout SearchSettings) -> Void) -> some View { modifier(EnvironmentModifier(value: change) { $1(&$0.searchSettings) }) }
@@ -399,6 +440,8 @@ extension View {
             }
         }
     }
+    /// What of the text in the field is selected.
+    nonisolated public func searchSelection(_ selection: Binding<TextSelection?>) -> some View { search { $0.selection = selection } }
     nonisolated public func searchToolbarBehavior(_ behavior: SearchToolbarBehavior) -> some View { search { $0.isMinimized = behavior.isMinimized } }
     nonisolated public func searchPresentationToolbarBehavior(_ behavior: SearchPresentationToolbarBehavior) -> some View { search { $0.keepsBar = behavior.keepsBar } }
 }

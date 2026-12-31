@@ -219,7 +219,7 @@ private struct FieldParts<Label: View>: View {
         return TypedText(kind: kind, placeholder: placeholder, name: name, value: value, type: { new in
             let new = capitalization == .characters ? new.uppercased() : new
             if case .text(let text) = source { text.wrappedValue = new } else { draft = new }
-        }, selection: selection, isEditing: { isEditing in
+        }, selected: selection?.wrappedValue, select: selection.map { selection in { selection.wrappedValue = $0 } }, isEditing: { isEditing in
             if !isEditing { take() }
             onEditingChanged?(isEditing)
         }, submit: {
