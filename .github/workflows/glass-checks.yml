@@ -64,6 +64,12 @@ jobs:
         run: BAZEL=bazelisk valdi_glass/tools/build_wasm_webgpu.sh
       - uses: ./.github/actions/bazel-cache-save
         with: { name: glass-web }
+      # What is deployed is the engine in the repository, not this one.
+      - name: Say whether the committed engine is this one
+        run: |
+          sha256sum valdi_glass/web/wasm/*
+          git diff --quiet -- valdi_glass/web/wasm ||
+            echo "::warning title=The committed engine is out of date::valdi_glass/web/wasm was not built from these sources. To deploy this engine, commit the files of the neovaldi-wasm artifact."
       - uses: actions/upload-artifact@v7
         with:
           name: neovaldi-wasm
