@@ -7,21 +7,26 @@ import SwiftUI
     /// What is drawn of an outline: its inside, and its edge or the line.
     static func paints(_ outline: MapOutline, _ look: MapLook) -> (fill: AnyShapeStyle?, stroke: (paint: AnyShapeStyle, style: StrokeStyle)?) {
         let tint = AnyShapeStyle(look.tint ?? AnyShapeStyle(TintShapeStyle())), hasStroke = look.strokePaint != nil || look.stroke != nil
-        let stroke = (paint: look.strokePaint ?? look.foreground ?? tint, style: look.stroke ?? StrokeStyle(lineWidth: 1))
+        let stroke = (paint: look.strokePaint ?? look.foreground ?? tint, style: known(look.stroke ?? StrokeStyle(lineWidth: 1)))
         if outline.isArea { return (look.foreground ?? (hasStroke ? nil : tint), hasStroke ? stroke : nil) }
-        return (nil, (stroke.paint, look.stroke ?? StrokeStyle(lineWidth: 3)))
+        return (nil, (stroke.paint, known(look.stroke ?? StrokeStyle(lineWidth: 3))))
+    }
+    /// Without what is no number, or no length.
+    private static func known(_ style: StrokeStyle) -> StrokeStyle {
+        let dash = style.dash.allSatisfy { $0.isFinite && $0 >= 0 } && style.dash.contains { $0 > 0 } ? style.dash : []
+        return StrokeStyle(lineWidth: style.lineWidth.isFinite ? max(style.lineWidth, 0) : 0, lineCap: style.lineCap, lineJoin: style.lineJoin, miterLimit: style.miterLimit.isFinite ? style.miterLimit : 10, dash: dash, dashPhase: style.dashPhase.isFinite ? style.dashPhase : 0)
     }
     /// Nil where the page cannot draw it: then nothing of the outline is drawn by the page, so that it stays in one piece.
     static func colors(_ outline: MapOutline, _ look: MapLook, _ environment: EnvironmentValues) -> (fill: [Double]?, stroke: [Double]?)? {
         let paints = paints(outline, look)
         var (fill, stroke): ([Double]?, [Double]?) = (nil, nil)
         if let paint = paints.fill {
-            guard let color = paint._resolve(in: environment).onlyColor else { return nil }
+            guard let color = paint._resolve(in: environment).onlyColor, color.allSatisfy(\.isFinite) else { return nil }
             fill = color
         }
         if let paint = paints.stroke {
             // The page's lines begin their dashes at the start.
-            guard paint.style.dashPhase == 0, let color = paint.paint._resolve(in: environment).onlyColor else { return nil }
+            guard paint.style.dashPhase == 0, let color = paint.paint._resolve(in: environment).onlyColor, color.allSatisfy(\.isFinite) else { return nil }
             stroke = color
         }
         return (fill, stroke)
@@ -47,7 +52,10 @@ import SwiftUI
             if let stroke = colors.stroke, let style = paints(outline, item.look).stroke?.style {
                 let cap = switch style.lineCap { case .round: "round"; case .square: "square"; default: "butt" }, join = switch style.lineJoin { case .round: "round"; case .bevel: "bevel"; default: "miter" }
                 // Dashes count in widths of the line.
-                let dash = style.dash.map { Double($0 / max(style.lineWidth, 0.01)) }, layout: [String: Any] = ["cap": cap, "join": join, "miter": Double(style.miterLimit), "dash": dash.count % 2 == 0 ? dash : dash + dash]
+                let dash = style.dash.map { Double($0 / max(style.lineWidth, 0.01)) }
+                var layout: [String: Any] = ["cap": cap, "join": join, "miter": Double(style.miterLimit), "dash": dash.count % 2 == 0 ? dash : dash + dash]
+                // The page has one width for all lines with the same dashes.
+                if !dash.isEmpty { layout["width"] = Double(style.lineWidth) }
                 add("\(above) \(layout.sorted { $0.key < $1.key })", ["above": above, "line": layout],
                     ["color": stroke, "width": Double(style.lineWidth), "points": outline.paths.filter { $0.count > 1 }.map { places($0, closes: outline.isArea) }])
             }

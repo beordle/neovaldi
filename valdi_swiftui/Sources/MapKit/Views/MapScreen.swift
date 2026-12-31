@@ -12,7 +12,7 @@ struct MapScreen: View {
 
     var body: some View {
         let settings = said, model = model, items = items()
-        let _ = model.show(items + featured(settings))
+        let _ = model.show(items, chosen: featured(settings))
         return ZStack {
             GeometryReader { geometry in
                 let _ = model.flights, insets = geometry.safeAreaInsets, isLeftToRight = environment.layoutDirection == .leftToRight
@@ -26,10 +26,8 @@ struct MapScreen: View {
             }
             MapOverlays().environment(\.mapModel, model)
         }
-        .onAppear {
-            if let id = settings.scope { environment.mapScopes[id]?.take(model) }
-            environment.mapReader?.take(model)
-        }
+        .preference(key: MapFound.Key.self, value: MapFound(model: model))
+        .onAppear { if let id = settings.scope { environment.mapScopes[id]?.take(model) } }
     }
     private func place(_ geometry: GeometryProxy) { model.geometry = geometry }
     /// With what the modifiers around the map say.
@@ -71,16 +69,68 @@ private struct MapStage: View, @preconcurrency Animatable {
         let _ = model.ticks, view = model.viewpoint(at: progress), settings = model.settings, modes = settings.modes
         let ground = MapGround(model: model, view: view, look: look(settings), steps: version, isDark: settings.isDark)
         ZStack(alignment: .topLeading) {
-            ground
+            ground.modifier(MapGroundVoice(model: model, modes: modes))
             MapDrawings(model: model, view: view)
             MapLayout(view: view, model: model) { MapMarks(model: model, version: version, selection: selection).equatable() }
         }
         .contentShape(Rectangle())
+        .modifier(MapKeys(model: model, modes: modes))
         .modifier(MapHands(model: model, modes: modes, selects: settings.selection != nil))
     }
     private func look(_ settings: MapSettings) -> [String: Any] {
         ["language": settings.language, "isDark": settings.isDark, "isMuted": settings.style.emphasis.isMuted, "hasHighBuildings": settings.style.elevation.isRealistic, "isStill": settings.isStill,
          "places": settings.style.places.described]
+    }
+}
+
+/// The map for who does not see it, or uses no finger: it takes the focus of the keys, and can be moved and zoomed by name.
+private struct MapGroundVoice: ViewModifier {
+    let model: MapModel, modes: MapInteractionModes
+    @Environment(\.locale) private var locale
+    func body(content: Content) -> some View {
+        let isChinese = locale.isChinese, pans = modes.contains(.pan), zooms = modes.contains(.zoom)
+        content.accessibilityElement().accessibilityLabel(isChinese ? "地图" : "Map")
+            .accessibilityHint([pans ? (isChinese ? "方向键移动地图" : "Arrow keys move the map") : nil, zooms ? (isChinese ? "加号和减号缩放" : "Plus and minus zoom") : nil].compactMap { $0 }.joined(separator: isChinese ? "，" : ". "))
+            .accessibilityActions {
+                if zooms {
+                    Button(isChinese ? "放大" : "Zoom In") { [weak model] in model?.zoom(by: 1) }
+                    Button(isChinese ? "缩小" : "Zoom Out") { [weak model] in model?.zoom(by: -1) }
+                }
+                if pans {
+                    Button(isChinese ? "向上移动" : "Move Up") { [weak model] in model?.pan(x: 0, y: -1) }
+                    Button(isChinese ? "向下移动" : "Move Down") { [weak model] in model?.pan(x: 0, y: 1) }
+                    Button(isChinese ? "向左移动" : "Move Left") { [weak model] in model?.pan(x: -1, y: 0) }
+                    Button(isChinese ? "向右移动" : "Move Right") { [weak model] in model?.pan(x: 1, y: 0) }
+                }
+            }
+            .focusable(pans || zooms)
+    }
+}
+/// The keys that move it, also while something that lies on it has the focus.
+private struct MapKeys: ViewModifier {
+    let model: MapModel, modes: MapInteractionModes
+    func body(content: Content) -> some View {
+        content.onKeyPress { [weak model, modes] press in
+            // With these held, a key is the browser's.
+            guard let model, press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+            if modes.contains(.pan) {
+                switch press.key {
+                case .upArrow: model.pan(x: 0, y: -1); return .handled
+                case .downArrow: model.pan(x: 0, y: 1); return .handled
+                case .leftArrow: model.pan(x: -1, y: 0); return .handled
+                case .rightArrow: model.pan(x: 1, y: 0); return .handled
+                default: break
+                }
+            }
+            if modes.contains(.zoom) {
+                switch press.characters {
+                case "+", "=": model.zoom(by: 1); return .handled
+                case "-", "_": model.zoom(by: -1); return .handled
+                default: break
+                }
+            }
+            return .ignored
+        }
     }
 }
 
@@ -122,7 +172,7 @@ private struct MapGround: UIViewRepresentable {
             if let picture = model.page.draw(shown, pixels: model.settings.pixels) {
                 layer.contentsGravity = .resize
                 layer.contents = picture
-            }
+            } else if !model.page.isDrawn { layer.contents = nil }
         }
         override func _display(at time: Double) {
             super._display(at: time)
@@ -154,12 +204,13 @@ private struct MapGround: UIViewRepresentable {
     }
 }
 
-/// Lines and areas that are more than a color.
+/// Lines and areas that are more than a color, and all of them for as long as there is no ground that they could be drawn on.
 private struct MapDrawings: View {
     let model: MapModel, view: Viewpoint
     @Environment(\.self) private var environment
     var body: some View {
-        ForEach(model.items.filter { if case .shape(let outline) = $0.content { GroundSteps.colors(outline, $0.look, environment) == nil } else { false } }) { item in
+        let hasGround = model.page.isDrawn
+        ForEach(model.items.filter { if case .shape(let outline) = $0.content { !hasGround || GroundSteps.colors(outline, $0.look, environment) == nil } else { false } }) { item in
             if case .shape(let outline) = item.content {
                 let path = path(outline), paints = GroundSteps.paints(outline, item.look)
                 ZStack {
@@ -234,7 +285,10 @@ private struct MapMarks: View, @preconcurrency Equatable {
         ForEach(model.items) { item in
             switch item.content {
             case .place(let place): mark(place, item)
-            case .user(let place): MapUserMark(user: model.user, place: place, id: item.id)
+            case .user(let user):
+                if let own = user.mark {
+                    if let location = model.user.location { mark(own.moved(to: location.coordinate), item) }
+                } else { MapUserMark(user: model.user, place: user, id: item.id) }
             case .shape: EmptyView()
             }
         }
@@ -244,26 +298,38 @@ private struct MapMarks: View, @preconcurrency Equatable {
     }
     @ViewBuilder private func mark(_ place: MapPlace, _ item: MapItem) -> some View {
         let tag = model.settings.selection?.tag(of: item), isSelected = tag != nil && tag == selection, point = MKMapPoint(place.coordinate), hasTitle = item.look.titles != .hidden && place.isNamed
+        let hasSubtitle = item.look.subtitles == .visible || item.look.subtitles != .hidden && isSelected
         Group {
-            if place.isMarker { MapBalloon(content: place.content, tint: item.look.tint, isSelected: isSelected, glyph: place.glyph) } else { place.content }
+            if place.isMarker { MapBalloon(content: place.content, tint: item.look.tint, isSelected: isSelected, glyph: place.glyph).overlay { place.over } } else { place.content }
         }
         .tint(item.look.tint)
-        .modifier(MapMarkVoice(title: place.isMarker ? place.title : nil, subtitle: place.subtitle, isSelected: isSelected, select: tag == nil ? nil : { [weak model, id = item.id] in model?.select(id) }))
+        .modifier(MapMarkVoice(title: place.isMarker ? MapTitle(place: place, hasSubtitle: item.look.subtitles != .hidden) : nil, isSelected: isSelected, select: tag == nil ? nil : { [weak model, id = item.id] in model?.select(id) }))
         // Above the balloon, which is larger while it is selected.
         .overlay(alignment: .top) { place.callout.offset(y: -38 * (MapBalloon.grown - 1)) }
+        .opacity(place.opacity)
         .layoutValue(key: MapSpot.self, value: MapSpot(place: point, anchor: place.anchor, part: .content(item.id)))
         .zIndex(isSelected ? 2 : 1)
         if hasTitle {
-            VStack(spacing: 0) {
-                place.title
-                if let subtitle = place.subtitle, !subtitle.isEmpty, item.look.subtitles != .hidden { Text(verbatim: subtitle).font(.caption2).foregroundStyle(.secondary) }
-            }
+            MapTitle(place: place, hasSubtitle: hasSubtitle)
             .font(.caption.weight(.semibold)).foregroundStyle(.primary).multilineTextAlignment(.center).lineLimit(2)
             .frame(maxWidth: 140).fixedSize(horizontal: true, vertical: true)
-            .modifier(MapHalo())
+            .modifier(MapHalo()).opacity(place.opacity)
             .allowsHitTesting(false).accessibilityHidden(place.isMarker)
             .layoutValue(key: MapSpot.self, value: MapSpot(place: point, anchor: .top, part: .title(item.id)))
             .zIndex(isSelected ? 2 : 0)
+        }
+    }
+}
+/// The first view of a label is the title. Those after it are the subtitle.
+private struct MapTitle: View {
+    let place: MapPlace, hasSubtitle: Bool
+    var body: some View {
+        VStack(spacing: 0) {
+            Group(subviews: place.title) { parts in
+                if let title = parts.first { title }
+                if hasSubtitle { ForEach(parts.dropFirst()) { $0.font(.caption2).foregroundStyle(.secondary) } }
+            }
+            if hasSubtitle, let subtitle = place.subtitle, !subtitle.isEmpty { Text(verbatim: subtitle).font(.caption2).foregroundStyle(.secondary) }
         }
     }
 }
@@ -277,13 +343,16 @@ private struct MapHalo: ViewModifier {
 }
 /// A marker is told of by its title, and what can be selected is a button.
 private struct MapMarkVoice: ViewModifier {
-    let title: AnyView?, subtitle: String?, isSelected: Bool, select: (() -> Void)?
+    let title: MapTitle?, isSelected: Bool, select: (() -> Void)?
     func body(content: Content) -> some View {
         if let title {
-            content.accessibilityRepresentation { if let select { Button(action: select) { title }.accessibilityValue(subtitle ?? "").accessibilityAddTraits(isSelected ? .isSelected : []) } else { title.accessibilityValue(subtitle ?? "") } }
-        } else if let select {
-            content.accessibilityElement(children: .combine).accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton).accessibilityAction { select() }
-        } else { content }
+            // The balloon says nothing, and what stands below it is not a part of it.
+            let named = content.accessibilityHidden(true).background { title.fixedSize().frame(width: 0, height: 0).opacity(0).allowsHitTesting(false) }
+            if let select { button(named, select) } else { named.accessibilityElement(children: .combine) }
+        } else if let select { button(content, select) } else { content }
+    }
+    private func button(_ content: some View, _ select: @escaping () -> Void) -> some View {
+        content.accessibilityElement(children: .combine).accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton).accessibilityAction { select() }
     }
 }
 

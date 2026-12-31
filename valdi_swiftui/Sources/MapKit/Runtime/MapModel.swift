@@ -64,7 +64,7 @@ import UIKit
         self.settings = settings
         let room = CGRect(x: isLeftToRight ? insets.leading : insets.trailing, y: insets.top, width: max(size.width - insets.leading - insets.trailing, 0), height: max(size.height - insets.top - insets.bottom, 0))
         let isFirst = view.size == .zero, isResized = size != view.size || room != self.room
-        guard size.width > 0, size.height > 0 else { return goal }
+        guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return goal }
         if isResized, !isFirst {
             // What was in the middle stays there, as large as it was.
             let held = view.unproject(middle)
@@ -87,9 +87,9 @@ import UIKit
         let isNew = aim != self.aim && aim != told
         let hadPlace = self.aim?.place != nil
         self.aim = aim
-        if isNew || isFirst || (isResized && !isHeld) {
-            var next = view
-            if let there = target(aim, hadPlace) { next = there } else if isFirst { next = whole }
+        // Where numbers lead that are none, no camera goes.
+        let there = isNew || isFirst || isResized && !isHeld ? target(aim, hadPlace) ?? (isFirst ? whole : aim.position.positionedByUser ? view : nil) : nil
+        if var next = there {
             next.settle(settings.bounds, middle: middle)
             if isNew || isFirst { goal += 1 }
             // On the way to where it was, and in no hurry: the size alone has changed.
@@ -101,8 +101,10 @@ import UIKit
         keyframesMayRun()
         return goal
     }
-    func show(_ items: [MapItem]) {
-        self.items = items
+    /// `chosen` is what stands for a feature of the map that is selected. The camera of the app has that to show no more than the feature itself.
+    func show(_ items: [MapItem], chosen: [MapItem] = []) {
+        let items = items.compactMap(\.known)
+        self.items = items + chosen.compactMap(\.known)
         version += 1
         bounds = items.reduce(.null) { all, item in
             switch item.content {
@@ -121,9 +123,14 @@ import UIKit
     var position: MapCameraPosition {
         get {
             if case .position(let position) = settings.holder { return position.wrappedValue }
+            // The mode is the app's as much as the user's: each time that it says so, the map goes with the user again.
+            if let mode = settings.tracking?.wrappedValue {
+                if mode != .none { return .userLocation(followsHeading: mode == .followWithHeading, fallback: .automatic) }
+                return own.flatMap { $0.followsUserLocation ? nil : $0 } ?? .automatic
+            }
             if let own { return own }
             if case .own(let first) = settings.holder { return first }
-            return settings.tracking.map { $0.wrappedValue == .none ? .automatic : .userLocation(followsHeading: $0.wrappedValue == .followWithHeading, fallback: .automatic) } ?? .automatic
+            return .automatic
         }
         set {
             guard newValue != position else { return }
@@ -150,24 +157,26 @@ import UIKit
         var there = view
         if let place = aim.place {
             // As close as it was, if the camera is with the user already.
+            guard place.coordinate.isFinite else { return nil }
             if hadPlace { there.bring(MKMapPoint(place.coordinate), to: middle) } else { there.show(MKCoordinateRegion(center: place.coordinate, latitudinalMeters: 1000, longitudinalMeters: 1000), in: room) }
             if let heading = aim.heading { there.heading = heading }
             there.bring(MKMapPoint(place.coordinate), to: middle)
             return there
         }
-        if let region = aim.region { there.show(region, in: room) } else if let rect = aim.rect, aim.position != .automatic || !isAutomaticContent { there.show(rect, in: room) } else { return target(of: aim.position) }
-        return there
+        if let region = aim.region { return there.show(region, in: room) ? there : nil }
+        if let rect = aim.rect, aim.position != .automatic || !isAutomaticContent { return there.show(rect, in: room) ? there : nil }
+        return target(of: aim.position)
     }
     private var isAutomaticContent: Bool { switch settings.holder { case .own, .position: true; default: false } }
     /// Where a position has the camera; nil for one that leaves it where it is.
     func target(of position: MapCameraPosition) -> Viewpoint? {
-        var there = view
+        var there = view, isSomewhere = true
         switch position.kind {
         case .byUser: return nil
-        case .camera(let camera): there.show(camera, at: middle)
-        case .region(let region): there.show(region, in: room)
-        case .rect(let rect): there.show(rect, in: room)
-        case .item(let item, let allowsPitch): there.show(item: item, allowsPitch: allowsPitch, in: room)
+        case .camera(let camera): isSomewhere = there.show(camera, at: middle)
+        case .region(let region): isSomewhere = there.show(region, in: room)
+        case .rect(let rect): isSomewhere = there.show(rect, in: room)
+        case .item(let item, let allowsPitch): isSomewhere = there.show(item: item, allowsPitch: allowsPitch, in: room)
         case .user(_, let fallback): return target(of: fallback)
         case .automatic:
             guard !bounds.isNull else { return whole }
@@ -178,7 +187,7 @@ import UIKit
             let least = 1000 * MKMapPointsPerMeterAtLatitude(MKMapPoint(x: bounds.midX, y: bounds.midY).coordinate.latitude)
             there.show(bounds.width < least && bounds.height < least ? bounds.insetBy(dx: (bounds.width - least) / 2, dy: (bounds.height - least) / 2) : bounds, in: inner)
         }
-        return there
+        return isSomewhere ? there : nil
     }
     /// The camera that would show a position.
     func camera(for position: MapCameraPosition) -> MapCamera? {
@@ -191,10 +200,14 @@ import UIKit
     func viewpoint(at progress: Double) -> Viewpoint {
         self.progress = progress
         guard let flight else { return view }
+        isFlying = progress != goal
         view = flight.at(goal == start ? 1 : (progress - start) / (goal - start))
         view.settle(settings.bounds, middle: middle)
         return view
     }
+
+    /// Whether it is on the way to its goal.
+    @ObservationIgnored private var isFlying = false
 
     // MARK: What moves it otherwise
 
@@ -351,6 +364,7 @@ import UIKit
     }
     /// A step of a third of the picture, for those who do not use a finger.
     func pan(x: Double, y: Double) {
+        guard view.size.width > 0 else { return }
         grab()
         let there = CGPoint(x: middle.x + room.width / 3 * x, y: middle.y + room.height / 3 * y)
         if let place = view.unproject(there) { view.bring(place, to: middle) }
@@ -439,10 +453,13 @@ import UIKit
             tell(isLast: false)
             controls.take(self, isMoving: !isFirst)
             UIDisplay._request()
-        } else if !isResting, hold == nil || !isHeld, coast == nil, frames == nil, wheel == nil {
-            isResting = true
-            tell(isLast: true)
-            controls.take(self, isMoving: false)
+        } else if hold == nil || !isHeld, coast == nil, frames == nil, wheel == nil, flight == nil || !isFlying {
+            if !isResting {
+                isResting = true
+                tell(isLast: true)
+                controls.take(self, isMoving: false)
+            }
+            if let position = aim?.position { settled(position) }
         }
     }
     private func tell(isLast: Bool) {
@@ -452,6 +469,8 @@ import UIKit
         listeners.forEach { $0.action(context) }
     }
     let controls = MapState()
+    /// Told after each frame in which nothing moved, with the position that the camera has been sent to.
+    @ObservationIgnored var settled: (MapCameraPosition) -> Void = { _ in }
 
     // MARK: What is touched
 

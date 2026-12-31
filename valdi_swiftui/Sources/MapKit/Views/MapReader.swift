@@ -6,7 +6,7 @@ import SwiftUI
     private let content: (MapProxy) -> Content
     @State private var scope = MapScope()
     public init(@ViewBuilder content: @escaping (MapProxy) -> Content) { self.content = content }
-    public var body: some View { content(MapProxy(scope: scope)).environment(\.mapReader, scope) }
+    public var body: some View { content(MapProxy(scope: scope)).onPreferenceChange(MapFound.Key.self) { [scope] in scope.take($0?.model) } }
 }
 
 /// Between places on Earth and points on the screen, as the map was last drawn. Nil without a map, and for what it does not show.
@@ -18,11 +18,12 @@ public struct MapProxy {
     public func camera(framing item: MKMapItem, allowPitch: Bool = true) -> MapCamera { camera(.item(item, allowsAutomaticPitch: allowPitch)) }
     private func camera(_ position: MapCameraPosition) -> MapCamera {
         MainActor.assumeIsolated {
-            if let camera = scope.model?.camera(for: position) { return camera }
+            // One that is nowhere is framed by the camera as it is.
+            if let model = scope.model, model.view.size.width > 0 { return model.camera(for: position) ?? model.view.camera(at: model.middle) }
             // Before there is a map, as in one of the size of a phone.
             let model = MapModel()
             _ = model.take(MapSettings(), size: CGSize(width: 390, height: 844), insets: EdgeInsets())
-            return model.camera(for: position)!
+            return model.camera(for: position) ?? model.view.camera(at: model.middle)
         }
     }
 

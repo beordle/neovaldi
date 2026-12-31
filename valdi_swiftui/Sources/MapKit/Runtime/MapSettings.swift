@@ -77,7 +77,6 @@ private enum FeatureContentKey: EnvironmentKey { nonisolated(unsafe) static let 
 private enum ControlsKey: EnvironmentKey { nonisolated(unsafe) static let defaultValue: AnyView? = nil }
 private enum VisibilityKey: EnvironmentKey { static let defaultValue = Visibility.automatic }
 private enum ScopesKey: EnvironmentKey { nonisolated(unsafe) static let defaultValue: [Namespace.ID: MapScope] = [:] }
-private enum ReaderKey: EnvironmentKey { nonisolated(unsafe) static let defaultValue: MapScope? = nil }
 private enum ModelKey: EnvironmentKey { nonisolated(unsafe) static let defaultValue: MapModel? = nil }
 extension EnvironmentValues {
     var mapStyle: MapStyle { get { self[StyleKey.self] } set { self[StyleKey.self] = newValue } }
@@ -89,13 +88,21 @@ extension EnvironmentValues {
     var mapControls: AnyView? { get { self[ControlsKey.self] } set { self[ControlsKey.self] = newValue } }
     var mapControlVisibility: Visibility { get { self[VisibilityKey.self] } set { self[VisibilityKey.self] = newValue } }
     var mapScopes: [Namespace.ID: MapScope] { get { self[ScopesKey.self] } set { self[ScopesKey.self] = newValue } }
-    var mapReader: MapScope? { get { self[ReaderKey.self] } set { self[ReaderKey.self] = newValue } }
     var mapModel: MapModel? { get { self[ModelKey.self] } set { self[ModelKey.self] = newValue } }
 }
 /// Where a map says that it is there, for the controls beside it and for a `MapReader`.
 @MainActor @Observable final class MapScope {
     private(set) weak var model: MapModel?
-    func take(_ model: MapModel) { if self.model !== model { self.model = model } }
+    func take(_ model: MapModel?) { if self.model !== model { self.model = model } }
+}
+/// A map says that it is there to the `MapReader` around it. Of several it is the first that counts.
+struct MapFound: Equatable {
+    weak var model: MapModel?
+    static func == (a: Self, b: Self) -> Bool { a.model === b.model }
+    enum Key: PreferenceKey {
+        nonisolated(unsafe) static let defaultValue: MapFound? = nil
+        static func reduce(value: inout MapFound?, nextValue: () -> MapFound?) { if value?.model == nil { value = nextValue() } }
+    }
 }
 
 extension View {

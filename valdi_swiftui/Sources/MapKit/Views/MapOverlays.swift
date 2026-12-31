@@ -69,6 +69,11 @@ private struct MapNotice: View {
                 .padding(.horizontal, 10).padding(.vertical, 5).background(.regularMaterial, in: Capsule())
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 10).padding(.horizontal, 60)
                 .allowsHitTesting(false)
+        case .slow:
+            Text(locale.isChinese ? "正在载入地图…" : "Loading the map…").font(.caption2)
+                .padding(.horizontal, 10).padding(.vertical, 5).background(.regularMaterial, in: Capsule())
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 10).padding(.horizontal, 60)
+                .allowsHitTesting(false)
         default: EmptyView()
         }
     }
@@ -76,6 +81,7 @@ private struct MapNotice: View {
         switch reason {
         case .offline: locale.isChinese ? "没有网络连接，或者连不上地图的服务器。" : "There is no connection, or the map’s server cannot be reached."
         case .refused: locale.isChinese ? "地图的服务器没有给出地图。" : "The map’s server gave no map."
+        case .address: locale.isChinese ? "地图来源的网址不对。" : "The address of the map’s source is wrong."
         case .unable: locale.isChinese ? "这个浏览器不能显示地图。" : "This browser cannot show maps."
         }
     }

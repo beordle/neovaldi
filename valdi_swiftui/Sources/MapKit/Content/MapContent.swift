@@ -115,6 +115,14 @@ struct MapItem: Identifiable {
     let id: MapIdentity
     let content: Content
     var look = MapLook()
+    /// Nil for something that is nowhere.
+    var known: MapItem? {
+        switch content {
+        case .place(let place): place.coordinate.isFinite ? self : nil
+        case .user: self
+        case .shape(let outline): MapItem(id: id, content: .shape(outline.known), look: look)
+        }
+    }
 }
 /// A marker, or a view of the app's.
 struct MapPlace {
@@ -131,11 +139,22 @@ struct MapPlace {
     var callout: AnyView?
     /// Whether the title has something that is read.
     var isNamed = true
+    /// Nil for one that an app draws its own way.
+    var opacity = 1.0
+    /// What lies over a balloon.
+    var over: AnyView?
+    func moved(to coordinate: CLLocationCoordinate2D) -> MapPlace {
+        var place = self
+        place.coordinate = coordinate
+        return place
+    }
 }
 struct MapUserPlace {
     let anchor: UnitPoint
     /// Nil for the system's own.
     let content: ((UserLocation) -> AnyView)?
+    /// One that is like any other mark, wherever the user is.
+    var mark: MapPlace?
 }
 
 /// Goes through the content and notes what there is.

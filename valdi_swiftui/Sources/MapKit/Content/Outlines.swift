@@ -9,6 +9,14 @@ enum MapOutline {
 
     var paths: [[MKMapPoint]] { switch self { case .lines(let lines): lines; case .areas(let areas): areas.flatMap { $0 } } }
     var isArea: Bool { if case .areas = self { true } else { false } }
+    /// Without the points that are nowhere, which numbers that an app has reckoned may lead to.
+    var known: MapOutline {
+        guard paths.contains(where: { $0.contains { !$0.isFinite } }) else { return self }
+        switch self {
+        case .lines(let lines): return .lines(lines.map { $0.filter(\.isFinite) })
+        case .areas(let areas): return .areas(areas.map { $0.map { $0.filter(\.isFinite) } })
+        }
+    }
     var bounds: MKMapRect { paths.reduce(.null) { $0.union(Self.bounds($1)) } }
     static func bounds(_ points: [MKMapPoint]) -> MKMapRect {
         guard var low = points.first else { return .null }

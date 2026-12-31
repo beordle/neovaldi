@@ -38,7 +38,8 @@ public struct MapCameraBounds {
         self.init(centerCoordinateBounds: centerCoordinateBounds.rect, minimumDistance: minimumDistance, maximumDistance: maximumDistance)
     }
     public init(centerCoordinateBounds: MKMapRect, minimumDistance: Double? = nil, maximumDistance: Double? = nil) {
-        (area, self.minimumDistance, self.maximumDistance) = (centerCoordinateBounds, minimumDistance, maximumDistance)
+        // One that is nowhere bounds nothing.
+        (area, self.minimumDistance, self.maximumDistance) = (centerCoordinateBounds.isFinite ? centerCoordinateBounds : nil, minimumDistance, maximumDistance)
     }
     public init(minimumDistance: Double? = nil, maximumDistance: Double? = nil) { (area, self.minimumDistance, self.maximumDistance) = (nil, minimumDistance, maximumDistance) }
 }
@@ -153,30 +154,37 @@ extension Viewpoint {
         coordinate.longitude = remainder360(coordinate.longitude)
         return MapCamera(centerCoordinate: coordinate, distance: there.distance, heading: heading, pitch: pitch)
     }
-    mutating func show(_ camera: MapCamera, at middle: CGPoint) {
+    /// What an app has reckoned may be no number, such as the middle of no places. Such a camera, rectangle or region is nowhere: false, and the map stays where it is.
+    @discardableResult mutating func show(_ camera: MapCamera, at middle: CGPoint) -> Bool {
+        guard camera.centerCoordinate.isFinite, !camera.distance.isNaN, camera.heading.isFinite, !camera.pitch.isNaN else { return false }
         center = MKMapPoint(camera.centerCoordinate)
         distance = camera.distance
-        (heading, pitch) = (camera.heading, camera.pitch)
+        // From however far, there is no more to see than all of it.
+        scale = max(scale, Double(size.height) / World.width, 1e-9)
+        (heading, pitch) = (camera.heading, min(max(camera.pitch, 0), Self.steepest))
         bring(center, to: middle)
+        return true
     }
     /// All of a rectangle, as large as it fits into `room`, from straight above.
-    mutating func show(_ rect: MKMapRect, around place: MKMapPoint? = nil, in room: CGRect) {
-        guard !rect.isNull, room.width > 0, room.height > 0 else { return }
+    @discardableResult mutating func show(_ rect: MKMapRect, around place: MKMapPoint? = nil, in room: CGRect) -> Bool {
+        guard rect.isFinite, room.width > 0, room.height > 0 else { return false }
         (heading, pitch) = (0, 0)
         let place = place ?? MKMapPoint(x: rect.midX, y: rect.midY)
         let across = 2 * max(rect.maxX - place.x, place.x - rect.minX), down = 2 * max(rect.maxY - place.y, place.y - rect.minY)
         scale = min(across > 0 ? Double(room.width) / across : .infinity, down > 0 ? Double(room.height) / down : .infinity)
         if !scale.isFinite { scale = Self.scale(zoom: Self.largestZoom) }
         bring(place, to: CGPoint(x: room.midX, y: room.midY))
+        return true
     }
     /// The region stays in the middle of the room, though a map shows its northern and its southern half of different heights.
-    mutating func show(_ region: MKCoordinateRegion, in room: CGRect) { show(region.rect, around: MKMapPoint(region.center), in: room) }
+    @discardableResult mutating func show(_ region: MKCoordinateRegion, in room: CGRect) -> Bool { region.isFinite && show(region.rect, around: MKMapPoint(region.center), in: room) }
     /// A place with what is around it, half a kilometer to each side.
-    mutating func show(item: MKMapItem, allowsPitch: Bool, in room: CGRect? = nil) {
+    @discardableResult mutating func show(item: MKMapItem, allowsPitch: Bool, in room: CGRect? = nil) -> Bool {
         let room = room ?? CGRect(origin: .zero, size: size), coordinate = item.location.coordinate
-        show(MKCoordinateRegion(center: coordinate, latitudinalMeters: 1000, longitudinalMeters: 1000), in: room)
-        guard allowsPitch else { return }
+        guard show(MKCoordinateRegion(center: coordinate, latitudinalMeters: 1000, longitudinalMeters: 1000), in: room) else { return false }
+        guard allowsPitch else { return true }
         pitch = 45
         bring(MKMapPoint(coordinate), to: CGPoint(x: room.midX, y: room.midY))
+        return true
     }
 }

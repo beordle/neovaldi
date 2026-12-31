@@ -6,15 +6,19 @@ import UIKit
 /// The ground of a map, as the page draws it (`page_map.mjs`). It is asked for nothing before the map is on the screen.
 @MainActor @Observable final class MapPage {
     enum State: Equatable {
-        case waiting, shown
+        /// `slow`: nothing has come for a while, or not all of it.
+        case waiting, slow, shown
         /// Something is missing, or all of it, and why.
         case partial(Reason), failed(Reason)
     }
-    enum Reason: String, Decodable { case offline, refused, unable }
+    /// `address`: the page names a source that is none.
+    enum Reason: String, Decodable { case offline, refused, address, unable }
     struct Credit: Decodable, Equatable { let text: String, url: URL? }
     private(set) var state = State.waiting
     /// Whose data it is.
     private(set) var credits: [Credit] = []
+    /// Whether there is a picture of it. As long as there is none, there is only what the app has laid on it.
+    private(set) var isDrawn = false
     @ObservationIgnored private var call: HostCall?
     @ObservationIgnored private var look: [String: Any] = [:]
     @ObservationIgnored private var steps: [[String: Any]] = []
@@ -39,15 +43,19 @@ import UIKit
         }
         if !steps.isEmpty { lay() }
     }
-    func close() { (call, isReady, state) = (nil, false, .waiting) }
+    func close() { (call, isReady, isDrawn, state) = (nil, false, false, .waiting) }
     private func take(_ told: Told) {
         switch told.state {
         case "ready":
             (credits, state, isReady) = (told.attribution ?? [], .shown, true)
             changed()
+        case "credits": credits = told.attribution ?? []
+        case "slow": state = .slow
         case "failed":
             print("MapKit: the map did not load. \(told.message ?? "")")
-            state = .failed(told.reason ?? .refused)
+            (state, isReady, isDrawn) = (.failed(told.reason ?? .refused), false, false)
+            // What it showed before does not go along with the camera any more.
+            changed()
         case "partial": state = .partial(told.reason ?? .refused)
         case "whole": state = .shown
         case "changed": changed()
@@ -59,10 +67,13 @@ import UIKit
     /// The picture of the ground from there; nil for as long as there is none.
     func draw(_ view: Viewpoint, pixels: CGFloat) -> CGImage? {
         open()
-        guard let call, isReady else { return nil }
         let center = view.center.coordinate
-        return HostServices.now("map.draw", ["map": Int(call.number), "width": Double(view.size.width), "height": Double(view.size.height), "scale": Double(pixels), "longitude": remainder360(center.longitude), "latitude": center.latitude,
+        // What cannot be said to the page is not asked for.
+        guard let call, isReady, center.isFinite, view.size.width.isFinite, view.size.height.isFinite, view.zoom.isFinite, view.heading.isFinite, view.pitch.isFinite, pixels.isFinite else { return nil }
+        let picture = HostServices.now("map.draw", ["map": Int(call.number), "width": Double(view.size.width), "height": Double(view.size.height), "scale": Double(pixels), "longitude": remainder360(center.longitude), "latitude": center.latitude,
                                              "zoom": view.zoom, "heading": view.heading, "pitch": view.pitch])?.picture
+        if picture != nil, !isDrawn { Task { [weak self] in if self?.isReady == true { self?.isDrawn = true } } }
+        return picture
     }
     func dress(_ look: [String: Any]) {
         guard !NSDictionary(dictionary: look).isEqual(to: self.look) else { return }

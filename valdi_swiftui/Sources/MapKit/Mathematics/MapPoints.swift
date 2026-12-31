@@ -62,11 +62,13 @@ public struct MKMapRect: Sendable {
     public var maxY: Double { origin.y + size.height }
     public var width: Double { size.width }
     public var height: Double { size.height }
-    public var isNull: Bool { origin.x.isInfinite || origin.y.isInfinite }
+    /// It begins nowhere, by an infinite number or one that is none.
+    public var isNull: Bool { !origin.x.isFinite || !origin.y.isFinite }
     public var isEmpty: Bool { isNull || size.width == 0 || size.height == 0 }
 
     public func contains(_ point: MKMapPoint) -> Bool { !isNull && point.x >= minX && point.x < maxX && point.y >= minY && point.y < maxY }
-    public func contains(_ rect2: MKMapRect) -> Bool { !isNull && !rect2.isNull && rect2.minX >= minX && rect2.maxX <= maxX && rect2.minY >= minY && rect2.maxY <= maxY }
+    /// Nothing lies outside of anything.
+    public func contains(_ rect2: MKMapRect) -> Bool { rect2.isNull || !isNull && rect2.minX >= minX && rect2.maxX <= maxX && rect2.minY >= minY && rect2.maxY <= maxY }
     public func intersects(_ rect2: MKMapRect) -> Bool { !intersection(rect2).isEmpty }
     public func union(_ rect2: MKMapRect) -> MKMapRect {
         if isNull { return rect2 }
@@ -132,11 +134,15 @@ public struct MKCoordinateRegion: Sendable {
 func remainder360(_ longitude: Double) -> Double { longitude >= -180 && longitude <= 180 ? longitude : remainder(longitude, 360) }
 
 extension CLLocationCoordinate2D {
+    var isFinite: Bool { latitude.isFinite && longitude.isFinite }
     func isSame(as other: Self) -> Bool { latitude == other.latitude && longitude == other.longitude }
 }
 extension MKCoordinateRegion {
+    var isFinite: Bool { center.isFinite && span.latitudeDelta.isFinite && span.longitudeDelta.isFinite }
     func isSame(as other: Self) -> Bool { center.isSame(as: other.center) && span.latitudeDelta == other.span.latitudeDelta && span.longitudeDelta == other.span.longitudeDelta }
 }
+extension MKMapPoint { var isFinite: Bool { x.isFinite && y.isFinite } }
 extension MKMapRect {
+    var isFinite: Bool { origin.isFinite && size.width.isFinite && size.height.isFinite }
     func isSame(as other: Self) -> Bool { origin.x == other.origin.x && origin.y == other.origin.y && size.width == other.size.width && size.height == other.size.height }
 }
