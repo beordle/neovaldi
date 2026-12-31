@@ -69,6 +69,8 @@ import Foundation
 
     func begin(_ drag: Drag) {
         end(cancels: true)
+        // What is still on its way back makes room.
+        if let current { remove(current) }
         current = drag
         drag.tell(.initial)
         move(to: drag.start)
@@ -125,7 +127,7 @@ import Foundation
     }
     /// The finger let go, or nothing is carried any more.
     func end(cancels: Bool = false) {
-        guard let drag = current else { return }
+        guard let drag = current, !drag.isReturning else { return }
         let takes = !cancels && drag.operation != .cancel && drag.operation != .forbidden
         drag.tell(.ending(takes ? drag.operation : .cancel))
         let isTaken = takes && drag.target.map { $0.receiver.take(drag.info(in: $0, .ended(drag.operation))) } == true
@@ -141,9 +143,9 @@ import Foundation
             // It goes back to where it was taken from.
             withAnimation(.easeOut(duration: 0.25)) { drag.location = drag.start }
             show()
-            Task { [weak self] in
+            Task { [weak self, weak drag] in
                 try? await Task.sleep(nanoseconds: 260_000_000)
-                self?.remove(drag)
+                if let drag { self?.remove(drag) }
             }
         }
     }
