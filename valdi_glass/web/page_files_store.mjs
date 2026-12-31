@@ -8,9 +8,11 @@
 // after it.
 //
 //   const { rows, sequence } = await readStore(folder)         also while another page writes
-//   const store = await FileStore.open(folder, tail)           for the only one that writes; `tail` is a change that the page before could not hand over
+//   const store = await FileStore.open(folder)                 for the only one that writes. It opens on a full disk too, where the first change then fails
 //   store.contents()    -> { rows, packs: [{ id, bytes | file }] }     what the page begins with
-//   await store.change({ rows, gone, released })    -> { settled: [{ k, pack, file }] }, or throws, and then nothing is changed
+//   await store.change({ rows, gone, released, covers })    -> { settled: [{ k, pack, file }] }, or throws, and then nothing is changed
+//   store.sequence, store.covered      how many changes there were, and the last `covers` that one of them had: what the page put away elsewhere under that
+//                                      name (page_kept_files.mjs) is in these files
 //
 // A row to be changed: { k: its number, p: that of its directory, n: name, m: date in ms, s: size, for a file, isNew, ranges: [[at, bytes]] }. What
 // `ranges` leave out is as it was, or zeros in a file that `isNew`.
@@ -24,8 +26,8 @@ export const PACK = 4 << 20;
 const RESERVE = 256 << 10;
 /** So many bytes are moved at most before the app starts, to get rid of what nobody needs. */
 const MOST_MOVED = 16 << 20;
-/** So many pieces a file may be in. */
-const MOST_PIECES = 256;
+/** So many pieces a file may be in, before it is written anew: more for a large one, so that this is not much for each change. */
+const mostPieces = (size) => Math.max(256, size / 65536);
 
 const CRC = Uint32Array.from({ length: 256 }, (_, value) => {
   for (let bit = 0; bit < 8; bit++) value = value & 1 ? (value >>> 1) ^ 0xedb88320 : value >>> 1;
@@ -71,9 +73,9 @@ export async function readStore(folder) {
       for (const number of gone) rows.delete(number);
       for (const row of changed) rows.set(row.k, row);
     }
-    return { rows, sequence: records.at(-1).q, table, size, names };
+    return { rows, sequence: records.at(-1).q, covered: records.at(-1).t, table, size, names };
   }
-  return { rows: new Map(), sequence: 0, table: 0, size: 0, names };
+  return { rows: new Map(), sequence: 0, covered: undefined, table: 0, size: 0, names };
 }
 
 /** What a page begins with. A pack that may be written on comes as bytes: a File is of no use once more was written to it. */
@@ -103,6 +105,7 @@ export class FileStore {
   #most;
   #rows;
   #sequence;
+  #covered;
   #table = { number: 0, size: 0, full: 0, handle: undefined };
   /** By their number: { size, live, isGiven }. A page has the File of one that is given, and says when it needs it no more. */
   #packs = new Map();
@@ -111,12 +114,13 @@ export class FileStore {
   #hasReserve = false;
 
   /** `most` is how large a pack becomes. */
-  static async open(folder, tail, most = PACK) {
+  static async open(folder, most = PACK) {
     const store = new FileStore();
     store.#most = most;
     store.#folder = folder;
-    const { rows, sequence, table, size, names } = await readStore(folder);
+    const { rows, sequence, covered, table, size, names } = await readStore(folder);
     store.#rows = rows;
+    store.#covered = covered;
     store.#sequence = sequence;
     const packs = numbers(names, 'pack');
     store.#lastPack = packs.at(-1) ?? 0;
@@ -127,24 +131,26 @@ export class FileStore {
       const handle = await folder.open(`table-${table}`);
       // What a page that was closed had begun.
       if (handle.getSize() > size) handle.truncate(size);
+      // Nor may that page have come to this for the last record, from which this one goes on.
+      handle.flush();
       store.#table = { number: table, size, full: size, handle };
-    } else await store.#beginTable();
+    } else {
+      try { await store.#beginTable(); } catch (error) { if (error.name !== 'QuotaExceededError') throw error; }
+    }
     store.#hasReserve = names.includes('reserve');
     // The last pack that is not full is written on.
     const last = packs.findLast((id) => store.#packs.get(id).live > 0 && store.#packs.get(id).size < most);
     if (last) store.#current = { id: last, handle: await folder.open(`pack-${last}`) };
     await store.#removeUnused();
-    // It counts from the change that its page had last heard was kept: that one may have come yet.
-    try {
-      if (tail && (tail.after === sequence || tail.after === sequence - 1)) await store.change(tail);
-      await store.#gather(MOST_MOVED);
-    } catch (error) { console.warn(`[files] ${error}`); }
+    try { await store.#gather(MOST_MOVED); } catch (error) { console.warn(`[files] ${error}`); }
     return store;
   }
 
   get sequence() { return this.#sequence; }
+  get covered() { return this.#covered; }
 
   async contents() {
+    this.#closeFull();
     const contents = await contentsOf(this.#folder, this.#rows, this.#most);
     for (const { id, file } of contents.packs) this.#packs.get(id).isGiven = file !== undefined;
     return contents;
@@ -192,26 +198,29 @@ export class FileStore {
       pieces = [...cut(pieces, at, at + bytes.length), [pack.id, this.#append(pack, bytes), at, bytes.length]];
     }
     pieces = join(pieces);
-    if (pieces.length <= MOST_PIECES) return pieces;
+    if (pieces.length <= mostPieces(s)) return pieces;
     const whole = await this.#read({ s, c: pieces });
     pack = s >= this.#most ? await this.#newPack() : await this.#writable();
     if (s >= this.#most) own.push(pack);
     return [[pack.id, this.#append(pack, whole), 0, s]];
   }
 
-  async change({ rows, gone, released = [] }) {
+  async change({ rows, gone, released = [], covers }) {
     for (const id of released) if (this.#packs.has(id)) this.#packs.get(id).isGiven = false;
+    // First: the change may need their room.
+    if (released.length > 0) await this.#removeUnused().catch((error) => console.warn(`[files] ${error}`));
     try {
-      return await this.#change(rows, gone);
+      return await this.#change(rows, gone, covers);
     } catch (error) {
       const isSmall = rows.every(({ ranges = [] }) => ranges.reduce((sum, [, bytes]) => sum + bytes.length, 0) < RESERVE / 8);
       if (error.name !== 'QuotaExceededError' || !this.#hasReserve || !isSmall) throw error;
       await this.#folder.remove('reserve');
       this.#hasReserve = false;
-      return this.#change(rows, gone);
+      return this.#change(rows, gone, covers);
     }
   }
-  async #change(rows, gone) {
+  async #change(rows, gone, covers = this.#covered) {
+    if (!this.#table.handle) await this.#beginTable();
     const own = [];
     const before = { id: this.#current.id, size: this.#packs.get(this.#current.id)?.size ?? 0 };
     let changed;
@@ -221,13 +230,13 @@ export class FileStore {
       // First what is meant, then what says so.
       if (this.#current.handle && this.#packs.get(this.#current.id).size > (this.#current.id === before.id ? before.size : 0)) this.#current.handle.flush();
       for (const { handle } of own) handle.flush();
-      if (rows.length > 0 || gone.length > 0) this.#record({ q: this.#sequence + 1, rows: changed, gone });
+      if (rows.length > 0 || gone.length > 0) this.#record({ q: this.#sequence + 1, t: covers, rows: changed, gone });
     } catch (error) {
       await this.#undo(before, own);
       throw error;
     }
     for (const { handle } of own) handle.close();
-    if (rows.length > 0 || gone.length > 0) this.#sequence += 1;
+    if (rows.length > 0 || gone.length > 0) [this.#sequence, this.#covered] = [this.#sequence + 1, covers];
     this.#adopt(changed, gone);
     // Once it is written, a large one need not be held by the page any more.
     const settled = [];
@@ -276,15 +285,18 @@ export class FileStore {
     this.#table.size += bytes.length;
   }
 
+  /** What is given to a page as a File is written no more. */
+  #closeFull() {
+    const { id, handle } = this.#current;
+    if (id === undefined || this.#packs.get(id).size < this.#most) return false;
+    handle.close();
+    this.#current = { id: undefined, handle: undefined };
+    return true;
+  }
   /** What there is to do now and then. Nothing depends on it, so it may fail, as it does on a full disk. */
   async #tidy() {
     try {
-      const { id, handle } = this.#current;
-      if (id !== undefined && this.#packs.get(id).size >= this.#most) {
-        handle.close();
-        this.#current = { id: undefined, handle: undefined };
-        await this.#gather(this.#most * 2);
-      }
+      if (this.#closeFull()) await this.#gather(this.#most * 2);
       await this.#removeUnused();
       if (this.#table.size > this.#table.full * 2 + (1 << 18)) await this.#beginTable();
       if (!this.#hasReserve) {
@@ -324,7 +336,7 @@ export class FileStore {
         changed.push({ ...row, c: join(pieces) });
       }
       this.#current.handle.flush();
-      this.#record({ q: this.#sequence, rows: changed, gone: [] });
+      this.#record({ q: this.#sequence, t: this.#covered, rows: changed, gone: [] });
       this.#adopt(changed, []);
     }
     await this.#removeUnused();
@@ -337,7 +349,7 @@ export class FileStore {
     try {
       handle.truncate(0);
       this.#table = { number, size: 0, full: 0, handle };
-      this.#record({ q: this.#sequence, rows: [...this.#rows.values()], gone: [] });
+      this.#record({ q: this.#sequence, t: this.#covered, rows: [...this.#rows.values()], gone: [] });
       this.#table.full = this.#table.size;
     } catch (error) {
       this.#table = old;
@@ -352,7 +364,7 @@ export class FileStore {
 
   /** Another page may write from now on. */
   close() {
-    this.#table.handle.close();
+    this.#table.handle?.close();
     this.#current.handle?.close();
   }
 }

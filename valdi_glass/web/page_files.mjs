@@ -4,13 +4,16 @@
 //   const files = new MemoryFiles();
 //   files.write('/tmp/a.txt', bytes); files.read('/tmp/a.txt')
 //   files.create('/tmp/a.txt')   a new file, for what is written in parts: { size, write(bytes, at) }
-//   files.blob('/tmp/a.txt')     its content as a Blob, for which nothing is fetched that is not in memory
+//   files.lend('/tmp/a.txt')     { blob, giveBack() }: its content as it is now, as a Blob for which nothing is fetched that is not in memory.
+//                                Whatever happens to the file, the Blob can be read until it is given back
+//   files.place('/a.txt', bytes)   a file of the page's own, which the program finds. Nobody is asked, and it may be in a folder that only reads
 //   files.provide('/usr/a', () => bytes)   a file whose content is made when it is first asked for
 //   files.remove('/tmp/a.txt'), files.empty('/tmp')      the second removes what is in a directory
 //   files.wasi(() => memory)   the functions of wasi_snapshot_preview1 that have to do with files
 //
-// Whoever keeps a folder sets `files.keeper`: { changed(node), refusal(node, size) -> an Errno or 0 }. It hears of each node that has
-// another place, content or date, and is asked before the program changes something, with the bytes that this takes.
+// Whoever keeps a folder sets `files.keeper`: { changed(node, isMoved), refusal(node, { from, to, comes }) -> an Errno or 0 }. It hears of each
+// node that has another place, content or date, and is asked before the program changes something: with the part of a file that is to be written,
+// or with what is to come into a directory.
 
 export const Errno = {
   ok: 0, badDescriptor: 8, exists: 20, invalid: 28, inputOutput: 29, isDirectory: 31, noEntry: 44, noSpace: 51, notDirectory: 54, notEmpty: 55, readOnly: 69,
@@ -39,8 +42,9 @@ export class Directory extends Node {
   entries = new Map();
 }
 
-/** Content is held, and fetched, in blocks of this size. */
-const BLOCK = 1 << 20;
+/** What was written is held in blocks of this size, and what is beneath it is fetched in parts of the other: to change a few bytes here and there
+ *  in a large file is not to hold all of it. */
+const BLOCK = 1 << 16, FETCHED = 1 << 20;
 /** What was fetched last. A program mostly reads on where it was. */
 let fetched = { file: undefined, index: 0, bytes: undefined };
 
@@ -52,7 +56,7 @@ export class File extends Node {
   make;
   /** The blocks that were written, by their number; no longer than what was written in them. */
   #blocks = new Map();
-  /** What it has beneath them: { size, read(at, length) -> bytes, cut(size), drop(), parts(from, to) -> for a Blob }. */
+  /** What it has beneath them: { size, read(at, length) -> bytes, cut(size), drop(), parts(from, to) -> for a Blob, hold() -> what ends that }. */
   #base;
 
   /** Stands on what is kept from now on, and holds nothing itself. */
@@ -65,20 +69,22 @@ export class File extends Node {
   /** Nobody can reach it any more. */
   drop() { this.standOn(undefined); }
 
-  #fetch(index) {
-    if (!this.#base || index * BLOCK >= this.#base.size) return undefined;
+  /** What is beneath the block of this number, which may be less than one. */
+  #fetch(block) {
+    const at = block * BLOCK;
+    if (!this.#base || at >= this.#base.size) return new Uint8Array(0);
+    const index = Math.floor(at / FETCHED), from = index * FETCHED;
     if (fetched.file !== this || fetched.index !== index) {
-      fetched = { file: this, index, bytes: this.#base.read(index * BLOCK, Math.min(BLOCK, this.#base.size - index * BLOCK)) };
+      fetched = { file: this, index, bytes: this.#base.read(from, Math.min(FETCHED, this.#base.size - from)) };
     }
-    return fetched.bytes;
+    return fetched.bytes.subarray(at - from, at - from + BLOCK);
   }
   /** A block to write in, with room up to `end`. What lies `from` there to the end is written now. */
   #room(index, from, end) {
     let block = this.#blocks.get(index);
     if (!block) {
       const beneath = this.#base ? Math.min(BLOCK, this.#base.size - index * BLOCK) : 0;
-      block = beneath > 0 && (from > 0 || end < beneath) ? this.#fetch(index) : new Uint8Array(0);
-      if (fetched.file === this && fetched.index === index) fetched = {};
+      block = beneath > 0 && (from > 0 || end < beneath) ? this.#fetch(index).slice() : new Uint8Array(0);
     }
     if (block.length < end) {
       // Twice what it was: a file is mostly written in many small parts.
@@ -127,7 +133,7 @@ export class File extends Node {
     for (let done = 0; done < size;) {
       const index = Math.floor((at + done) / BLOCK), from = (at + done) % BLOCK;
       const length = Math.min(BLOCK - from, size - done);
-      const part = (this.#blocks.get(index) ?? this.#fetch(index) ?? new Uint8Array(0)).subarray(from, from + length);
+      const part = (this.#blocks.get(index) ?? this.#fetch(index)).subarray(from, from + length);
       into.set(part, done);
       if (part.length < length) into.fill(0, done + part.length, done + length);
       done += length;
@@ -139,15 +145,17 @@ export class File extends Node {
     this.read(from, bytes);
     return bytes;
   }
-  blob() {
+  /** Its content as it is now, for as long as somebody has it. */
+  lend() {
     const parts = [];
+    const giveBack = this.#base?.hold() ?? (() => {});
     for (let at = 0; at < this.size; at += BLOCK) {
       const end = Math.min(this.size, at + BLOCK);
       const isBeneath = !this.#blocks.has(at / BLOCK) && end <= (this.#base?.size ?? 0);
       if (isBeneath) parts.push(...this.#base.parts(at, end));
       else parts.push(this.slice(at, end));
     }
-    return new Blob(parts);
+    return { blob: new Blob(parts), giveBack };
   }
 }
 
@@ -210,11 +218,11 @@ export class MemoryFiles {
   #entriesChanged(parent, node) {
     parent.modified = Date.now();
     this.keeper?.changed(parent);
-    this.keeper?.changed(node);
+    this.keeper?.changed(node, true);
   }
   /** Asks the keeper of a folder whether something in it may be changed. */
-  #ask(node, size = 0) {
-    const refusal = this.keeper?.refusal(node, size) ?? 0;
+  #ask(node, change = {}) {
+    const refusal = this.keeper?.refusal(node, change) ?? 0;
     if (refusal) throw new Failure(refusal);
   }
 
@@ -228,10 +236,10 @@ export class MemoryFiles {
     }
     return node;
   }
-  create(path) {
+  create(path, isOfPage = false) {
     this.makeDirectory(path.slice(0, path.lastIndexOf('/')));
     const { parent, name } = this.#place(path);
-    this.#ask(parent);
+    if (!isOfPage) this.#ask(parent);
     const file = new File();
     this.link(parent, name, file);
     return file;
@@ -244,8 +252,9 @@ export class MemoryFiles {
     this.unlink(this.#find(path));
   }
   write(path, bytes) { this.create(path).write(bytes, 0); }
+  place(path, bytes) { this.create(path, true).write(bytes, 0); }
   provide(path, make) {
-    this.write(path, new Uint8Array(0));
+    this.place(path, new Uint8Array(0));
     this.#find(path).make = make;
   }
   read(path) {
@@ -253,10 +262,10 @@ export class MemoryFiles {
     if (node instanceof Directory) throw new Failure(Errno.isDirectory, path);
     return node.slice();
   }
-  blob(path) {
+  lend(path) {
     const node = this.#find(path);
     if (node instanceof Directory) throw new Failure(Errno.isDirectory, path);
-    return node.blob();
+    return node.lend();
   }
 
   /** The paths of all files in a directory, and in those in it. */
@@ -318,7 +327,7 @@ export class MemoryFiles {
     };
     const writeAt = (known, at, list, count) => {
       const parts = vectors(list, count);
-      this.#ask(known.node, parts.reduce((sum, part) => sum + part.length, 0));
+      this.#ask(known.node, { from: at, to: at + parts.reduce((sum, part) => sum + part.length, 0) });
       let done = 0;
       for (const part of parts) {
         known.node.write(part, at + done);
@@ -355,7 +364,7 @@ export class MemoryFiles {
       fd_filestat_get: (descriptor, out) => describe(opened(descriptor).node, out),
       fd_filestat_set_size: (descriptor, size) => {
         const { node } = file(descriptor);
-        this.#ask(node);
+        this.#ask(node, { from: node.size, to: Number(size) });
         node.resize(Number(size));
         this.keeper?.changed(node);
       },
@@ -429,7 +438,7 @@ export class MemoryFiles {
           this.link(place.parent, place.name, node);
         } else if (node instanceof File) {
           // To empty a file is mostly to write it anew: where there is no room for that, it stays as it is.
-          if (empties) this.#ask(node, node.size);
+          if (empties) this.#ask(node, { from: 0, to: node.size });
           else if ((rights & MAY_WRITE) !== 0n) this.#ask(node);
         }
         if (wantsDirectory && !(node instanceof Directory)) throw new Failure(Errno.notDirectory);
@@ -467,7 +476,7 @@ export class MemoryFiles {
         // Not into itself.
         for (let node = next.parent; node; node = node.parent) if (node === old.node) throw new Failure(Errno.invalid);
         this.#ask(old.parent);
-        this.#ask(next.parent);
+        this.#ask(next.parent, { comes: old.node });
         this.link(next.parent, next.name, old.node);
       },
     };
