@@ -5,9 +5,11 @@
 //   loadNativeApp({ mod, rhi }, url, list, extension, id) -> Promise<app>    `mod` is the engine, not yet initialised, and `rhi`
 //                          the compositor; `list` names the app's files, empty for none.
 //                          `extension` is a module of the app's own for what its program imports beyond the engine and
-//                          the system, empty for none. Its default export gets { files, text, give, exports }: the app's
-//                          files, a text at an address of the program, `give(text, use)` to lend it one, and what it
-//                          exports; and returns { module: { name: function } }.
+//                          the system, empty for none. Its default export gets { files, text, give, exports, notices }: the app's
+//                          files, a text at an address of the program, `give(text, use)` to lend it one, what it
+//                          exports, and an object for what the app says itself of its files where the page would
+//                          (`leaveTo` of page_file_notices.mjs), such as { full: (isSo) => ... }; and returns
+//                          { module: { name: function } }.
 //                          `id` is what the app's files are kept under among those of other apps of this origin (page_kept_files.mjs);
 //                          if empty, that is the folder that the page is in.
 //   app.start(viewport)    initialises the engine for the app and shows it; throws when it cannot
@@ -19,6 +21,7 @@ import { Clipboard } from './page_clipboard.mjs';
 import { Connection, Device, Site } from './page_device.mjs';
 import { Documents } from './page_documents.mjs';
 import { FileExchange } from './page_exchange.mjs';
+import { FileNotices } from './page_file_notices.mjs';
 import { MemoryFiles } from './page_files.mjs';
 import { keepFiles } from './page_kept_files.mjs';
 import { Locations } from './page_location.mjs';
@@ -26,7 +29,6 @@ import { Maps } from './page_map.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
 import { Motion, MotionAccess } from './page_motion.mjs';
 import { hasCommandKey, KeyReader, KEY_UP } from './page_native_keys.mjs';
-import { Notice } from './page_notice.mjs';
 import { Notifications } from './page_notifications.mjs';
 import { Photos } from './page_photos.mjs';
 import { Pictures, PictureWork } from './page_pictures.mjs';
@@ -215,26 +217,13 @@ function writePreferences(files) {
   files.place(path, content);
 }
 
-const NOTICES = {
-  elsewhere: { zh: '这个 App 已在另一个页面中打开，在这里所做的更改不会保存。', en: 'This app is open in another page. Changes made here are not saved.' },
-  full: { zh: '储存空间不足，最近的更改还没有保存。', en: 'Storage is full. The latest changes are not saved yet.' },
-  left: { zh: '另一个页面已经关闭。重新加载这个页面后，在这里所做的更改才会保存。', en: 'The other page was closed. What you change here is saved once this page is reloaded.' },
-  unopened: { zh: '无法打开这个 App 的文件，在这里所做的更改不会保存。', en: 'The files of this app cannot be opened. Changes made here are not saved.' },
-  failed: { zh: '最近的更改没能保存。', en: 'The latest changes could not be saved.' },
-};
-const RELOAD = { zh: '重新加载', en: 'Reload', run: () => location.reload() };
 /** What earlier pages of the app have left of its files, as they are before it starts. */
 async function restore(files, id) {
-  const notice = new Notice();
-  const kept = await keepFiles(files, {
-    home: HOME, id, caches: CACHES,
-    notify(what) {
-      if (!what) notice.hide();
-      else notice.show(NOTICES[what], [...{ elsewhere: [{ zh: '改在这里使用', en: 'Use Here', run: () => kept.takeOver() }], left: [RELOAD], unopened: [RELOAD] }[what] ?? [], { zh: '好', en: 'OK' }]);
-    },
-  });
+  const notices = new FileNotices({ takeOver: () => kept.takeOver() });
+  const kept = await keepFiles(files, { home: HOME, id, caches: CACHES, notify: (what) => notices.tell(what) });
   // They are there before the app starts, as on a device.
   for (const folder of [`${HOME}/Documents`, PREFERENCES]) files.makeDirectory(folder);
+  return notices;
 }
 
 /** What the app is delivered with: `list` is the address of a JSON list of files, each by its path beside the list. */
@@ -388,16 +377,17 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
 
   const wasi = wasiImports(() => app.memory, files, options, ENVIRONMENT);
   // The browser takes a moment to say what it knows. It has that while the app comes, which mostly takes longer.
-  const [[module]] = await Promise.all([coming, services.prepare()]);
+  const [[module, , fileNotices]] = await Promise.all([coming, services.prepare()]);
   writePreferences(files);
   for (const [path, content] of Object.entries(contents)) files.place(path, Uint8Array.from(atob(content), (letter) => letter.charCodeAt(0)));
   const imports = { neovaldi: engine, web_system: system, wasi_snapshot_preview1: {} };
   for (const { module: from, name } of WebAssembly.Module.imports(module)) {
     if (from === 'wasi_snapshot_preview1') imports[from][name] = wasi[name];
   }
+  const ownNotices = {};
   if (extension) {
     const { default: own } = await import(new URL(extension, document.baseURI).href);
-    Object.assign(imports, own({ files, text, give, exports: () => app }));
+    Object.assign(imports, own({ files, text, give, exports: () => app, notices: ownNotices }));
   }
   app = (await WebAssembly.instantiate(module, imports)).exports;
   app._initialize?.();
@@ -478,6 +468,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
       app.swiftui_prepare();
       app.__main_argc_argv(0, 0);
       if (!app.swiftui_start(...changed(viewport), dark.matches ? 1 : 0, wished())) throw new Error('The app shows nothing');
+      fileNotices.leaveTo(ownNotices);
       dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
       for (const query of wishes.flat()) query.addEventListener('change', tellWishes);
       // The user may copy something else here, and anywhere else.
