@@ -17,6 +17,8 @@
 //     `mod.nativeApp`) says more of its elements than the engine's tree has words for, and does
 //     things to them by name: a press, named actions, each a button after its element, and steps.
 
+import { Notice } from './page_notice.mjs';
+
 // The values of host::AccessibilityRole.
 const ROLE_VIEW = 1, ROLE_TEXT = 2, ROLE_BUTTON = 3, ROLE_IMAGE = 4, ROLE_IMAGE_BUTTON = 5, ROLE_INPUT = 6,
   ROLE_HEADER = 7, ROLE_LINK = 8, ROLE_CHECKBOX = 9, ROLE_RADIO = 10, ROLE_KEY = 11,
@@ -384,8 +386,8 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
 
   const followFocus = (focused) => {
     const active = document.activeElement;
-    // The field being edited keeps the browser's focus: it is the engine's focused element.
-    if (textInput.owns(active)) return;
+    // The field being edited keeps the browser's focus: it is the engine's focused element. So does what the page itself says (page_notice.mjs).
+    if (textInput.owns(active) || Notice.has(active)) return;
     const entry = shown.get(focused);
     followingFocus = true;
     try {

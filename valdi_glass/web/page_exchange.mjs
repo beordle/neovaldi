@@ -31,13 +31,18 @@ export class FileExchange {
   /** To another app where the system can and `shares` asks for it, else as a download. */
   async handOver({ path, shares }) {
     const name = path.slice(path.lastIndexOf('/') + 1);
-    const file = new File([this._files.read(path)], name);
+    const { blob, giveBack } = this._files.lend(path);
+    const file = new File([blob], name);
     if (shares && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file] });
+        giveBack();
         return true;
       } catch (error) {
-        if (error.name === 'AbortError') return false;
+        if (error.name === 'AbortError') {
+          giveBack();
+          return false;
+        }
         // Not allowed for this kind of file: a download works for all.
       }
     }
@@ -52,29 +57,30 @@ export class FileExchange {
   }
 
   async move({ paths }) {
-    const files = paths.map((path) => new File([this._files.read(path)], path.slice(path.lastIndexOf('/') + 1)));
+    const lent = paths.map((path) => this._files.lend(path));
+    const files = lent.map(({ blob }, index) => new File([blob], paths[index].slice(paths[index].lastIndexOf('/') + 1)));
     const isOne = files.length === 1;
     const choose = isOne ? globalThis.showSaveFilePicker : globalThis.showDirectoryPicker;
     if (!choose) {
       files.forEach(download);
       return true;
     }
-    let place;
     try {
-      place = await choose.call(globalThis, isOne ? { suggestedName: files[0].name } : { mode: 'readwrite' });
-    } catch (error) {
-      if (error.name === 'AbortError') return false;
-      throw error;
-    }
-    for (const file of files) {
-      const written = await (isOne ? place : await freePlace(place, file.name)).createWritable();
-      await written.write(file);
-      await written.close();
-    }
-    return true;
+      const place = await choose.call(globalThis, isOne ? { suggestedName: files[0].name } : { mode: 'readwrite' }).catch((error) => {
+        if (error.name !== 'AbortError') throw error;
+      });
+      if (!place) return false;
+      for (const file of files) {
+        const written = await (isOne ? place : await freePlace(place, file.name)).createWritable();
+        await written.write(file);
+        await written.close();
+      }
+      return true;
+    } finally { for (const { giveBack } of lent) giveBack(); }
   }
 }
 
+/** Nobody says when the browser has read it, which may wait for the user. So what a download is made of is not given back while the page is there. */
 function download(file) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(file);

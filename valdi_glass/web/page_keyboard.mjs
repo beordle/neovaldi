@@ -10,6 +10,8 @@
 //     buttons the browser itself turns Enter and Space into a click, which the mirror passes on
 //     as an activation, so those two are left to it.
 
+import { Notice } from './page_notice.mjs';
+
 // The values of host::Key.
 const KEYS = { Tab: 0, Enter: 1, ' ': 2, Escape: 3, ArrowLeft: 4, ArrowRight: 5, ArrowUp: 6, ArrowDown: 7, Home: 8, End: 9 };
 const KEY_TEXT = 10;
@@ -19,6 +21,14 @@ const FIELD_KEYS = [KEY_TAB, KEY_ESCAPE, KEY_UP, KEY_DOWN];
 const MODIFIER_SHIFT = 1, MODIFIER_OTHER = 2;
 
 export function createKeyboardInput({ mod, textInput, mirrorRoot }) {
+  // Whether the focus is on the last of the app, or nowhere yet; with `isBack` on the first.
+  const isAtEnd = (isBack) => {
+    // The engine's focus: the browser's follows it with the next frame.
+    const focused = mod._neovaldi_focused_node();
+    if (focused < 0) return !isBack;
+    const end = [...mirrorRoot.querySelectorAll('[data-node]')].filter((el) => el.tabIndex === 0).at(isBack ? 0 : -1);
+    return end !== undefined && Number(end.getAttribute('data-node')) === focused;
+  };
   window.addEventListener('keydown', (ev) => {
     // While the input method is composing, every key is the input method's.
     if (ev.isComposing || ev.keyCode === 229) return;
@@ -35,6 +45,16 @@ export function createKeyboardInput({ mod, textInput, mirrorRoot }) {
     if (inField && !FIELD_KEYS.includes(key)) {
       textInput.moveCaretByLine(ev);
       return;
+    }
+    // What the page says stands between the app's last element and its first.
+    if (key === KEY_TAB && Notice.has(ev.target)) ev.target.blur();
+    else if (key === KEY_TAB && isAtEnd(ev.shiftKey)) {
+      const own = Notice.first(ev.shiftKey);
+      if (own) {
+        ev.preventDefault();
+        own.focus();
+        return;
+      }
     }
     if (ev.target instanceof HTMLButtonElement && mirrorRoot.contains(ev.target) && (key === KEY_ENTER || key === KEY_SPACE)) return;
     const modifiers = (ev.shiftKey ? MODIFIER_SHIFT : 0) |

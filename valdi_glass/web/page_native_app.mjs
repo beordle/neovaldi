@@ -2,12 +2,14 @@
 // module of its own, such as a SwiftUI app (valdi_swiftui). The two modules have a memory each;
 // what goes between them is copied here.
 //
-//   loadNativeApp({ mod, rhi }, url, list, extension) -> Promise<app>    `mod` is the engine, not yet initialised, and `rhi`
+//   loadNativeApp({ mod, rhi }, url, list, extension, id) -> Promise<app>    `mod` is the engine, not yet initialised, and `rhi`
 //                          the compositor; `list` names the app's files, empty for none.
 //                          `extension` is a module of the app's own for what its program imports beyond the engine and
 //                          the system, empty for none. Its default export gets { files, text, give, exports }: the app's
 //                          files, a text at an address of the program, `give(text, use)` to lend it one, and what it
 //                          exports; and returns { module: { name: function } }.
+//                          `id` is what the app's files are kept under among those of other apps of this origin (page_kept_files.mjs);
+//                          if empty, that is the folder that the page is in.
 //   app.start(viewport)    initialises the engine for the app and shows it; throws when it cannot
 //   app.beforeFrame(viewport)  tells the app of a new size and has it bring its elements up to date
 
@@ -18,15 +20,18 @@ import { Connection, Device, Site } from './page_device.mjs';
 import { Documents } from './page_documents.mjs';
 import { FileExchange } from './page_exchange.mjs';
 import { MemoryFiles } from './page_files.mjs';
+import { keepFiles } from './page_kept_files.mjs';
 import { Locations } from './page_location.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
 import { Motion, MotionAccess } from './page_motion.mjs';
 import { hasCommandKey, KeyReader, KEY_UP } from './page_native_keys.mjs';
+import { Notice } from './page_notice.mjs';
 import { Notifications } from './page_notifications.mjs';
 import { Photos } from './page_photos.mjs';
 import { Pictures, PictureWork } from './page_pictures.mjs';
 import { Players } from './page_player.mjs';
 import { Recorders } from './page_recorder.mjs';
+import { SCENE, SceneValues, SCENE_VALUES } from './page_scene_values.mjs';
 import { Services } from './page_services.mjs';
 import { Sound } from './page_sound.mjs';
 import { Speech } from './page_speech.mjs';
@@ -40,10 +45,15 @@ const REQUESTS = { activate: 0, escape: 1, increment: 2, decrement: 3, named: 4 
 
 // Where the app lies in its files: what it is delivered with is beside its program.
 const PROGRAM = '/app/app';
-const ENVIRONMENT = { HOME: '/home', TMPDIR: '/tmp', TZ: readersTimeZone() };
+const HOME = '/home', LIBRARY = `${HOME}/Library`;
+/** The folders of an app as Apple documents them: by these names Foundation finds them where they are not its own system's. */
+const CACHES = `${LIBRARY}/Caches`, PREFERENCES = `${LIBRARY}/Preferences`;
+const ENVIRONMENT = { HOME, TMPDIR: '/tmp', TZ: readersTimeZone(), XDG_CACHE_HOME: CACHES, XDG_CONFIG_HOME: PREFERENCES, XDG_DATA_HOME: `${LIBRARY}/Application Support`,
+  // Foundation finds defaults by a name, from where all of them are.
+  SCENE_STORAGE: `${PREFERENCES.replace(/[^/]+/g, '..').slice(1)}${SCENE_VALUES}` };
 
 /** What a Swift module asks of its system: a clock, random numbers, somewhere to write, and files. */
-function wasiImports(memory, files, options) {
+function wasiImports(memory, files, options, environment) {
   const NOT_SUPPORTED = 52;
   const view = () => new DataView(memory().buffer);
   const lines = { 1: '', 2: '' };
@@ -71,7 +81,7 @@ function wasiImports(memory, files, options) {
   const functions = {
     ...onFiles,
     ...stringList('args', [PROGRAM, ...options]),
-    ...stringList('environ', Object.entries(ENVIRONMENT).map(([name, value]) => `${name}=${value}`)),
+    ...stringList('environ', Object.entries(environment).map(([name, value]) => `${name}=${value}`)),
     clock_res_get(clock, out) { view().setBigUint64(out, 1000n, true); return 0; },
     clock_time_get(clock, precision, out) {
       const ms = clock === 0 ? performance.timeOrigin + performance.now() : performance.now();
@@ -191,12 +201,39 @@ export function transfers(app) {
 /** The reader's languages as the browser has them, where an app's Foundation looks for the user's preferences. */
 function writePreferences(files) {
   const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
-  files.write(`${ENVIRONMENT.HOME}/.config/.GlobalPreferences.plist`, utf8.encode(`<?xml version="1.0" encoding="UTF-8"?>
+  const path = `${PREFERENCES}/.GlobalPreferences.plist`;
+  const content = utf8.encode(`<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>AppleLanguages</key><array>${languages.map((language) => `<string>${language}</string>`).join('')}</array>
 <key>AppleLocale</key><string>${languages[0].replaceAll('-', '_')}</string>
 </dict></plist>
-`));
+`);
+  // As it mostly is, also in the files that are kept.
+  try { if (files.read(path).join() === content.join()) return; } catch { /* There is none. */ }
+  // They are the page's to say, also in one that only reads the app's files.
+  files.place(path, content);
+}
+
+const NOTICES = {
+  elsewhere: { zh: '这个 App 已在另一个页面中打开，在这里所做的更改不会保存。', en: 'This app is open in another page. Changes made here are not saved.' },
+  full: { zh: '储存空间不足，最近的更改还没有保存。', en: 'Storage is full. The latest changes are not saved yet.' },
+  left: { zh: '另一个页面已经关闭。重新加载这个页面后，在这里所做的更改才会保存。', en: 'The other page was closed. What you change here is saved once this page is reloaded.' },
+  unopened: { zh: '无法打开这个 App 的文件，在这里所做的更改不会保存。', en: 'The files of this app cannot be opened. Changes made here are not saved.' },
+  failed: { zh: '最近的更改没能保存。', en: 'The latest changes could not be saved.' },
+};
+const RELOAD = { zh: '重新加载', en: 'Reload', run: () => location.reload() };
+/** What earlier pages of the app have left of its files, as they are before it starts. */
+async function restore(files, id) {
+  const notice = new Notice();
+  const kept = await keepFiles(files, {
+    home: HOME, id, caches: CACHES,
+    notify(what) {
+      if (!what) notice.hide();
+      else notice.show(NOTICES[what], [...{ elsewhere: [{ zh: '改在这里使用', en: 'Use Here', run: () => kept.takeOver() }], left: [RELOAD], unopened: [RELOAD] }[what] ?? [], { zh: '好', en: 'OK' }]);
+    },
+  });
+  // They are there before the app starts, as on a device.
+  for (const folder of [`${HOME}/Documents`, PREFERENCES]) files.makeDirectory(folder);
 }
 
 /** What the app is delivered with: `list` is the address of a JSON list of files, each by its path beside the list. */
@@ -218,17 +255,19 @@ async function compile(url) {
   return WebAssembly.compileStreaming(response);
 }
 
-export async function loadNativeApp({ mod, rhi }, url, list, extension) {
+/** What an app has in its user defaults comes into their files this many milliseconds after it did something. */
+const SETTLES_AFTER = 500;
+
+export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
   let app;
   const files = new MemoryFiles();
   files.write(PROGRAM, new Uint8Array(0));
-  // Where Foundation looks for an app's documents and caches: they are there before the app starts, as on a device.
-  for (const folder of ['Documents', '.cache']) files.makeDirectory(`${ENVIRONMENT.HOME}/${folder}`);
-  writePreferences(files);
   for (const name of timeZoneNames()) files.provide(`/usr/share/zoneinfo/${name}`, () => timeZoneFile(name));
-  const coming = Promise.all([compile(url), list && deliver(list, files)]);
+  const name = id || new URL('.', document.baseURI).pathname;
+  const scene = new SceneValues(files, name);
+  const coming = Promise.all([compile(url), list && deliver(list, files), restore(files, name)]);
   // A test starts the app with options and with files of its own, and can take over what the app keeps.
-  if (window.__neovaldiHooks) window.__neovaldiHooks.appKept = () => files.list(ENVIRONMENT.HOME).map((path) => [path, files.read(path)]);
+  if (window.__neovaldiHooks) window.__neovaldiHooks.appKept = () => [HOME, SCENE].flatMap((folder) => files.list(folder)).map((path) => [path, files.read(path)]);
   const { options = [], contents = {} } = window.__neovaldiHooks?.appLaunch ?? {};
   const bytes = (at, size) => new Uint8Array(app.memory.buffer, at, size);
   const text = (at, size) => new TextDecoder().decode(bytes(at, size));
@@ -323,21 +362,35 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   const turns = new MessageChannel();
   let turn = 0;
   let turnTimer;
-  turns.port1.onmessage = ({ data }) => { if (data === turn) app.web_tasks_run(); };
+  const runTasks = () => {
+    app.web_tasks_run();
+    settleSoon();
+  };
+  // Foundation writes user defaults when it is told to, which Apple's does by itself soon after a change. It has no word for that there was one.
+  let settling;
+  const settle = () => {
+    clearTimeout(settling);
+    settling = undefined;
+    app.swiftui_settle();
+    scene.keep();
+  };
+  const settleSoon = () => { settling ??= setTimeout(settle, SETTLES_AFTER); };
+  turns.port1.onmessage = ({ data }) => { if (data === turn) runTasks(); };
   const system = {
     ...transfers(() => app),
     wake(milliseconds) {
       const number = ++turn;
       clearTimeout(turnTimer);
       if (milliseconds < 1) turns.port2.postMessage(number);
-      else turnTimer = setTimeout(() => { if (number === turn) app.web_tasks_run(); }, Math.min(milliseconds, 0x7fffffff));
+      else turnTimer = setTimeout(() => { if (number === turn) runTasks(); }, Math.min(milliseconds, 0x7fffffff));
     },
   };
 
-  const wasi = wasiImports(() => app.memory, files, options);
+  const wasi = wasiImports(() => app.memory, files, options, ENVIRONMENT);
   // The browser takes a moment to say what it knows. It has that while the app comes, which mostly takes longer.
   const [[module]] = await Promise.all([coming, services.prepare()]);
-  for (const [path, content] of Object.entries(contents)) files.write(path, Uint8Array.from(atob(content), (letter) => letter.charCodeAt(0)));
+  writePreferences(files);
+  for (const [path, content] of Object.entries(contents)) files.place(path, Uint8Array.from(atob(content), (letter) => letter.charCodeAt(0)));
   const imports = { neovaldi: engine, web_system: system, wasi_snapshot_preview1: {} };
   for (const { module: from, name } of WebAssembly.Module.imports(module)) {
     if (from === 'wasi_snapshot_preview1') imports[from][name] = wasi[name];
@@ -354,7 +407,10 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     const content = typeof lent === 'string' ? utf8.encode(lent) : lent;
     const at = app.swiftui_alloc(content.length);
     bytes(at, content.length).set(content);
-    try { return use(at, content.length); } finally { app.swiftui_free(at); }
+    try { return use(at, content.length); } finally {
+      app.swiftui_free(at);
+      settleSoon();
+    }
   }
   const perform = (element, request, index = 0) => app.swiftui_perform(element, request, index) !== 0;
   mod.nativeApp = {
@@ -423,7 +479,10 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
       dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
       for (const query of wishes.flat()) query.addEventListener('change', tellWishes);
       // The user may copy something else here, and anywhere else.
-      document.addEventListener('visibilitychange', () => app.swiftui_set_active(document.hidden ? 0 : 1));
+      document.addEventListener('visibilitychange', () => {
+        app.swiftui_set_active(document.hidden ? 0 : 1);
+        settle();
+      });
       // A file dropped on the page is opened by the app, as one that it is started with.
       document.addEventListener('dragover', (event) => event.preventDefault());
       document.addEventListener('drop', async (event) => {
@@ -438,6 +497,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
       if (!updateAsked) return;
       updateAsked = false;
       app.swiftui_update();
+      settleSoon();
     },
   };
 }
