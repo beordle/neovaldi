@@ -101,10 +101,11 @@ private final class ControllerCarrier<V: UIViewControllerRepresentable>: Carrier
     func dismantle() { V.dismantleUIViewController(made, coordinator: context.coordinator) }
 }
 
-private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where C.V == V {
+private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V>, HostsViews where C.V == V {
     private var carrier: C?
     private var item: UIViewItem!
     private var properties = PropertyStorage()
+    let hostedViews = HostedViews()
 
     init(_ view: V, _ context: _NodeContext, _: C.Type) {
         super.init(view, context)
@@ -117,12 +118,12 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where 
     private func show() {
         properties.install(in: &view, of: self)
         UIViewItem.answer(for: self)
-        if let carrier { carrier.update(view, environment) } else {
+        if let carrier { item.updating { carrier.update(view, environment) } } else {
             let made = C(view, environment)
             carrier = made
             item = UIViewItem(self, made.shown) { [unowned self] in made.size(self.view, $0) }
             UIDisplay._setShown(made.shown, true)
-            made.update(view, environment)
+            item.updating { made.update(view, environment) }
             made.setShown(isShown)
             // A tab that is away is there, and is not.
             graph.watchLayouts { [weak self] in
@@ -134,6 +135,7 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where 
     }
     override func unmount() {
         super.unmount()
+        hostedViews.leave(self)
         properties.unmount()
         guard let carrier else { return }
         carrier.setShown(false)
@@ -154,10 +156,24 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where 
         (self.node, self.view, self.size) = (node, view, size)
         super.init(node.graph)
         view._onChange = { [weak self] in
-            guard let self, !isShowing else { return }
-            graph.liveLayoutChanged()
+            guard let self else { return }
+            guard isShowing || isUpdating else { return graph.liveLayoutChanged() }
+            // What is changed in the middle of an update is drawn with that, and gets there as the change says.
+            let change = Transaction.current
+            guard change.animation != nil, !change.isLike(own ?? Transaction()) else { return }
+            own = change
+            graph.wait(for: change.completions)
         }
     }
+    /// While the app brings it up to date, and with what it animated then or while it was laid out.
+    private var isUpdating = false, own: Transaction?
+    func updating(_ body: () -> Void) {
+        let was = isUpdating
+        isUpdating = true
+        defer { isUpdating = was }
+        body()
+    }
+    private var lastFrame: CGRect?
     /// Where a view asks how large what it writes is, which it may before it is anywhere.
     private static weak var asked: _ViewNode?
     static func answer(for node: _ViewNode) {
@@ -181,7 +197,11 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where 
 
     /// The nodes of the SwiftUI views that stand in the views.
     var hosted: [_ViewNode] {
-        func find(_ view: UIView) -> [_ViewNode] { (view._host as? HostedView ?? (view._host as? ContentsHost)?.hosted)?.node.map { [$0] } ?? view.subviews.flatMap(find) }
+        // One that shows something itself has others in it all the same.
+        func find(_ view: UIView) -> [_ViewNode] {
+            let node = (view._host as? HostedView ?? (view._host as? ContentsHost)?.hosted)?.node
+            return (node?.parent === self.node ? [node!] : []) + view.subviews.flatMap(find)
+        }
         return find(view)
     }
     /// The size of its fonts, as the views were told of it.
@@ -224,8 +244,13 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where 
             }
             if view.frame.size != frame.size { view.frame = CGRect(origin: .zero, size: frame.size) }
             view.layoutIfNeeded()
+            let outer = pass.transaction, inside = own ?? outer
+            // Where the view stands is for the views around it to say, and goes as they do.
+            if let own, outer.animation == nil, lastFrame == nil || lastFrame == frame { pass.transaction = own }
+            (own, lastFrame) = (nil, frame)
+            defer { pass.transaction = outer }
             var shown: [ObjectIdentifier: HostedView] = [:]
-            show(view, frame, &pass, &shown, handlers: ["onTouch": { [weak self] event in
+            show(view, frame, &pass, &shown, inside, handlers: ["onTouch": { [weak self] event in
                 guard let self else { return }
                 let phase: _Touches.Phase = switch event.state { case 0: .began; case 2: .ended; default: .changed }
                 press(phase, event.locations)
@@ -259,7 +284,7 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where 
         find(view, point)
     }
 
-    private func show(_ view: UIView, _ frame: CGRect, _ pass: inout RenderPass, _ shown: inout [ObjectIdentifier: HostedView], handlers: [String: Element.Handler] = [:]) {
+    private func show(_ view: UIView, _ frame: CGRect, _ pass: inout RenderPass, _ shown: inout [ObjectIdentifier: HostedView], _ transaction: Transaction? = nil, handlers: [String: Element.Handler] = [:]) {
         guard !view.isHidden else { return }
         let id = ObjectIdentifier(view), radii = view._radii
         var attributes: [String: AttributeValue] = ["opacity": .number(Double(view.alpha))]
@@ -273,6 +298,7 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where 
         }
         if view.layer.masksToBounds { attributes["slowClipping"] = .bool(true) }
         pass.add(elementID("view \(id)"), "view", frame, attributes, isRightToLeft: false, handlers: handlers) { inside in
+            if let transaction { inside.transaction = transaction }
             if let effect = view._effect { show(effect, of: view, frame.size, radii, &inside) }
             if let picture = view._picture {
                 inside.add(elementID("picture \(picture)"), "ExternalTextureView", CGRect(origin: .zero, size: frame.size),

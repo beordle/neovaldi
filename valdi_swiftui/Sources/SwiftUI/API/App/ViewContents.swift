@@ -1,6 +1,23 @@
 import Foundation
 import UIKit
 
+/// The SwiftUI views that stand in the `UIView`s of one place, whether those are still there or were only measured. When that place goes, they go,
+/// whoever keeps the `UIView`s.
+@MainActor final class HostedViews {
+    private struct Known { weak var view: HostedView? }
+    private var all: [ObjectIdentifier: Known] = [:]
+    func add(_ view: HostedView) {
+        if all.count % 64 == 63 { all = all.filter { $0.value.view?.node != nil } }
+        all[ObjectIdentifier(view)] = Known(view: view)
+    }
+    func leave(_ owner: _ViewNode) {
+        for known in all.values { if let view = known.view, view.node?.parent === owner { view.leave() } }
+        all = [:]
+    }
+}
+/// A place in the tree that `UIView`s are shown at.
+@MainActor protocol HostsViews: _ViewNode { var hostedViews: HostedViews { get } }
+
 /// A SwiftUI view that stands in a `UIView`: that of a controller, or what a view of the system draws. It is made once it is known where in
 /// the tree that is, and kept with the `UIView`.
 @MainActor final class HostedView {
@@ -14,6 +31,7 @@ import UIKit
             node?.unmount()
             node = AnyView._makeNode(root, _NodeContext(graph: owner.graph, parent: owner, environment: environment))
             overlap = OverlapItem(owner.graph) { [unowned self] in node?.items ?? [] }
+            (owner as? any HostsViews)?.hostedViews.add(self)
         }
         return overlap!
     }
@@ -33,7 +51,7 @@ import UIKit
 /// What a label or an image view shows, as SwiftUI draws it.
 @MainActor final class ContentsHost {
     let hosted: HostedView
-    private var contents: _ViewContents?, environment: EnvironmentValues?
+    private var contents: _ViewContents?
     init() { hosted = HostedView(AnyView(EmptyView())) }
     static func of(_ view: UIView) -> ContentsHost {
         if let host = view._host as? ContentsHost { return host }
@@ -82,8 +100,7 @@ import UIKit
         if contents != self.contents {
             self.contents = contents
             hosted.become(contents.view(isRightToLeft: isRightToLeft))
-        } else if let known = hosted.known, hosted.node?.parent === owner, let last = self.environment, last.isSame(as: environment) { return known }
-        self.environment = environment
+        } else if let known = hosted.known, let node = hosted.node, node.parent === owner, node.environment.isSame(as: environment) { return known }
         return hosted.item(in: owner, environment)
     }
 
