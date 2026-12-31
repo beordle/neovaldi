@@ -9,18 +9,15 @@
 
 #include "AndroidPlatformServices.hpp"
 #include "valdi_core/cpp/Threading/Thread.hpp"
-#include "valdi_core/cpp/Utils/StringCache.hpp"
-#include "valdi_core/cpp/Utils/ValueFunctionWithCallable.hpp"
-#include "valdi_core/cpp/Utils/ValueMap.hpp"
-#include "valdi_core/cpp/Utils/ValueUtils.hpp"
 #include "valdi_glass/renderer.hpp"
+#include "valdi_glass_host/AppRoot.hpp"
 #include "valdi_glass_host/EngineSession.hpp"
 #include "valdi_glass_host/EngineThreadQueue.hpp"
-#include "valdi_glass_host/GalleryRoot.hpp"
 #include "valdi_glass_host/IHostPlatform.hpp"
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -36,6 +33,7 @@ namespace {
 
 using valdi_glass::android::jstringToUtf8;
 using valdi_glass::android::utf8ToJstring;
+using valdi_glass::host::AppRoot;
 using valdi_glass::host::EngineSession;
 using valdi_glass::host::EngineThreadQueue;
 using valdi_glass::host::IHostPlatform;
@@ -309,7 +307,7 @@ struct AndroidGlassHost {
     std::unique_ptr<EngineSession> session;
     std::unique_ptr<valdi_glass::IGlassRenderer> renderer;
     SurfaceMetrics metrics;
-    std::shared_ptr<std::string> rootJson = std::make_shared<std::string>();
+    std::optional<AppRoot> app;
 
     ~AndroidGlassHost() {
         session.reset();
@@ -342,7 +340,8 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeCreate(
     jobject thiz,
     jobject jSurface,
     jstring jSpvDir,
-    jstring /*jJsBundle*/,
+    jstring jRootComponentPath,
+    jstring jPropertiesJson,
     jint pxW,
     jint pxH,
     jfloat density) {
@@ -376,10 +375,17 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeCreate(
     }
 
     host->platform = std::make_shared<AndroidHostPlatform>(jvm, globalView, viewCls);
-    host->session = EngineSession::create(
-        host->platform,
-        valdi_glass::host::galleryRootSpec("NeoValdi Android"),
-        host->metrics);
+    std::weak_ptr<AndroidHostPlatform> weakPlatform = host->platform;
+    host->app.emplace(jstringToUtf8(env, jRootComponentPath),
+                      [weakPlatform](const std::string& type, const std::string& value) {
+                          if (auto platform = weakPlatform.lock()) {
+                              platform->emitHostEvent(type, value);
+                          }
+                      });
+    if (!host->app->setPropertiesJson(jstringToUtf8(env, jPropertiesJson))) {
+        LOGE("The root component's properties are not a JSON object");
+    }
+    host->session = EngineSession::create(host->platform, host->app->spec(), host->metrics);
 
     if (!host->session) {
         LOGE("EngineSession::create failed");
@@ -390,6 +396,20 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeCreate(
     LOGI("Unified EngineSession + Vulkan 1.1 initialized (%.1fx%.1f @ %.2fx)",
          host->metrics.widthPts, host->metrics.heightPts, safeDensity);
     return reinterpret_cast<jlong>(host);
+}
+
+// Returns false for a text that is not a JSON object, which changes nothing.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetPropertiesJson(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jlong handle,
+    jstring jPropertiesJson) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return JNI_FALSE;
+    if (!host->app->setPropertiesJson(jstringToUtf8(env, jPropertiesJson))) return JNI_FALSE;
+    host->applyMetrics();
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -570,232 +590,4 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeDestroy(
     jlong handle) {
     auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
     delete host;
-}
-
-// =============================================================================
-// LightVela Embedded Unified Workbench Host (expo.modules.velaglass.NeoValdiWorkbenchView)
-// =============================================================================
-
-extern "C" JNIEXPORT jlong JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeCreateWorkbench(
-    JNIEnv* env,
-    jobject thiz,
-    jobject jSurface,
-    jstring jSpvDir,
-    jint pxW,
-    jint pxH,
-    jfloat density) {
-    jclass viewCls = env->GetObjectClass(thiz);
-    valdi_glass::android_text_atlas_init_jni(env, viewCls);
-
-    ANativeWindow* window = ANativeWindow_fromSurface(env, jSurface);
-    if (!window) {
-        LOGE("NeoValdiWorkbenchView: ANativeWindow_fromSurface returned null");
-        return 0;
-    }
-
-    JavaVM* jvm = nullptr;
-    env->GetJavaVM(&jvm);
-    jobject globalView = env->NewGlobalRef(thiz);
-
-    const std::string spvDir = jstringToUtf8(env, jSpvDir);
-    const float safeDensity = std::max(1.0f, static_cast<float>(density));
-
-    auto* host = new AndroidGlassHost();
-    host->window = window;
-    host->metrics.density = safeDensity;
-    host->metrics.widthPts = std::max(1.0f, static_cast<float>(pxW) / safeDensity);
-    host->metrics.heightPts = std::max(1.0f, static_cast<float>(pxH) / safeDensity);
-
-    host->renderer = valdi_glass::create_vulkan_renderer(spvDir, static_cast<void*>(window));
-    if (!host->renderer) {
-        LOGE("NeoValdiWorkbenchView: create_vulkan_renderer failed (spvDir=%s)", spvDir.c_str());
-        delete host;
-        return 0;
-    }
-
-    host->platform = std::make_shared<AndroidHostPlatform>(jvm, globalView, viewCls);
-    auto rootJsonPtr = host->rootJson;
-    std::weak_ptr<AndroidHostPlatform> weakPlatform = host->platform;
-
-    auto onEventFn = Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
-        [weakPlatform](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
-            auto p = weakPlatform.lock();
-            if (!p) return Valdi::Value::undefined();
-            auto toPlainString = [](const Valdi::Value& v) -> std::string {
-                if (v.isString()) return v.toStringBox().slowToString();
-                if (v.isNullOrUndefined()) return "";
-                return v.toString();
-            };
-            std::string type = callContext.getParametersSize() > 0 ? toPlainString(callContext.getParameter(0)) : "";
-            std::string val = callContext.getParametersSize() > 1 ? toPlainString(callContext.getParameter(1)) : "";
-            p->emitHostEvent(type, val);
-            return Valdi::Value::undefined();
-        });
-
-    struct CachedAndroidRootVm {
-        std::string lastJson;
-        bool hasLastJson = false;
-        Valdi::Ref<Valdi::ValueMap> parsedMap;
-        valdi_glass::host::SafeArea lastSafeArea{};
-        float lastKeyboardInset = -1.0f;
-        float lastEditingFieldBottom = -1.0f;
-        Valdi::Shared<Valdi::ValueConvertible> cachedVm;
-    };
-    auto vmCache = std::make_shared<CachedAndroidRootVm>();
-    const double initialWidthPts = static_cast<double>(host->metrics.widthPts);
-    const double initialHeightPts = static_cast<double>(host->metrics.heightPts);
-
-    valdi_glass::host::RootSpec spec{
-        Valdi::StringCache::getGlobal().makeString(std::string_view("VelaWorkbenchRoot@vela_model_picker/src/VelaWorkbenchRoot")),
-        [rootJsonPtr, vmCache, initialWidthPts, initialHeightPts, onEventFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
-            struct VM : public Valdi::ValueConvertible {
-                Valdi::Value value;
-                explicit VM(Valdi::Value v) : value(std::move(v)) {}
-                Valdi::Value toValue() override { return value; }
-            };
-            const std::string& curJson = *rootJsonPtr;
-            const bool jsonChanged = !vmCache->hasLastJson || curJson != vmCache->lastJson;
-            const bool insetsChanged =
-                metrics.safeArea.top != vmCache->lastSafeArea.top ||
-                metrics.safeArea.right != vmCache->lastSafeArea.right ||
-                metrics.safeArea.bottom != vmCache->lastSafeArea.bottom ||
-                metrics.safeArea.left != vmCache->lastSafeArea.left ||
-                metrics.keyboardInset != vmCache->lastKeyboardInset ||
-                metrics.editingFieldBottom != vmCache->lastEditingFieldBottom;
-            if (!jsonChanged && !insetsChanged && vmCache->cachedVm != nullptr) {
-                return vmCache->cachedVm;
-            }
-            if (jsonChanged) {
-                vmCache->lastJson = curJson;
-                vmCache->hasLastJson = true;
-                vmCache->parsedMap = nullptr;
-                if (!curJson.empty()) {
-                    auto parsed = Valdi::jsonToValue(std::string_view(curJson));
-                    if (parsed && parsed.value().isMap()) {
-                        vmCache->parsedMap = parsed.value().getMapRef();
-                    }
-                }
-            }
-            auto map = Valdi::makeShared<Valdi::ValueMap>();
-            if (vmCache->parsedMap != nullptr) {
-                for (const auto& entry : *vmCache->parsedMap) {
-                    (*map)[entry.first] = entry.second;
-                }
-            }
-            if (map->find(STRING_LITERAL("platform")) == map->end()) {
-                (*map)[STRING_LITERAL("platform")] = Valdi::Value(STRING_LITERAL("android"));
-            }
-            if (map->find(STRING_LITERAL("initialViewportWidth")) == map->end()) {
-                (*map)[STRING_LITERAL("initialViewportWidth")] = Valdi::Value(initialWidthPts);
-            }
-            if (map->find(STRING_LITERAL("viewportHeight")) == map->end()) {
-                (*map)[STRING_LITERAL("viewportHeight")] = Valdi::Value(initialHeightPts);
-            }
-            if (metrics.safeArea.top > 0.0f) (*map)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(metrics.safeArea.top));
-            if (metrics.safeArea.right > 0.0f) (*map)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(metrics.safeArea.right));
-            if (metrics.safeArea.bottom > 0.0f) (*map)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(metrics.safeArea.bottom));
-            if (metrics.safeArea.left > 0.0f) (*map)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(metrics.safeArea.left));
-            if (metrics.keyboardInset > 0.0f) {
-                (*map)[STRING_LITERAL("keyboardInset")] = Valdi::Value(static_cast<double>(metrics.keyboardInset));
-                (*map)[STRING_LITERAL("keyboardVisible")] = Valdi::Value(true);
-            }
-            (*map)[STRING_LITERAL("editingFieldBottom")] = Valdi::Value(static_cast<double>(metrics.editingFieldBottom));
-            (*map)[STRING_LITERAL("onEvent")] = Valdi::Value(onEventFn);
-            vmCache->lastSafeArea = metrics.safeArea;
-            vmCache->lastKeyboardInset = metrics.keyboardInset;
-            vmCache->lastEditingFieldBottom = metrics.editingFieldBottom;
-            vmCache->cachedVm = Valdi::makeShared<VM>(Valdi::Value(map));
-            return vmCache->cachedVm;
-        },
-    };
-
-    host->session = EngineSession::create(host->platform, std::move(spec), host->metrics);
-    if (!host->session) {
-        LOGE("NeoValdiWorkbenchView: EngineSession::create failed");
-        delete host;
-        return 0;
-    }
-
-    LOGI("LightVela unified NeoValdi Vulkan workbench initialized (%.1fx%.1f @ %.2fx)",
-         host->metrics.widthPts, host->metrics.heightPts, safeDensity);
-    return reinterpret_cast<jlong>(host);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeSetRootJson(
-    JNIEnv* env,
-    jobject /*thiz*/,
-    jlong handle,
-    jstring jRootJson) {
-    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
-    if (!host || !host->session) return;
-    *host->rootJson = jstringToUtf8(env, jRootJson);
-    host->applyMetrics();
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeResize(
-    JNIEnv* env, jobject thiz, jlong handle, jint pxW, jint pxH, jfloat density) {
-    Java_com_valdiglass_ValdiGlassSurfaceView_nativeResize(env, thiz, handle, pxW, pxH, density);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeSetSafeArea(
-    JNIEnv* env, jobject thiz, jlong handle, jint pxTop, jint pxRight, jint pxBottom, jint pxLeft) {
-    Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetSafeArea(env, thiz, handle, pxTop, pxRight, pxBottom, pxLeft);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeSetKeyboardInset(
-    JNIEnv* env, jobject thiz, jlong handle, jint pxBottom) {
-    Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetKeyboardInset(env, thiz, handle, pxBottom);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeSetReducedMotion(
-    JNIEnv* env, jobject thiz, jlong handle, jboolean reduced) {
-    Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetReducedMotion(env, thiz, handle, reduced);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeTouch(
-    JNIEnv* env, jobject thiz, jlong handle, jint action, jfloat pxX, jfloat pxY, jlong eventTimeMs) {
-    Java_com_valdiglass_ValdiGlassSurfaceView_nativeTouch(env, thiz, handle, action, pxX, pxY, eventTimeMs);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeTextInputUpdate(
-    JNIEnv* env, jobject thiz, jlong handle, jstring jText, jint selStart, jint selEnd, jint compStart, jint compEnd) {
-    Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputUpdate(env, thiz, handle, jText, selStart, selEnd, compStart, compEnd);
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeTextInputCommit(
-    JNIEnv* env, jobject thiz, jlong handle) {
-    return Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputCommit(env, thiz, handle);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeTextInputCancel(
-    JNIEnv* env, jobject thiz, jlong handle) {
-    Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputCancel(env, thiz, handle);
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeRenderFrame(
-    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat /*dtSec*/) {
-    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
-    if (!host || !host->session || !host->renderer) return JNI_FALSE;
-    auto frame = host->session->stepAndBuild();
-    if (frame.changed && frame.scene && frame.atlas) {
-        host->renderer->render_to_surface(*frame.scene, *frame.atlas, 0.0);
-    }
-    return (frame.changed || host->session->needsFrame()) ? JNI_TRUE : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeDestroy(
-    JNIEnv* env, jobject thiz, jlong handle) {
-    Java_com_valdiglass_ValdiGlassSurfaceView_nativeDestroy(env, thiz, handle);
 }

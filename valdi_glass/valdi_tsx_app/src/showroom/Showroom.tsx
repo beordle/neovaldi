@@ -12,9 +12,9 @@ import { MaterialsScreen } from '../materials/MaterialsScreen';
 import { SitesScreen } from '../sites/SitesScreen';
 import { StickersScreen } from '../stickers/StickersScreen';
 import { TreasuresScreen } from '../treasures/TreasuresScreen';
+import { isCompactWidth } from '../gallery/LayoutInsets';
 import { TahoeGlassApp, TahoeGlassViewModel } from '../TahoeGlassApp';
 import { WallScreen } from '../wall/WallScreen';
-import { WorkbenchScreen } from '../workbench/WorkbenchScreen';
 import { ShowroomName, showroomNamed } from './Showrooms';
 import { ShowroomSwitcher } from './ShowroomSwitcher';
 
@@ -26,7 +26,10 @@ export interface ShowroomViewModel {
   /** The screen to begin with, by its name in `Showrooms.ts`; the gallery without one. */
   screen?: string;
   title?: string;
+  /** The phone layout or the desktop one; without it the width of the surface decides. */
   compact?: boolean;
+  /** The width of the surface, in points. */
+  viewportWidth?: number;
   safeAreaTop?: number;
   safeAreaRight?: number;
   safeAreaBottom?: number;
@@ -66,8 +69,14 @@ export class Showroom extends StatefulComponent<ShowroomViewModel, ShowroomState
     </view>;
   }
 
+  /** What the screens go by. The width is not in it, so that one which changes nothing for them renders none of them. */
+  private screenViewModel(): TahoeGlassViewModel {
+    const { screen: _screen, viewportWidth, compact, ...host } = this.viewModel ?? {};
+    return { ...host, compact: compact ?? isCompactWidth(viewportWidth) };
+  }
+
   private renderScreen(screen: ShowroomName): void {
-    const host: TahoeGlassViewModel = this.viewModel ?? {};
+    const host = this.screenViewModel();
     switch (screen) {
       case '':
         <TahoeGlassApp key="gallery" {...host} />;
@@ -110,9 +119,6 @@ export class Showroom extends StatefulComponent<ShowroomViewModel, ShowroomState
         return;
       case 'treasures':
         <TreasuresScreen key="treasures" {...host} />;
-        return;
-      case 'workbench':
-        <WorkbenchScreen key="workbench" {...host} />;
     }
   }
 }

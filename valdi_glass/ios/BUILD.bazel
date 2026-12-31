@@ -1,9 +1,19 @@
-load("@build_bazel_rules_apple//apple:apple.bzl", "apple_xcframework")
 load("@rules_cc//cc:defs.bzl", "objc_library")
+
+# What neovaldi_xcframework puts into every framework. The metallib is built on a Mac by
+# tools/compile_shaders.mjs and copied here; it is not in the repository.
+exports_files([
+    "NeoValdi.exp",
+    "NeoValdiMetalView.h",
+    "valdi_glass_ios.metallib",
+])
 
 # Unified single-framebuffer iOS Metal host for NeoValdi (`valdi_glass`).
 # Pairs `EngineSession` + `IHostPlatform` with `valdi_glass_apple` (Metal RHI)
 # so iOS, Android, macOS, and Web share one engine and one WGSL shader SSOT.
+#
+# It knows no app: an app builds the framework it ships, with its own modules in it, by
+# neovaldi_xcframework (neovaldi_xcframework.bzl).
 objc_library(
     name = "neovaldi_ios_host",
     srcs = [
@@ -35,36 +45,8 @@ objc_library(
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_apple",
         "//valdi_glass:valdi_glass_renderer",
+        "//valdi_glass/host:app_root",
         "//valdi_glass/host:engine_thread_queue",
         "//valdi_glass/host:host_core",
-        "//valdi_glass/valdi_backend:gallery_root",
-        "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
-        "//apps/vela_model_picker:vela_model_picker_embedded",
     ],
-)
-
-apple_xcframework(
-    name = "NeoValdi",
-    bundle_id = "com.neovaldi.framework",
-    bundle_name = "NeoValdi",
-    data = ["valdi_glass_ios.metallib"],
-    families_required = {
-        "ios": [
-            "iphone",
-            "ipad",
-        ],
-    },
-    infoplists = [
-        "@valdi//bzl/valdi:Info.plist",
-    ],
-    ios = {
-        "device": ["arm64"],
-    },
-    minimum_os_versions = {
-        "ios": "16.0",
-    },
-    public_hdrs = ["NeoValdiMetalView.h"],
-    exported_symbols_lists = ["NeoValdi.exp"],
-    visibility = ["//visibility:public"],
-    deps = [":neovaldi_ios_host"],
 )

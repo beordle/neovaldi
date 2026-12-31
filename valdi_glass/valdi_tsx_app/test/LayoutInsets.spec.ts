@@ -1,6 +1,6 @@
 import { hangFrom } from 'glass_kit/src/GlassAnchor';
 import 'jasmine/src/jasmine';
-import { DOCK_HEIGHT, anchoredMenuBounds, computeLayoutInsets } from 'valdi_tsx_app/src/gallery/LayoutInsets';
+import { COMPACT_MAX_WIDTH, DOCK_HEIGHT, anchoredMenuBounds, computeLayoutInsets, isCompactWidth } from 'valdi_tsx_app/src/gallery/LayoutInsets';
 
 // A phone: 393 by 852, nothing covered at the bottom, so the dock sits 18 points above the edge.
 const INSETS = computeLayoutInsets(0, 0, 0, 0);
@@ -31,5 +31,13 @@ describe('the area an anchored menu stays on', () => {
   it('keeps the side margin and the insets beside it', () => {
     const bounds = anchoredMenuBounds(computeLayoutInsets(0, 0, 44, 0), SCREEN.width, SCREEN.height, true);
     expect(bounds.side).toBe(16 + 44);
+  });
+});
+
+describe('the layout a width gets', () => {
+  it('is the phone one below the narrowest the desktop one has room in', () => {
+    expect(isCompactWidth(393)).toBe(true);
+    expect(isCompactWidth(COMPACT_MAX_WIDTH - 1)).toBe(true);
+    expect(isCompactWidth(COMPACT_MAX_WIDTH)).toBe(false);
   });
 });
