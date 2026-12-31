@@ -1,8 +1,8 @@
 // The page's script: puts the engine on the canvas and connects it to the browser.
 //
 //   start({ showFailure, screen, home, app }) -> Promise
-//     resolves once the engine runs, rejects with why it could not start. `showFailure(text)`
-//     is how the page says that it has stopped; index.html owns it, and calls start. `screen`
+//     resolves once the engine runs, rejects with why it could not start. `showFailure(text, reason)`
+//     is how the page says that it has stopped, and why; index.html owns it, and calls start. `screen`
 //     names what is shown (Showrooms.ts); the gallery unless given. `app` is the address of a
 //     module that builds what is shown itself (page_native_app.mjs), in place of a screen.
 //
@@ -111,9 +111,9 @@ async function boot(showFailure, screen, home, app) {
     beforeStep: nativeApp ? () => nativeApp.beforeFrame(viewport) : undefined,
     // The engine is gone and the canvas keeps its last picture. The page says so, and input
     // no longer reaches the canvas, whose handlers would call the engine.
-    onEngineStopped() {
+    onEngineStopped(reason) {
       canvas.style.pointerEvents = 'none';
-      showFailure('NeoValdi 已停止运行，请重新加载页面');
+      showFailure(`${document.title} 已停止运行，请重新加载页面`, reason);
     },
   });
 }

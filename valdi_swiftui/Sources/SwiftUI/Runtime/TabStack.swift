@@ -147,8 +147,8 @@ struct TabStack<Content: View>: ContainerView {
         var environment = node.environment
         environment.colorScheme = look?.colorScheme ?? environment.colorScheme
         let isAbove = environment.horizontalSizeClass == .regular, searches = !isAbove && chosen.tabTraits.role?.isSearch == true
-        // From the edge of the window: the bar lies partly beside the safe area.
-        let window = pass.safeArea?.outer ?? frame, end = isAbove ? max(window.minY, frame.minY - margin / 2) : max(window.maxY - margin, frame.maxY - margin)
+        // From the edge of what can be seen of the window: the bar lies partly beside the safe area.
+        let window = pass.safeArea?.outer ?? frame, end = isAbove ? max(window.minY, frame.minY - margin / 2) : max(window.maxY - graph.coveredBottom, frame.maxY) - margin
         let extra = environment.tabAccessory == nil ? 0 : small + gap
         func show(_ takesBar: Bool) -> CGFloat {
             let taken = takesBar || chosen.barTraits.hidesTabBar == true ? 0 : isAbove ? height + margin / 2 : max(frame.maxY - end + height, 0), low = taken == 0 ? 0 : extra

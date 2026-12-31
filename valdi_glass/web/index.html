@@ -142,7 +142,8 @@
       pointer-events: none;
     }
     /* Shown with a failure: a reload is the way out of every one of them. */
-    #reload {
+    #copy-reason { margin-top: 48px; }
+    #reload, #copy-reason {
       position: absolute;
       left: 50%;
       top: calc(50% + 28px);
@@ -182,6 +183,7 @@
   <div id="safe-area-probe"></div>
   <div id="status">正在加载 NeoValdi…</div>
   <button id="reload" type="button" hidden>重新加载</button>
+  <button id="copy-reason" type="button" hidden>复制错误信息</button>
   <!-- Own the keyboard, the input method and the edit menu for the engine's focused text field: the
        first for one line, the second for text with several -->
   <input id="text-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
@@ -202,9 +204,28 @@
     const buildDir = build === 'dev' ? './' : `./b/${build}/`;
     const statusEl = document.getElementById('status');
     const reloadEl = document.getElementById('reload');
+    const copyEl = document.getElementById('copy-reason');
     reloadEl.addEventListener('click', () => location.reload());
 
-    function showFailure(text) {
+    // What was logged before a failure often says more than the failure itself: an app writes there why it ends.
+    const logged = [], log = console.error;
+    console.error = (...parts) => {
+      logged.push(parts.map((part) => part?.stack ? `${part}\n${part.stack}` : String(part)).join(' '));
+      if (logged.length > 20) logged.shift();
+      log.apply(console, parts);
+    };
+
+    function showFailure(text, reason) {
+      const report = [document.title, `build ${build}`, navigator.userAgent, reason?.stack ? `${reason}\n${reason.stack}` : String(reason), ...logged].join('\n');
+      copyEl.hidden = false;
+      copyEl.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(report);
+          copyEl.textContent = '已复制';
+        } catch {
+          prompt('错误信息', report);
+        }
+      };
       statusEl.hidden = false;
       statusEl.style.color = '#fca5a5';
       statusEl.textContent = text;
@@ -241,7 +262,7 @@
         location.reload();
         return;
       }
-      showFailure(`启动失败: ${err && err.message ? err.message : err}`);
+      showFailure(`启动失败: ${err && err.message ? err.message : err}`, err);
     }
 
     const home = document.querySelector('meta[name="neovaldi-screen"]').content;

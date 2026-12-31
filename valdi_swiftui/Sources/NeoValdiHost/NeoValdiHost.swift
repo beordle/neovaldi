@@ -148,12 +148,12 @@ public func swiftuiRendererWasReset() { MainActor.assumeIsolated { UIDisplay._re
 public func swiftuiRedraw() { MainActor.assumeIsolated { UIDisplay._redraw() } }
 
 @_expose(wasm, "swiftui_resize") @_cdecl("swiftui_resize")
-public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float) {
+public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float, _ coveredBottom: Float) {
     MainActor.assumeIsolated {
         Host.backend.forgetMeasures()
         UIDisplay._redraw()
         Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)),
-                             safeArea: EdgeInsets(top: CGFloat(top), leading: CGFloat(left), bottom: CGFloat(bottom), trailing: CGFloat(right)), displayScale: CGFloat(scale))
+                             safeArea: EdgeInsets(top: CGFloat(top), leading: CGFloat(left), bottom: CGFloat(bottom), trailing: CGFloat(right)), coveredBottom: CGFloat(coveredBottom), displayScale: CGFloat(scale))
     }
 }
 
