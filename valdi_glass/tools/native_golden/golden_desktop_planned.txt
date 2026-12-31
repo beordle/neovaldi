@@ -11,7 +11,7 @@ d2_overlay_lens_on_dock executed steps=23 draws=8 captures=2 blur_passes=6 jfa_f
 e_overlay_vibrant_only 720x1280 mean=93.47,98.84,116.65 hash=fe2d43c0d231020a
 e_overlay_vibrant_only executed steps=18 draws=3 captures=2 blur_passes=6 jfa_fields=0 scene_passes=2 background=drawn
 e_overlay_vibrant_glass_far 720x1280 mean=94.08,99.41,117.17 hash=226e43e71e6e3a40
-e_overlay_vibrant_glass_far executed steps=20 draws=5 captures=2 blur_passes=6 jfa_fields=0 scene_passes=2 background=drawn
+e_overlay_vibrant_glass_far executed steps=27 draws=5 captures=3 blur_passes=9 jfa_fields=0 scene_passes=2 background=drawn
 e_overlay_vibrant_glass_near 720x1280 mean=93.47,98.83,116.65 hash=83f4f6cc9c1a9822
 e_overlay_vibrant_glass_near executed steps=20 draws=5 captures=2 blur_passes=6 jfa_fields=0 scene_passes=2 background=drawn
 f_jfa_two_glyphs 720x1280 mean=146.06,116.89,169.46 hash=7ff5a6fdea2aba58
@@ -105,12 +105,12 @@ o_seq_lens_crosses.f8_y40_same 720x1280 mean=179.56,174.74,194.01 hash=3796b0e23
 o_seq_lens_crosses.f8_y40_same executed steps=12 draws=3 captures=1 blur_passes=3 jfa_fields=0 scene_passes=2 background=kept
 o_seq_lens_crosses.f8_y40_same retained-vs-fresh identical
 p_seq_lens_moves_dock_stays.f1_y60 720x1280 mean=179.42,172.79,192.56 hash=e0438ad047c3b780
-p_seq_lens_moves_dock_stays.f1_y60 executed steps=23 draws=8 captures=2 blur_passes=6 jfa_fields=0 scene_passes=3 background=drawn
+p_seq_lens_moves_dock_stays.f1_y60 executed steps=30 draws=8 captures=3 blur_passes=9 jfa_fields=0 scene_passes=3 background=drawn
 p_seq_lens_moves_dock_stays.f2_y180 720x1280 mean=179.48,172.74,192.63 hash=8e0a8d81525046ac
-p_seq_lens_moves_dock_stays.f2_y180 executed steps=15 draws=6 captures=1 blur_passes=3 jfa_fields=0 scene_passes=2 background=kept
+p_seq_lens_moves_dock_stays.f2_y180 executed steps=22 draws=6 captures=2 blur_passes=6 jfa_fields=0 scene_passes=2 background=kept
 p_seq_lens_moves_dock_stays.f2_y180 retained-vs-fresh identical
 p_seq_lens_moves_dock_stays.f3_y300 720x1280 mean=179.45,172.74,192.57 hash=6404a47e3503a8ab
-p_seq_lens_moves_dock_stays.f3_y300 executed steps=15 draws=6 captures=1 blur_passes=3 jfa_fields=0 scene_passes=2 background=kept
+p_seq_lens_moves_dock_stays.f3_y300 executed steps=22 draws=6 captures=2 blur_passes=6 jfa_fields=0 scene_passes=2 background=kept
 p_seq_lens_moves_dock_stays.f3_y300 retained-vs-fresh identical
 p_seq_lens_moves_dock_stays.f4_y420_near_dock 720x1280 mean=179.35,172.83,192.48 hash=7c19b9b10915a4db
 p_seq_lens_moves_dock_stays.f4_y420_near_dock executed steps=15 draws=6 captures=1 blur_passes=3 jfa_fields=0 scene_passes=2 background=kept

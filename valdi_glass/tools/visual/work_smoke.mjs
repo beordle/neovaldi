@@ -14,12 +14,13 @@ const [baseUrl = 'http://localhost:8792'] = process.argv.slice(2);
 const PAGES = ['', 'screen=console', 'screen=liquid', 'screen=play', 'screen=ice', 'screen=light', 'screen=wall', 'screen=sites'];
 /** The most in any one frame of a scroll, but for one that works out the shape of a glass. */
 const BUDGET = {
-  // One for the content, one for what floats over it, five of blur, one to the canvas. And one more
-  // when only part of the page is drawn again: what is under its glass has to be there, and
-  // captured, before the rest of that part. The frame draws less for it, not more.
-  passes: 9,
-  captures: 1,
-  blurPasses: 5,
+  // One for the content, one for what floats over it, one to the canvas. And five of blur for each
+  // rectangle that glass reads: at most three, since the planner takes apart only what is dearer whole.
+  passes: 18,
+  // What is captured for glass, and what all the passes that blur it draw, in areas of the screen.
+  // Their number says little: two bars captured apart are twice the passes and a third of the area.
+  capturedScreens: 0.6,
+  blurredScreens: 0.45,
   // The rectangles, letters and glasses of a frame, sent anew for each.
   instanceKB: 30,
 };
@@ -27,7 +28,7 @@ const BUDGET = {
 const BUDGET_OF = {
   // The site that comes to the middle rises over its neighbours: glass over glass, which has to see
   // them, so what is beneath it is captured and blurred once more.
-  'screen=sites': { passes: 14, captures: 2, blurPasses: 10 },
+  'screen=sites': { passes: 19, capturedScreens: 1.35, blurredScreens: 0.9 },
 };
 /**
  * How often the shape of a glass that is no rounded box may be worked out in the two scrolls: nine
@@ -59,9 +60,11 @@ async function count({ framesToRest }) {
 
   let work;
   const texture = (w, h) => ({ w, h });
+  const area = rect => Math.max(0, rect.x1 - rect.x0) * Math.max(0, rect.y1 - rect.y0);
+  const screen = compositor.rtW * compositor.rtH;
   compositor.device = {
     ready: true,
-    createTarget: texture,
+    createTarget: (w, h, { levels = 1 }) => ({ w, h, levels }),
     createTexture: texture,
     destroyTexture() {},
     writeTexture() {},
@@ -75,11 +78,18 @@ async function count({ framesToRest }) {
     setScissor() {},
     draw() {},
     endPass() {},
-    copy() {},
+    copy(from, fromLevel, to, toLevel, rect) {
+      if (to.levels > 1 && toLevel === 0) work.capturedScreens += area(rect) / screen;
+    },
     present: () => void work.passes++,
     submit() {},
   };
   compositor._createResources();
+  const runBlurPass = compositor._runBlurPass;
+  compositor._runBlurPass = function (program, from, to, offset, rect) {
+    work.blurredScreens += area(rect) / screen;
+    runBlurPass.call(this, program, from, to, offset, rect);
+  };
   engine._neovaldi_invalidate_presentation();
 
   const frame = async () => {
@@ -87,12 +97,10 @@ async function count({ framesToRest }) {
     const due = timers.filter(timer => timer.at <= now).sort((a, b) => a.at - b.at);
     timers = timers.filter(timer => !due.includes(timer));
     due.forEach(timer => timer.run());
-    work = { passes: 0, captures: 0, blurPasses: 0, instanceKB: 0 };
+    work = { passes: 0, capturedScreens: 0, blurredScreens: 0, instanceKB: 0 };
     const drawn = engine._neovaldi_step_frame(FRAME_MS / 1000) !== 0;
     if (drawn) {
       compositor.renderWasmScene(engine, engine._neovaldi_get_header_ptr());
-      work.captures = compositor.lastPlan.captures;
-      work.blurPasses = compositor.lastPlan.blurPasses;
     }
     await new Promise(done => wait(done, 0));
     return drawn ? work : undefined;
@@ -129,6 +137,7 @@ async function count({ framesToRest }) {
   return result;
 }
 
+const shown = amount => String(Number(amount.toFixed(2)));
 const failures = [];
 const browser = await launchBrowser();
 for (const query of PAGES) {
@@ -140,9 +149,9 @@ for (const query of PAGES) {
     atRest > 0 && `${atRest} of 120 frames drawn at rest`,
     afterwards > 0 && `${afterwards} frames still drawn ${FRAMES_TO_REST} after a scroll`,
     shapes > MOST_SHAPES && `${shapes} shapes worked out, over ${MOST_SHAPES}`,
-    ...Object.keys(budget).map(what => most[what] > budget[what] && `${most[what].toFixed(0)} ${what} in a frame, over ${budget[what]}`),
+    ...Object.keys(budget).map(what => most[what] > budget[what] && `${shown(most[what])} ${what} in a frame, over ${budget[what]}`),
   ].filter(Boolean);
-  const measured = Object.entries(most).map(([what, amount]) => `${amount.toFixed(0)} ${what}`).join(', ');
+  const measured = Object.entries(most).map(([what, amount]) => `${shown(amount)} ${what}`).join(', ');
   console.log(wrong.length === 0 ? 'ok  ' : 'FAIL', name, `at rest ${atRest}, scroll drew ${scrolled} frames and ${shapes} shapes, at most: ${measured || 'nothing'}`, wrong.join('; '));
   failures.push(...wrong);
   await session.close();
