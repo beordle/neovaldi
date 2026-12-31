@@ -35,19 +35,25 @@ async function prepare(page) {
   // Ten calls, as it is otherwise, do not say who began what crashed.
   await page.addInitScript(() => { Error.stackTraceLimit = 60; });
   watchForACrash(page);
+  await page.addInitScript(values => { for (const [name, value] of Object.entries(values)) sessionStorage.setItem(name, value); }, ofTheWindow);
   await allowServers(page);
 }
 let session;
+/** What the window has, which a device brings back with the app, and a browser with the tab. */
+let ofTheWindow = {};
 /** Fails once the app has crashed. Nothing it is asked for after that would ever be done. */
 let crash;
 function watchForACrash(page) {
-  crash = new Promise((_, reject) => page.on('console', message => {
-    if (message.text().startsWith('Engine stopped')) reject(new Error(`The app crashed: ${message.text().split('\n', 60).join('\n')}`));
-  }));
+  crash = new Promise((_, reject) => {
+    page.on('console', message => {
+      if (message.text().startsWith('Engine stopped')) reject(new Error(`The app crashed: ${message.text().split('\n', 60).join('\n')}`));
+    });
+    page.on('crash', () => reject(new Error('The app crashed, and its page with it')));
+  });
   crash.catch(() => {});
 }
-/** What the app that ran last had in its home, by path, in base64: a device keeps it for the next launch. */
-let kept = {};
+/** The device: what the app keeps is there for its next launch, as the browser keeps it for the page. */
+const device = await Session.context(browser, { ...PHONE, locale });
 const page = () => {
   if (!session) throw new Error('The app is not running');
   return session;
@@ -78,19 +84,12 @@ const commands = {
   /** `files` are paths on this computer, which the app finds under the same paths. */
   async launch({ options, files }) {
     await commands.terminate();
-    const contents = { ...kept, ...Object.fromEntries(files.map(path => [path, fs.readFileSync(path).toString('base64')])) };
-    session = await Session.open(browser, baseUrl, { ...PHONE, locale }, { appLaunch: { options, contents }, settles: false, prepare, drawsOnlyWhenAsked: true });
+    const contents = Object.fromEntries(files.map(path => [path, fs.readFileSync(path).toString('base64')]));
+    session = await Session.open(browser, baseUrl, { ...PHONE, locale }, { context: device, appLaunch: { options, contents }, settles: false, prepare, drawsOnlyWhenAsked: true });
   },
+  /** At once, whatever it is doing: the page is told that it is left, and nothing more. */
   async terminate() {
-    kept = (await session?.page.evaluate(async () => {
-      const base64 = bytes => new Promise(resolve => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
-        reader.readAsDataURL(new Blob([bytes]));
-      });
-      const files = window.__neovaldiHooks.appKept?.() ?? [];
-      return Object.fromEntries(await Promise.all(files.map(async ([path, bytes]) => [path, await base64(bytes)])));
-    })) ?? kept;
+    ofTheWindow = (await session?.page.evaluate(() => ({ ...sessionStorage })).catch(() => undefined)) ?? ofTheWindow;
     await session?.close();
     session = undefined;
   },

@@ -59,13 +59,13 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - 只往后写，不覆盖：一次改动写完校验过才算数，所以网页在任何时刻关掉，下一页看到的是改动之前或之后的样子，不会是一半，不管 App 是不是用 `.atomic` 写的。网页藏起来或关掉时还没写完的（最多约 4 MB）当场放进 `localStorage`，下一页接着做，就像是它自己改的：还是写不下时，那些内容照样读得到，用户也会再听到一次；再大的，浏览器会先问用户要不要离开。网页正在关掉的那一刻，浏览器什么都不再取：App 在最后一次保存里能写，但读不出还没读过的大文件（4 MB 以上），那次读得到读写错误。
   - App 从第一行起就能读：启动时只读目录和小文件，大文件在 App 读它时才当场取，一次最多 1 MB，不整个放进内存。OPFS 的同步读写只在 worker 里有，而 App 跑在页面的线程上，页面不许等 worker，所以读走的是对 Blob 的同步请求；不许这样请求的浏览器在启动前全部读进内存，App 自己写的也留在内存里。在大文件里零散地改几个字节，只取、只写那几处。交给用户的文件（共享、下载）是当时的样子，App 随后删了它也不影响。
   - 一个 App 同时只有一页能改文件（Web Locks 的 `neovaldi-files:<名字>`），先打开的那页有。别的页面照样能用，看到的是它启动时的文件：改 `Documents` 和 `Library` 会得到 `CocoaError.fileWriteVolumeReadOnly`，`Caches` 和 `tmp` 只在它自己的内存里改；页面底部说明这件事，按「改在这里使用」就把文件要过来并重新加载，别的页面不动；拿着文件的那页如果还有存不下的东西就不给，仍这样提示。那页关掉后，剩下的页面会说一声，重新加载就能保存；它不会自己接着写，因为它看到的可能已经是旧的。
-  - 没有空间时写入得到 `CocoaError.fileWriteOutOfSpace`，算上还没写完的所有改动；从 `tmp` 移进来、把文件加长也一样。第一次打开就没有空间时也是这样。有的浏览器为了不让网站认出用户，报的剩余空间比实际多：这时头一次写已经成功返回，一会儿才发现写不下，页面告诉用户（一次），之后的写入才得到这个错误；有了空间会自动补上，下次启动前也会先清空 `Caches` 腾地方。
+  - 没有空间时写入得到 `CocoaError.fileWriteOutOfSpace`，算上还没写完的所有改动；从 `tmp` 移进来、把文件加长也一样。第一次打开就没有空间时也是这样。有的浏览器为了不让网站认出用户，报的剩余空间比实际多：这时头一次写已经成功返回，一会儿才发现写不下，页面告诉用户（一次），之后的写入才得到这个错误；有了空间会自动补上，下次启动前也会先清空 `Caches` 腾地方；App 删掉那些写不下的，后面的写入马上就有地方。
   - 不许网页存文件的浏览器（有的无痕窗口）照常运行，文件只在内存里，日志里说一行。能存却打不开时（读写出错、一直没有回答）不当作没有文件：`Documents` 和 `Library` 只读，页面底部说明。App 存过用户的东西、用户也碰过页面之后，才请浏览器别自动清掉它（`navigator.storage.persist`），只问一次。
   - 同一个网址下的几个 App 各有各的文件，默认按网页所在的文件夹分；`stage_web.sh` 的 `APP_ID`（网页里的 `neovaldi-app-id`）给一个固定的名字，换了文件夹也找得到。**有了用户之后不要再改它。**
   - `UserDefaults` 在这里要有人叫才写进文件，页面在 App 做过事后半秒和网页藏起来时叫一次（`swiftui_settle`）。`@SceneStorage` 是每个标签页自己的，不在 App 的文件里，而在浏览器的 `sessionStorage`（`page_scene_values.mjs`）：重新加载、离开再回来、浏览器恢复标签页时还在，不能改文件的那一页也一样；标签页关掉就没了，和苹果说的「窗口关掉，数据也没了」一样。
 - **视频**：`UIKit/Video.swift` 的 `_VideoDecoder`，是页面的 `video` 服务，用浏览器的解码器做。解出来的画面留在页面。
 - **`Sources/NeoValdiHost`**、**`Sources/CNeoValdi`**：和引擎之间的 C 接口。网页上由 `valdi_glass/web/page_native_app.mjs` 接起来。
-- **`web_system`**：Swift 在网页的 wasm 里缺的系统部分，单独一个包，只在为网页编译时用。`WebTasks` 让 Swift 的任务在网页的事件循环里轮流跑（网页只有一个线程，不许等待）；`Dispatch` 是同一条线程上的 `DispatchQueue`、定时器等，等不到结果的等待会带着说明停下；`RunLoops` 补上 Foundation 的 `Timer` 底下缺的几个函数和 `RunLoop.main`，`Timer` 本身是苹果开源的原版（`Timer.publish` 在 `Sources/Combine/RunLoop+Scheduler.swift`），还有 `OperationQueue` 和按名字发、按名字听的通知（wasm 的 Foundation 只有按类型的）；`FoundationNetworking` 是苹果开源的原版，传输由浏览器的 `fetch` 和 `WebSocket` 来做；`LanguageData` 让 App 不带 Foundation 的语言数据（见下）。检查：`tools/check_web_system.sh`。
+- **`web_system`**：Swift 在网页的 wasm 里缺的系统部分，单独一个包，只在为网页编译时用。`WebTasks` 让 Swift 的任务在网页的事件循环里轮流跑（网页只有一个线程，不许等待）；`Dispatch` 是同一条线程上的 `DispatchQueue`、定时器等：`sync` 和苹果的一样，先把排在前面的做完再轮到自己（网页关掉前的最后一次保存靠的就是它），等不到结果的等待会带着说明停下；`RunLoops` 补上 Foundation 的 `Timer` 底下缺的几个函数和 `RunLoop.main`，`Timer` 本身是苹果开源的原版（`Timer.publish` 在 `Sources/Combine/RunLoop+Scheduler.swift`），还有 `OperationQueue` 和按名字发、按名字听的通知（wasm 的 Foundation 只有按类型的）；`FoundationNetworking` 是苹果开源的原版，传输由浏览器的 `fetch` 和 `WebSocket` 来做；`LanguageData` 让 App 不带 Foundation 的语言数据（见下）。检查：`tools/check_web_system.sh`。
 - **`Sources/XCUITest`**：苹果的界面测试接口（`XCUIApplication`、查询、点按、滑动、打字、截图），给没有它的 Linux 用。测试在本机跑，由 `tools/ui_test_page.mjs` 打开 App 的网页，靠无障碍镜像找控件，用真的触摸和键盘操作。
 - **`Sources/Demo`**：示例应用。
 
@@ -107,7 +107,7 @@ python3 valdi_swiftui/tools/compile_assets.py <App 文件夹> <目录.xcassets>.
 UI_TEST_PAGE=http://localhost:8794 swift test --filter MyUITests/testOne   # 一次一条：Linux 的 XCTest 失败后停不下一条测试，这里失败就结束进程
 ```
 
-- 启动参数、环境变量和测试给的本地文件会带进网页；App 退出时的文件留给下一次启动，和设备上一样。
+- 启动参数、环境变量和测试给的本地文件会带进网页；App 退出时浏览器里存下的文件留给下一次启动，和设备上一样：每条测试有一个自己的浏览器，`terminate()` 就是突然关掉网页。
 - 每次操作前后都等画面停下来：滚动中的列表停下时才报新的位置。
 - 画面只在截图时真画，所以测试不受软件渲染的速度拖累。
 

@@ -3,9 +3,9 @@
 // for as long as the page is there. Any other page of the app reads the files as they are when it starts, and changes none.
 //
 // It is told  { open: { id } }, first;  { change, number };  { take: true } where another page has the files, and this one is to have them;
-//             { leave: true } once the page writes no more, for one that asked, or { stays: true } if it cannot let them go.
+//             { measure: true } where there was too little room;  { leave: true } once the page writes no more, for one that asked, or { stays: true } if it cannot let them go.
 // It says     { opened: { rows, packs, sequence, covered, room, isReadOnly } }, { keepsNothing: why } for a browser that has no such files, or { refused: why };
-//             { number, sequence, room, settled } or { number, failed: { name, message } } for a change;  { asked: true } when another page wants the files;
+//             { number, sequence, room, settled } or { number, failed: { name, message }, room } for a change;  { measured: room };  { asked: true } when another page wants the files;
 //             to one that wants them { free: true } when they can be had, and { stays: true } when that takes long;  { left: true } once no page has them.
 
 import { FileStore, readContents } from './page_files_store.mjs';
@@ -125,17 +125,19 @@ async function open({ id }) {
   if (isReadOnly) watch(name);
 }
 
-let written = 0;
+let written = 0, isRoomUnknown = false;
 async function change(number, asked) {
   try {
     const { settled } = await store.change(asked);
     written += asked.rows.reduce((sum, { ranges = [] }) => sum + ranges.reduce((size, [, bytes]) => size + bytes.length, 0), 0);
     // To ask costs as much as to write.
-    const isAsked = written > 1 << 20 || asked.gone.length > 0 || asked.released.length > 0;
-    if (isAsked) written = 0;
+    const isAsked = isRoomUnknown || written > 1 << 20 || asked.gone.length > 0 || asked.released.length > 0;
+    if (isAsked) [written, isRoomUnknown] = [0, false];
     postMessage({ number, sequence: store.sequence, settled, room: isAsked ? await room() : undefined });
   } catch (error) {
-    postMessage({ number, failed: { name: error.name, message: error.message } });
+    // Until something can be written again, the browser may not say how little there is.
+    isRoomUnknown = true;
+    postMessage({ number, failed: { name: error.name, message: error.message }, room: await room() });
   }
 }
 
@@ -149,6 +151,7 @@ addEventListener('message', ({ data }) => {
         postMessage(error.name === 'NotSupportedError' ? { keepsNothing: why } : { refused: why });
       }
     } else if (data.change) await change(data.number, data.change);
+    else if (data.measure) postMessage({ measured: await room() });
     else if (data.take) take(name);
     else if (data.stays) channel.postMessage('stays');
     else if (data.leave) {
