@@ -58,6 +58,14 @@ import CoreGraphics
     open var isUserInteractionEnabled = true
 
     public private(set) weak var superview: UIView?
+    /// Where the window has the corner of a view that is in no other: what shows it says so.
+    public var _windowPlace: () -> CGPoint = { .zero }
+    /// Where the window has the corner of the view.
+    public var _windowCorner: CGPoint {
+        guard let superview else { return _windowPlace() }
+        let above = superview._windowCorner
+        return CGPoint(x: above.x + frame.minX - superview.bounds.minX, y: above.y + frame.minY - superview.bounds.minY)
+    }
     public private(set) var subviews: [UIView] = []
     open func addSubview(_ view: UIView) {
         view.removeFromSuperview()

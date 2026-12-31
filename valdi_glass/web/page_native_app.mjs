@@ -22,6 +22,7 @@ import { FileExchange } from './page_exchange.mjs';
 import { MemoryFiles } from './page_files.mjs';
 import { keepFiles } from './page_kept_files.mjs';
 import { Locations } from './page_location.mjs';
+import { Maps } from './page_map.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
 import { Motion, MotionAccess } from './page_motion.mjs';
 import { hasCommandKey, KeyReader, KEY_UP } from './page_native_keys.mjs';
@@ -289,7 +290,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
     give(said, (at, size) => give(content ?? '', (from, length) => app.swiftui_service_answer(call, kind, at, size, from, length, picture, ...pictures.size(picture))));
   }, pictures, {
     camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), files: exchange,
-    location: new Locations(motions), motion: new Motion(motions), notifications: new Notifications(files, sound), photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
+    location: new Locations(motions), map: new Maps(pictures, document.querySelector('meta[name="neovaldi-map"]')?.content), motion: new Motion(motions), notifications: new Notifications(files, sound), photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
     player: new Players(files, pictures, sound), recorder: new Recorders(files, access), site: new Site(), sound, speech: new Speech(sound), video: new Videos(pictures),
   });
   // A picture as the app hands it over; the numbers are those of `CNeoValdi.h`.
@@ -424,6 +425,8 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
     act: (element, index) => perform(element, REQUESTS.named, index),
     /** Where a pointer is that touches nothing. The engine then says what it came over. */
     hover: (x, y) => app.swiftui_hover(x, y),
+    /** A wheel turned there. Whether the app has something under the pointer that wants it, other than a scroll view. */
+    wheel: (x, y, dx, dy) => app.swiftui_wheel(x, y, dx, dy) !== 0,
     /** The focus came to an element, or to none, which is 0. */
     focus(element) {
       if (element === focused) return;

@@ -10,8 +10,8 @@
 
 const LOOK = `
   position: fixed; z-index: 1; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; width: max-content; max-width: min(calc(100% - 32px), 560px);
-  padding: 10px 16px; border-radius: 22px; background: rgba(28, 28, 32, 0.94); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 14px; width: max-content; max-width: min(calc(100% - 32px), 560px);
+  padding: 10px 16px; border-radius: 22px; background: rgb(28, 28, 32); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
   color: #f5f5f7; font: 400 14px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; touch-action: manipulation;`;
 const BUTTON_LOOK = 'padding: 6px 4px; min-height: 32px; border: 0; background: none; color: #64b5ff; font: inherit; font-weight: 600; cursor: pointer;';
 

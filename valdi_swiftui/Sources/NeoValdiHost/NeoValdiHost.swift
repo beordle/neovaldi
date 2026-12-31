@@ -226,6 +226,12 @@ public func swiftuiFocus(_ element: UInt32) { MainActor.assumeIsolated { Host.se
 @_expose(wasm, "swiftui_hover") @_cdecl("swiftui_hover")
 public func swiftuiHover(_ x: Double, _ y: Double) { MainActor.assumeIsolated { Host.session?.hover(at: CGPoint(x: x, y: y)) } }
 
+/// A wheel turned at this point of the window, by so much as it would scroll a page. 1 if that was for the app, and is to scroll nothing.
+@_expose(wasm, "swiftui_wheel") @_cdecl("swiftui_wheel")
+public func swiftuiWheel(_ x: Double, _ y: Double, _ across: Double, _ down: Double) -> Int32 {
+    MainActor.assumeIsolated { Host.session?.wheel(at: CGPoint(x: x, y: y), by: CGSize(width: across, height: down)) == true ? 1 : 0 }
+}
+
 /// Something is done to an element by its name: pressed 0, left 1, raised 2, lowered 3, or its action number `index` 4. 1 if the app has done it.
 @_expose(wasm, "swiftui_perform") @_cdecl("swiftui_perform")
 public func swiftuiPerform(_ element: UInt32, _ request: Int32, _ index: Int32) -> Int32 {

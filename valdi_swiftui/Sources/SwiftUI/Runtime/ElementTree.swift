@@ -36,6 +36,7 @@ import Foundation
     private(set) var wanted: Element?
     private var details: [UInt32: SpokenDetails] = [:]
     private var keyHearers: [UInt32: (KeyPress) -> KeyPress.Result] = [:]
+    private var wheelHearers: [UInt32: (CGPoint, CGSize) -> Void] = [:]
     private var told: [UInt32: String] = [:]
     func details(of element: UInt32) -> SpokenDetails? { details[element] }
     /// The element and those around it, from the inside out.
@@ -44,6 +45,10 @@ import Foundation
     func hears(_ press: KeyPress, in element: UInt32) -> Bool { around(element).contains { keyHearers[$0]?(press) == .handled } }
     /// Those of them that hear of a pointer.
     func hoverers(around element: UInt32) -> [UInt32] { around(element).filter { handlers[$0]?["onHoverChange"] != nil } }
+    /// The innermost of these that has a use for a wheel.
+    func wheelHearer(among elements: Set<UInt32>) -> ((CGPoint, CGSize) -> Void)? {
+        elements.filter { wheelHearers[$0] != nil }.max { around($0).count < around($1).count }.flatMap { wheelHearers[$0] }
+    }
     func isPressed(_ element: UInt32) -> Bool {
         let category = live[element]?.attributes["accessibilityCategory"]
         return category == .string("button") || category == .string("link") || category == .string("checkbox")
@@ -64,7 +69,7 @@ import Foundation
         var writer = EditWriter()
         var wantedHandlers: [UInt32: [String: Element.Handler]] = [:]
         var changed: [Change] = []
-        (self.wanted, details, keyHearers) = (wanted, [:], [:])
+        (self.wanted, details, keyHearers, wheelHearers) = (wanted, [:], [:], [:])
 
         // New elements come whole, before anything moves: they have no old place to move from.
         func visit(_ element: Element) {
@@ -72,6 +77,7 @@ import Foundation
             wantedHandlers[element.id] = element.handlers
             if !element.details.isEmpty { details[element.id] = element.details }
             if let hears = element.hearsKey { keyHearers[element.id] = hears }
+            if let hears = element.hearsWheel { wheelHearers[element.id] = hears }
             if let old = live[element.id] {
                 precondition(old.elementClass == element.elementClass, "An element does not change its class")
                 let before = grown(element, old.attributes, at: now, &writer)

@@ -25,6 +25,7 @@ let package = Package(
         .library(name: "AVKit", targets: ["AVKit"]),
         .library(name: "QuickLook", targets: ["QuickLook"]),
         .library(name: "CoreLocation", targets: ["CoreLocation"]),
+        .library(name: "MapKit", targets: ["MapKit"]),
         .library(name: "CoreMotion", targets: ["CoreMotion"]),
         .library(name: "Network", targets: ["Network"]),
         .library(name: "UserNotifications", targets: ["UserNotifications"]),
@@ -84,6 +85,8 @@ let package = Package(
         .target(name: "QuickLook", dependencies: ["AVKit", "HostServices", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Where the device is, how it is held, and what is around it.
         .target(name: "CoreLocation", dependencies: ["HostServices"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Maps of the world, on which an app puts what it has. The page draws the ground.
+        .target(name: "MapKit", dependencies: ["CoreLocation", "HostServices", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "CoreMotion", dependencies: ["HostServices", .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "Network", dependencies: ["HostServices", .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
         // What an app says while the user looks elsewhere, and other places that it sends them to.
@@ -98,13 +101,13 @@ let package = Package(
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Common layouts, drawn by Apple's SwiftUI as well to compare the two (apple_reference/).
         .target(name: "Specimens", dependencies: ["SwiftUI", "Charts"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Charts", "Specimens", "PhotosUI", "AVFoundation", "AVKit", "QuickLook", "CoreLocation", "CoreMotion", "Network", "SafariServices", "StoreKit", "UserNotifications"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Charts", "Specimens", "PhotosUI", "AVFoundation", "AVKit", "QuickLook", "CoreLocation", "MapKit", "CoreMotion", "Network", "SafariServices", "StoreKit", "UserNotifications"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // UI tests of an app on its web page, where Apple's XCUITest does not exist. Runs beside the browser, not in it.
         .target(name: "XCUITest", swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "XCUITestTests", dependencies: ["XCUITest"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "PhotosUI", "AVKit", "QuickLook", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "PhotosUI", "AVKit", "QuickLook", "MapKit", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "ChartsTests", dependencies: ["Charts", "SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "AVKit", "CoreLocation", "CoreMotion", "HostServices", "Network", "SafariServices", "StoreKit", "UserNotifications", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "AVKit", "CoreLocation", "MapKit", "CoreMotion", "HostServices", "Network", "SafariServices", "StoreKit", "UserNotifications", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

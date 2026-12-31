@@ -12,16 +12,23 @@ import Testing
     private(set) var calls: [Call] = [], cancelled: Set<Int32> = []
     /// What is known at once.
     var known: [String: () -> Any] = [:]
+    /// The picture that comes with what is known at once.
+    var pictures: [String: CGImage] = [:]
     /// What fails at once, and how.
     var refused: [String: String] = [:]
     var files: [String: ([String: Any], Data) -> Data] = [:]
 
-    init() { HostServices.provider = self }
+    init() {
+        // The one before may still hold pictures, and says to the page that it lets go of them.
+        let last = HostServices.provider
+        HostServices.provider = self
+        withExtendedLifetime(last) {}
+    }
     func call(_ call: Int32, _ function: String, _ values: Data, _ content: Data) {
         let values = try! JSONSerialization.jsonObject(with: values) as! [String: Any]
         calls.append(Call(number: call, function: function, values: values, content: content))
         if let name = refused[function] { return HostServices.answer(call, .failed(HostFailure(name: name, message: "The page says no"))) }
-        if let known = known[function] { HostServices.answer(call, .ended(HostAnswer(values: json(known())))) }
+        if let known = known[function] { HostServices.answer(call, .ended(HostAnswer(values: json(known()), picture: pictures[function]))) }
         if let file = files[function] { HostServices.answer(call, .ended(HostAnswer(content: file(values, content)))) }
     }
     func cancel(_ call: Int32) { cancelled.insert(call) }
