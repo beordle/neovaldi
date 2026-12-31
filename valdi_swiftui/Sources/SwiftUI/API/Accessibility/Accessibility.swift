@@ -12,6 +12,18 @@ public struct AccessibilityTraits: SetAlgebra, Sendable {
     /// Its value changes all the time, so it has to be asked for whenever it is read. That is so of every value here: what a screen
     /// reader reads is brought up to date with each frame.
     public static let updatesFrequently = AccessibilityTraits(bit: 10)
+    public static let isSearchField = AccessibilityTraits(bit: 11)
+    /// Fingers and keys go through to it, past the screen reader: `accessibilityDirectTouch`.
+    public static let allowsDirectInteraction = AccessibilityTraits(bit: 12)
+    /// How things are, to be read when the app comes.
+    public static let isSummaryElement = AccessibilityTraits(bit: 13)
+    /// It is heard once it was pressed, for a moment or for as long as something is played or recorded: what there is to announce waits
+    /// until the user goes on from it.
+    public static let playsSound = AccessibilityTraits(bit: 14), startsMediaSession = AccessibilityTraits(bit: 15)
+    /// Who has read it goes on to the next page: its `accessibilityScrollAction` is told so, and it is read again if there
+    /// is something else in it then: after the last page the reader goes on to what follows. No page of a browser learns that a screen
+    /// reader is done, so that happens when the reader goes on from it, or by the button that follows it.
+    public static let causesPageTurn = AccessibilityTraits(bit: 16)
 
     public func contains(_ member: AccessibilityTraits) -> Bool { bits & member.bits == member.bits }
     @discardableResult public mutating func insert(_ newMember: AccessibilityTraits) -> (inserted: Bool, memberAfterInsert: AccessibilityTraits) {
@@ -39,6 +51,15 @@ public struct AccessibilityTraits: SetAlgebra, Sendable {
         (.isStaticText, "text"), (.isImage, "image"), (.isHeader, "header"), (.isTabBar, "tab-list"), (.isModal, "dialog"),
         (.isKeyboardKey, "keyboard-key"), (.isLink, "link"), (.isButton, "button"), (.isToggle, "checkbox"),
     ]
+    /// What the page is told, where the engine has no word for it.
+    fileprivate var marks: SpokenDetails.Marks {
+        var marks: SpokenDetails.Marks = []
+        if contains(.isSearchField) { marks.insert(.searches) }
+        if contains(.isSummaryElement) { marks.insert(.sumsUp) }
+        if contains(.causesPageTurn) { marks.insert(.turnsPage) }
+        if !isDisjoint(with: [.playsSound, .startsMediaSession]) { marks.insert(.isHeard) }
+        return marks
+    }
 }
 
 public struct AccessibilityChildBehavior: Hashable, Sendable {
@@ -52,6 +73,8 @@ public struct AccessibilityAttachmentModifier: ViewModifier {
         case attribute(String, AttributeValue), text(String, Text), adds(AccessibilityTraits), removes(AccessibilityTraits), hidden(Bool), group(AccessibilityChildBehavior)
         case heading(AccessibilityHeadingLevel), inputLabels([Text]), custom(AccessibilityCustomContentKey, Text?, isImportant: Bool), responds(Bool), activationPoint(ActivationPoint)
         case action(AccessibilityActionKind, Handler<() -> Void>), adjusts(Handler<(AccessibilityAdjustmentDirection) -> Void>), focus(Handler<FocusLink>), chart(ChartTable)
+        case zooms(Handler<(AccessibilityZoomGestureAction) -> Void>), scrolls(Handler<(Edge) -> Void>), status(Text), dragPoint(UnitPoint, Text), dropPoint(UnitPoint, Text)
+        case directTouch(AccessibilityDirectTouchOptions?), contentType(AccessibilityTextContentType), belongs(SpokenLink.Kind, SpokenGoal.Place), goal(SpokenGoal.Place), rotor(Rotor)
     }
     var statements: [Statement]
     nonisolated init(_ statement: Statement?) { statements = statement.map { [$0] } ?? [] }
@@ -60,19 +83,43 @@ extension AccessibilityAttachmentModifier: PrimitiveModifier, Equatable {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { AccessibilityItem(self, inner, node) }
 }
 @MainActor private final class AccessibilityItem: ModifierItem<AccessibilityAttachmentModifier> {
+    /// Where it was laid out last.
+    private var place: WindowPlace?
+    private var own: SpokenGoal.Place { .view(ObjectIdentifier(self)) }
+
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        let goal = graph.spokenGoal.now?.place
+        for case .goal(let place) in modifier.statements where place == goal { return draw(place, frame, &pass) { describe(frame, proposal, &$0) } }
+        guard goal == own else { return describe(frame, proposal, &pass) }
+        draw(own, frame, &pass) { describe(frame, proposal, &$0) }
+    }
+    private func zoom(_ direction: AccessibilityZoomGestureAction.Direction, at point: CGPoint?) {
+        guard let place, case .zooms(let action)? = modifier.statements.last(where: { if case .zooms = $0 { true } else { false } }) else { return }
+        let size = place.laid.frame.size, inside = point ?? CGPoint(x: size.width / 2, y: size.height / 2)
+        action.call(AccessibilityZoomGestureAction(direction: direction, location: UnitPoint(x: inside.x / max(size.width, 1), y: inside.y / max(size.height, 1)), point: place.now.coordinates.outside(inside)))
+    }
+    private func describe(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        var rotors: [AccessibilityAttachmentModifier.Rotor] = []
         var said: [String: AttributeValue] = [:], unsaid: [(String, AttributeValue)] = [], details = SpokenDetails()
+        let isChinese = node.environment.locale.identifier.hasPrefix("zh")
         for statement in modifier.statements {
             switch statement {
             case .attribute(let name, let value): said[name] = value
-            case .text(let name, let text): said[name] = .string(text.spoken(in: node.environment))
+            case .text(let name, let text):
+                let text = ResolvedText(text, node.environment)
+                said[name] = .string(text.spoken)
+                if name == "accessibilityLabel" { details.speech = text.speech }
             case .adds(let traits):
                 for (trait, name) in AccessibilityTraits.kinds where traits.contains(trait) { said["accessibilityCategory"] = .string(name) }
                 if traits.contains(.isSelected) { said["accessibilityStateSelected"] = .bool(true) }
+                details.marks.formUnion(traits.marks)
+                if traits.contains(.allowsDirectInteraction) { details.directTouch = details.directTouch ?? [] }
             case .removes(let traits):
                 for (trait, name) in AccessibilityTraits.kinds where traits.contains(trait) { unsaid.append(("accessibilityCategory", .string(name))) }
                 if traits.contains(.isSelected) { unsaid.append(("accessibilityStateSelected", .bool(true))) }
                 for (name, value) in unsaid where said[name] == value { said[name] = nil }
+                details.marks.subtract(traits.marks)
+                if traits.contains(.allowsDirectInteraction) { details.directTouch = nil }
             case .hidden(let isHidden):
                 said["accessibilityNavigation"] = isHidden ? .string("ignored") : nil
                 if !isHidden { unsaid.append(("accessibilityNavigation", .string("ignored"))) }
@@ -91,17 +138,37 @@ extension AccessibilityAttachmentModifier: PrimitiveModifier, Equatable {
                 switch kind.kind {
                 case .default: details.activate = action.call
                 case .escape: details.escape = action.call
-                case .magicTap: details.actions.append((node.environment.locale.identifier.hasPrefix("zh") ? "主要操作" : "Main Action", action.call))
+                case .magicTap: details.actions.append((node.environment.locale.word("主要操作", "Main Action"), action.call))
                 case .named(let name): details.actions.append((name.spoken(in: node.environment), action.call))
                 }
             case .adjusts(let action): details.adjust = action.call
             case .focus(let link): details.focus.append(link.call)
+            case .zooms:
+                place = pass.place(of: frame)
+                details.zoom = SpokenZoom(isChinese: isChinese) { [weak self, point = details.point] in self?.zoom($0, at: point) }
+            case .scrolls(let action): details.scroll = SpokenScroll(isChinese: isChinese, perform: action.call)
+            case .status(let status):
+                let text = ResolvedText(status, node.environment)
+                details.status = (text.spoken, text.waits)
+            case .dragPoint(let point, let name): details.dragPoints.take([NamedPoint(point: point, name: name.spoken(in: node.environment))])
+            case .dropPoint(let point, let name): details.dropPoints.take([NamedPoint(point: point, name: name.spoken(in: node.environment))])
+            case .directTouch(let options): details.directTouch = options
+            case .contentType(let type): details.contentType = type
+            case .belongs(let kind, let key): details.links.append(SpokenLink(kind: kind, key: key))
+            case .goal: break
+            case .rotor(let rotor): rotors.append(rotor)
             case .chart(let table):
                 details.chart = table
                 if let title = table.title, said["accessibilityLabel"] == nil { said["accessibilityLabel"] = .string(title) }
             }
         }
         if !node.environment.isEnabled { details.goOutOfUse() }
+        // The names of some entries are parts of the text in here.
+        defer { if !rotors.isEmpty { add(rotors, &pass) } }
+        // What is said of dragging belongs to what is dragged, be that around this or in it.
+        let points = (details.dragPoints, details.dropPoints)
+        (details.dragPoints, details.dropPoints) = ([], [])
+        defer { if !points.0.isEmpty || !points.1.isEmpty { pass.elements[pass.elements.count - 1].take(dragPoints: points.0, dropPoints: points.1) } }
         // From everything in the view, not only from the one thing in it that is a control.
         let last = pass.elements.count, escape = details.escape
         details.escape = nil
@@ -120,6 +187,21 @@ extension AccessibilityAttachmentModifier: PrimitiveModifier, Equatable {
         if said["accessibilityLabel"] == nil, let name = pass.elements[last].controlName { pass.elements[last].attributes["accessibilityLabel"] = .string(name) }
         // What is in a control is read as the control, so what the app calls that is what it calls this.
         if let identifier = pass.elements[last].takeInnerIdentifier(), said["accessibilityId"] == nil { pass.elements[last].attributes["accessibilityId"] = identifier }
+    }
+    private func add(_ rotors: [AccessibilityAttachmentModifier.Rotor], _ pass: inout RenderPass) {
+        let last = pass.elements.count - 1, text = pass.elements[last].spokenText ?? pass.elements[last].typedText ?? ""
+        var details = SpokenDetails()
+        details.groups = rotors.map { rotor in
+            SpokenDetails.Group(name: rotor.name(in: node.environment), isRotor: true, actions: rotor.entries.map { entry in
+                (entry.name(in: node.environment, of: text), { [weak self, own] in
+                    entry.prepare()
+                    guard let self else { return }
+                    // Of a text with no place of its own, it is the one in here.
+                    graph.spokenGoal.go(to: entry.place ?? own, entry.range(in: text), graph)
+                })
+            })
+        }
+        pass.elements[last].describe([:], details)
     }
 }
 
@@ -145,6 +227,12 @@ extension View {
     nonisolated public func accessibilityLabel<S: StringProtocol>(_ label: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityLabel(Text(label)) }
     @_disfavoredOverload
     nonisolated public func accessibilityLabel<S: StringProtocol>(_ label: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityLabel(Text(label), isEnabled: isEnabled) }
+
+    /// The name is what is read of these views, of which the one that stands for this view says what it is called already.
+    nonisolated public func accessibilityLabel<V: View>(@ViewBuilder content: (PlaceholderContentView<Self>) -> V) -> some View {
+        let label = content(PlaceholderContentView(view: self))
+        return Named(label) { name in modifier(AccessibilityAttachmentModifier(name.map { .text("accessibilityLabel", Text(verbatim: $0)) })) }
+    }
 
     nonisolated public func accessibilityValue(_ valueDescription: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { saying(.text("accessibilityValue", valueDescription)) }
     nonisolated public func accessibilityValue(_ valueDescription: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { saying(.text("accessibilityValue", valueDescription), isEnabled) }
@@ -248,6 +336,56 @@ extension Text {
     nonisolated public func accessibilityLabel(_ label: LocalizedStringResource) -> Text { accessibilityLabel(Text(label)) }
     @_disfavoredOverload
     nonisolated public func accessibilityLabel<S: StringProtocol>(_ label: S) -> Text { accessibilityLabel(Text(label)) }
+}
+
+// What these were called before iOS 14.
+extension View {
+    @available(*, deprecated, renamed: "accessibilityLabel(_:)")
+    nonisolated public func accessibility(label: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityLabel(label) }
+    @available(*, deprecated, renamed: "accessibilityValue(_:)")
+    nonisolated public func accessibility(value: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityValue(value) }
+    @available(*, deprecated, renamed: "accessibilityHint(_:)")
+    nonisolated public func accessibility(hint: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityHint(hint) }
+    @available(*, deprecated, renamed: "accessibilityHidden(_:)")
+    nonisolated public func accessibility(hidden: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityHidden(hidden) }
+    @available(*, deprecated, renamed: "accessibilityIdentifier(_:)")
+    nonisolated public func accessibility(identifier: String) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityIdentifier(identifier) }
+    @available(*, deprecated, renamed: "accessibilityInputLabels(_:)")
+    nonisolated public func accessibility(inputLabels: [Text]) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityInputLabels(inputLabels) }
+    @available(*, deprecated, renamed: "accessibilityAddTraits(_:)")
+    nonisolated public func accessibility(addTraits traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAddTraits(traits) }
+    @available(*, deprecated, renamed: "accessibilityRemoveTraits(_:)")
+    nonisolated public func accessibility(removeTraits traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityRemoveTraits(traits) }
+    @available(*, deprecated, renamed: "accessibilitySortPriority(_:)")
+    nonisolated public func accessibility(sortPriority: Double) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilitySortPriority(sortPriority) }
+    @available(*, deprecated, renamed: "accessibilityActivationPoint(_:)")
+    nonisolated public func accessibility(activationPoint: CGPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityActivationPoint(activationPoint) }
+    @available(*, deprecated, renamed: "accessibilityActivationPoint(_:)")
+    nonisolated public func accessibility(activationPoint: UnitPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityActivationPoint(activationPoint) }
+}
+extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
+    @available(*, deprecated, renamed: "accessibilityLabel(_:)")
+    nonisolated public func accessibility(label: Text) -> ModifiedContent<Content, Modifier> { accessibilityLabel(label) }
+    @available(*, deprecated, renamed: "accessibilityValue(_:)")
+    nonisolated public func accessibility(value: Text) -> ModifiedContent<Content, Modifier> { accessibilityValue(value) }
+    @available(*, deprecated, renamed: "accessibilityHint(_:)")
+    nonisolated public func accessibility(hint: Text) -> ModifiedContent<Content, Modifier> { accessibilityHint(hint) }
+    @available(*, deprecated, renamed: "accessibilityHidden(_:)")
+    nonisolated public func accessibility(hidden: Bool) -> ModifiedContent<Content, Modifier> { accessibilityHidden(hidden) }
+    @available(*, deprecated, renamed: "accessibilityIdentifier(_:)")
+    nonisolated public func accessibility(identifier: String) -> ModifiedContent<Content, Modifier> { accessibilityIdentifier(identifier) }
+    @available(*, deprecated, renamed: "accessibilityInputLabels(_:)")
+    nonisolated public func accessibility(inputLabels: [Text]) -> ModifiedContent<Content, Modifier> { accessibilityInputLabels(inputLabels) }
+    @available(*, deprecated, renamed: "accessibilityAddTraits(_:)")
+    nonisolated public func accessibility(addTraits traits: AccessibilityTraits) -> ModifiedContent<Content, Modifier> { accessibilityAddTraits(traits) }
+    @available(*, deprecated, renamed: "accessibilityRemoveTraits(_:)")
+    nonisolated public func accessibility(removeTraits traits: AccessibilityTraits) -> ModifiedContent<Content, Modifier> { accessibilityRemoveTraits(traits) }
+    @available(*, deprecated, renamed: "accessibilitySortPriority(_:)")
+    nonisolated public func accessibility(sortPriority: Double) -> ModifiedContent<Content, Modifier> { accessibilitySortPriority(sortPriority) }
+    @available(*, deprecated, renamed: "accessibilityActivationPoint(_:)")
+    nonisolated public func accessibility(activationPoint: CGPoint) -> ModifiedContent<Content, Modifier> { accessibilityActivationPoint(activationPoint) }
+    @available(*, deprecated, renamed: "accessibilityActivationPoint(_:)")
+    nonisolated public func accessibility(activationPoint: UnitPoint) -> ModifiedContent<Content, Modifier> { accessibilityActivationPoint(activationPoint) }
 }
 
 // MARK: Children

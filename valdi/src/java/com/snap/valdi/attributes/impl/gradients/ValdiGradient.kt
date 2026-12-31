@@ -20,16 +20,19 @@ class ValdiGradient(
     }
 
     companion object {
-        private const val EXPECTED_GRADIENT_DATA_SIZE = 4
+        private const val MIN_GRADIENT_DATA_SIZE = 4
 
         /**
          * Reads the raw data that defines the Valdi gradient and returns
          * an instanced representation of this class.
+         *
+         * What comes after the first four values (the start of a conic gradient, the color
+         * space, whether it is elliptical) is for renderers that know it, and is ignored here.
          */
         fun fromGradientData(gradientData: Array<Any>): ValdiGradient {
-            if (gradientData.size != EXPECTED_GRADIENT_DATA_SIZE) {
+            if (gradientData.size < MIN_GRADIENT_DATA_SIZE) {
                 throw AttributeError(
-                    "Gradient should have four values in the given array: " +
+                    "Gradient should have at least four values in the given array: " +
                             "colors, locations, orientation, and isRadial")
             }
 

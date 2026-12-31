@@ -146,24 +146,32 @@ public struct EnvironmentValues {
     /// Another number for every change, so that two environments of one number are known to be the same.
     private var version = 0
     private static let versions = Counter()
-    private var values: [ObjectIdentifier: Any] = [:]
+    private var values: [ObjectIdentifier: (value: Any, stamp: Int)] = [:]
     public init() {}
 
     func isSame(as other: EnvironmentValues) -> Bool { version == other.version }
-    mutating func adopt(_ previous: EnvironmentValues) { version = previous.version }
+    mutating func adopt(_ previous: EnvironmentValues) {
+        version = previous.version
+        for (key, entry) in previous.values where values[key] != nil { values[key]!.stamp = entry.stamp }
+    }
+    /// What was set in the other one since it left `start`, set in this one too.
+    mutating func take(_ other: EnvironmentValues, since start: EnvironmentValues) {
+        for (key, entry) in other.values where start.values[key]?.stamp != entry.stamp { values[key] = entry }
+        version = Self.versions.next()
+    }
 
     public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value {
-        get { values[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue }
+        get { values[ObjectIdentifier(key)]?.value as? K.Value ?? K.defaultValue }
         set {
-            values[ObjectIdentifier(key)] = newValue
             version = Self.versions.next()
+            values[ObjectIdentifier(key)] = (newValue, version)
         }
     }
     subscript(object type: ObjectIdentifier) -> Any? {
-        get { values[type] }
+        get { values[type]?.value }
         set {
-            values[type] = newValue
             version = Self.versions.next()
+            values[type] = newValue.map { ($0, version) }
         }
     }
 }

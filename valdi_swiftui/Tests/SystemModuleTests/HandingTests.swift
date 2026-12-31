@@ -3,6 +3,7 @@ import SafariServices
 import StoreKit
 @testable import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 @testable import UIKit
 
 /// What an app gets from the user and gives to them, and what they feel.
@@ -74,6 +75,76 @@ extension SystemModules {
             // The app's own file stays.
             #expect(saver.told.last == "video 0 true" && page.asked("files.handOver").last?.values["path"] as? String == film.path && FileManager.default.fileExists(atPath: film.path))
             try FileManager.default.removeItem(at: film)
+        }
+
+        private struct Notes: FileDocument {
+            static var readableContentTypes: [UTType] { [.plainText, .json] }
+            var text = ""
+            init(_ text: String) { self.text = text }
+            init(configuration: ReadConfiguration) throws {}
+            func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+                if text.isEmpty { throw CocoaError(.fileWriteUnknown) }
+                return FileWrapper(regularFileWithContents: Data((text + (configuration.contentType == .json ? " as json" : "")).utf8))
+            }
+        }
+        private final class Diary: ReferenceFileDocument {
+            static var readableContentTypes: [UTType] { [.plainText] }
+            init() {}
+            init(configuration: ReadConfiguration) throws {}
+            func snapshot(contentType: UTType) throws -> String { "dear diary" }
+            func fileWrapper(snapshot: String, configuration: WriteConfiguration) throws -> FileWrapper {
+                let wrapper = FileWrapper(regularFileWithContents: Data(snapshot.utf8))
+                wrapper.preferredFilename = "Diary"
+                return wrapper
+            }
+        }
+        /// Every form of an exporter writes the files, asks where they go, and says what became of that.
+        @Test func whatIsExportedGoesWhereTheUserWants() async throws {
+            let shown: [((Model, Binding<Bool>) -> AnyView, [String: String])] = [
+                ({ model, isOn in AnyView(Text(verbatim: "x").fileExporter(isPresented: isOn, document: Notes("one"), contentType: .plainText, defaultFilename: "a/b") { model.result = $0 }) }, ["a-b.txt": "one"]),
+                ({ model, isOn in AnyView(Text(verbatim: "x").fileExporter(isPresented: isOn, document: Notes("one"), contentTypes: [.png, .json], onCompletion: { model.result = $0 }, onCancellation: { model.cancelled += 1 })) }, ["Untitled.json": "one as json"]),
+                ({ model, isOn in AnyView(Text(verbatim: "x").fileExporter(isPresented: isOn, document: Diary(), onCompletion: { model.result = $0 })) }, ["Diary.txt": "dear diary"]),
+                ({ model, isOn in AnyView(Text(verbatim: "x").fileExporter(isPresented: isOn, documents: [Notes("one"), Notes("two")], contentType: .plainText) { model.result = $0.map { $0[1] } }) }, ["Untitled.txt": "two"]),
+                ({ model, isOn in AnyView(Text(verbatim: "x").fileExporter(isPresented: isOn, item: "a text", defaultFilename: "said", onCompletion: { model.result = $0 })) }, ["said.txt": "a text"]),
+                ({ model, isOn in AnyView(Text(verbatim: "x").fileExporter(isPresented: isOn, items: ["a", "b"], onCompletion: { model.result = $0.map { $0[0] } })) }, ["Untitled.txt": "a"]),
+                ({ model, isOn in AnyView(Text(verbatim: "x").fileExporter(isPresented: isOn, document: Notes(""), contentType: .plainText) { model.result = $0 }) }, [:]),
+            ]
+            for (make, files) in shown {
+                let page = FakePage(), model = Model()
+                let screen = Screen { make(model, Bindable(model).isMoving).fileDialogCustomizationID("notes").fileExporterFilenameLabel("Name") }
+                model.isMoving = true
+                await update(screen) { !page.asked("files.move").isEmpty || model.result != nil }
+                if let (name, content) = files.first {
+                    let asked = page.asked("files.move")[0].values
+                    #expect(asked["id"] as? String == "notes" && model.isMoving)
+                    page.end("files.move", true)
+                    screen.session.update()
+                    let file = try model.result!.get()
+                    #expect(file.lastPathComponent == name)
+                    #expect(try String(contentsOf: file, encoding: .utf8) == content)
+                } else { #expect(isFailure(model.result) && page.asked("files.move").isEmpty) }
+                #expect(!model.isMoving)
+            }
+            let page = FakePage(), model = Model(), screen = Screen { shown[1].0(model, Bindable(model).isMoving) }
+            model.isMoving = true
+            screen.session.update()
+            page.end("files.move", false)
+            #expect(model.cancelled == 1 && model.result == nil && !model.isMoving)
+        }
+        private struct Edges: View {
+            let model: Model
+            var body: some View { if model.number < 2 { Text(verbatim: "x").defersSystemGestures(on: model.number == 0 ? .leading : .vertical) } }
+        }
+        @Test func theEdgesAreHeldWhileTheViewIsThere() {
+            let page = FakePage(), model = Model()
+            let screen = Screen { Edges(model: model).environment(\.layoutDirection, .rightToLeft) }
+            #expect(page.asked("edges.hold").map { $0.values["sides"] as? [String] } == [["right"]])
+            model.number = 1
+            screen.session.update()
+            #expect(page.asked("edges.hold").last?.values["sides"] as? [String] == ["top", "bottom"] && page.cancelled.count == 1)
+            model.number = 2
+            screen.settle()
+            #expect(page.cancelled.count == 2)
         }
 
         @Test func aFileGoesWhereTheUserWants() async throws {

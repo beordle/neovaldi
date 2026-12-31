@@ -9,6 +9,16 @@
 #include "include/core/SkTileMode.h"
 #include <vector>
 
+// What the colors of a gradient are mixed in; SkGradientShader::Interpolation. The glass knows those of
+// GradientInterpolation, always premultiplied.
+struct SkGradientInterpolation {
+    enum class InPremul : bool { kNo = false, kYes = true };
+    enum class ColorSpace : uint8_t { kDestination, kSRGBLinear, kOKLab };
+
+    InPremul fInPremul = InPremul::kNo;
+    ColorSpace fColorSpace = ColorSpace::kDestination;
+};
+
 class SkShader : public SkRefCnt {
 public:
     enum class Kind {
@@ -32,6 +42,7 @@ public:
     const std::vector<SkColor>& colors() const { return _colors; }
     const std::vector<SkScalar>& positions() const { return _positions; }
     const SkMatrix& localMatrix() const { return _localMatrix; }
+    const SkGradientInterpolation& interpolation() const { return _interpolation; }
     const sk_sp<SkImage>& image() const { return _image; }
 
     sk_sp<SkShader> makeWithLocalMatrix(const SkMatrix& lm) const {
@@ -43,6 +54,7 @@ public:
         copy->_colors = _colors;
         copy->_positions = _positions;
         copy->_tileMode = _tileMode;
+        copy->_interpolation = _interpolation;
         copy->_localMatrix = _localMatrix;
         copy->_localMatrix.preConcat(lm);
         copy->_image = _image;
@@ -59,6 +71,7 @@ public:
     std::vector<SkColor> _colors;
     std::vector<SkScalar> _positions;
     SkTileMode _tileMode = SkTileMode::kClamp;
+    SkGradientInterpolation _interpolation;
     SkMatrix _localMatrix;
     sk_sp<SkImage> _image;
     SkBlendMode _blendMode = SkBlendMode::kSrcOver;

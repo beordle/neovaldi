@@ -59,12 +59,14 @@ extension View {
 public protocol FocusedValueKey { associatedtype Value }
 
 /// What the views around the one that has the focus say.
-public struct FocusedValues {
+public struct FocusedValues: Equatable {
     private var values: [ObjectIdentifier: Any] = [:]
     public subscript<Key: FocusedValueKey>(key: Key.Type) -> Key.Value? {
         get { values[ObjectIdentifier(key)] as? Key.Value }
         set { values[ObjectIdentifier(key)] = newValue }
     }
+    /// A value that cannot be compared is another each time.
+    public static func == (a: FocusedValues, b: FocusedValues) -> Bool { a.values.count == b.values.count && a.values.allSatisfy { key, value in b.values[key].map { isSameValue(value as Any, $0) } ?? false } }
     subscript(object type: ObjectIdentifier) -> AnyObject? { get { values[type] as AnyObject? } set { values[type] = newValue } }
 }
 
@@ -150,6 +152,10 @@ extension View {
     nonisolated public func focusedValue<Value>(_ keyPath: WritableKeyPath<FocusedValues, Value?>, _ value: Value) -> some View {
         modifier(FocusedContentModifier(value, isForWindow: false) { $0[keyPath: keyPath] = $1 })
     }
+    /// The same, as long as there is something to say: nothing leaves what the views around it say.
+    nonisolated public func focusedValue<Value>(_ keyPath: WritableKeyPath<FocusedValues, Value?>, _ value: Value?) -> some View {
+        modifier(FocusedContentModifier(value, isForWindow: false) { if let value = $1 { $0[keyPath: keyPath] = value } })
+    }
     nonisolated public func focusedValue<T: AnyObject & Observable>(_ object: T?) -> some View {
         modifier(FocusedContentModifier(object.map(ObjectOfFocus.init), isForWindow: false) { if let object = $1 { $0[object: ObjectIdentifier(T.self)] = object.object } })
     }
@@ -159,6 +165,9 @@ extension View {
     /// Said to the rest of the app wherever in the window the focus is.
     nonisolated public func focusedSceneValue<T>(_ keyPath: WritableKeyPath<FocusedValues, T?>, _ value: T) -> some View {
         modifier(FocusedContentModifier(value, isForWindow: true) { $0[keyPath: keyPath] = $1 })
+    }
+    nonisolated public func focusedSceneValue<T>(_ keyPath: WritableKeyPath<FocusedValues, T?>, _ value: T?) -> some View {
+        modifier(FocusedContentModifier(value, isForWindow: true) { if let value = $1 { $0[keyPath: keyPath] = value } })
     }
     nonisolated public func focusedSceneValue<T: AnyObject & Observable>(_ object: T?) -> some View {
         modifier(FocusedContentModifier(object.map(ObjectOfFocus.init), isForWindow: true) { if let object = $1 { $0[object: ObjectIdentifier(T.self)] = object.object } })

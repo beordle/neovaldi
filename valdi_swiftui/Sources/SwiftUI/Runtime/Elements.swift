@@ -11,7 +11,8 @@ import Foundation
     /// Shows a page or a file outside the app.
     func openURL(_ url: URL)
     /// Lets the user choose files with one of the extensions, or any if there are none; `completion` gets none when they change their mind.
-    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void)
+    /// `place` is where the dialog begins, by a browser's names: `id`, `startIn`.
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, place: [String: String], completion: @escaping ([URL]) -> Void)
     /// Gives the user a file of the app's, to hand on to another app or to keep.
     func handOver(_ file: URL, shares: Bool)
     /// What the text field that is typed in now is for, by a browser's names (`autocomplete`), so that it can offer to fill it in.
@@ -84,14 +85,25 @@ struct Element {
         var animation: Animation
         /// What it shows is kept for as long as it can be seen: its pictures are its owner's.
         var owner: AnyObject
+        /// What is only known when it goes: where it differs, and where elements in it do and with what animation, if that is one of their own.
+        var late: (() -> (attributes: [String: AttributeValue], inside: [UInt32: (attributes: [String: AttributeValue], animation: Animation?)]))?
     }
     /// What goes along with the change that brings it here; none where that says nothing about how.
     var transaction: Transaction?
     /// How large it was before, if that is what changes about its content: it is drawn as large as that at first, about its middle.
     var growth: Double?
     var children: [Element]
-    /// What a screen reader is told of it that the engine has no words for, and what it can have done to it.
-    var details = SpokenDetails()
+    /// What a screen reader is told of it that the engine has no words for, and what it can have done to it. Kept apart: of most elements nothing is.
+    var details: SpokenDetails {
+        get { said?.details ?? SpokenDetails() }
+        set { said = newValue.isEmpty ? nil : Said(newValue) }
+    }
+    var hasDetails: Bool { said != nil }
+    private var said: Said?
+    private final class Said {
+        let details: SpokenDetails
+        init(_ details: SpokenDetails) { self.details = details }
+    }
     /// Asked about each key while the focus is in here.
     var hearsKey: ((KeyPress) -> KeyPress.Result)?
     /// Told of a wheel that turns over it, by where in the window and how far.
@@ -99,7 +111,7 @@ struct Element {
     /// Whether something lies over it that keeps everything from it.
     var isBehind = false
     /// The symbol it draws, which names a control that shows nothing else.
-    var symbolName: String?
+    var symbol: DrawnSymbol?
     /// For the glass that a view stands on, which other glass may flow into.
     var glass: GlassTag?
     /// Set for what is itself a shadow, and casts none: that of what follows it, or one inside of what it follows.
@@ -130,8 +142,8 @@ struct Element {
     }
 
     /// What a control is called that was given no name.
-    var controlName: String? { spokenText ?? firstSymbol }
-    private var firstSymbol: String? { symbolName ?? children.lazy.compactMap(\.firstSymbol).first }
+    var controlName: String? { spokenText ?? firstSymbol?.name }
+    var firstSymbol: DrawnSymbol? { symbol ?? children.lazy.compactMap(\.firstSymbol).first }
 
     /// What a screen reader says for it: its name, its text, or what is in it.
     var spokenText: String? {
@@ -153,8 +165,8 @@ struct Element {
             details.actions.insert((name, activate), at: 0)
         }
         // A chart is all that is in it, however little that is.
-        let isOne = details.chart != nil ? nil : controlCount == 1 ? \Element.controlCount : controlCount == 0 && textCount == 1 ? \Element.textCount : nil
-        if let isOne, !isControl, !isText, let index = children.firstIndex(where: { $0[keyPath: isOne] == 1 }) {
+        let isOne = details.chart != nil ? nil : controlCount == 1 ? \Element.controlCount : controlCount == 0 && textCount == 1 ? \Element.textCount : labeledCount == 1 && controlCount + textCount == 0 ? \Element.labeledCount : nil
+        if let isOne, !isControl, !isText, !isLabeled, let index = children.firstIndex(where: { $0[keyPath: isOne] == 1 }) {
             details.goInside(children[index])
             children[index].describe(given, removing: removing, details)
         } else if attributes["accessibilityId"] == nil, children.count == 1, children[0].isNamed {
@@ -164,6 +176,7 @@ struct Element {
         } else {
             for (name, value) in removing where attributes[name] == value { attributes[name] = nil }
             attributes.merge(given) { _, new in new }
+            if details.drag == nil, details.drop == nil, !given.isEmpty || !details.isEmpty { takeDrags(into: &details) }
             guard !details.isEmpty else { return }
             self.details.add(details)
             takeRole()
@@ -190,6 +203,8 @@ struct Element {
         var own = self.details
         // What a control does is taken over apart from this, and where and what it is belongs to it alone.
         (own.activate, own.point, own.shortcut, own.role, own.isKeyTarget, own.responds, own.level) = (nil, nil, nil, nil, false, nil, nil)
+        // The words are in another place, and some of them elsewhere.
+        (own.frame, own.speech, own.contentType, own.directTouch, own.links, own.marks) = (nil, [], nil, nil, [], [])
         own.focus.removeAll { !$0.isAskedFor }
         own.inputLabels = details.inputLabels + own.inputLabels
         details.add(own)
@@ -203,13 +218,14 @@ struct Element {
     }
     /// Is something that a screen reader stops at, and does with it what can be done.
     mutating func takeRole(isDisabled: Bool = false) {
-        guard !details.isEmpty else { return }
+        // That it can be carried does not make a picture without a name something to stop at. With a name, it is.
+        guard details.isMoreThanDrag || controlCount + textCount > 0 else { return }
         let category = attributes["accessibilityCategory"], isPlain = category == nil || category == .string("text") || category == .string("image")
-        if details.adjust != nil || details.isKeyTarget && isPlain {
+        if details.adjust != nil || (details.isKeyTarget || details.directTouch != nil) && isPlain {
             // To the engine an input that edits no text is a slider. What can be used in it is still there by itself.
             if category == nil, !isControl, controlCount > 0 { attributes["accessibilityNavigation"] = .string("group") }
-            if elementClass != "textfield" { attributes["accessibilityCategory"] = .string("input") }
-        } else if isPlain, elementClass != "textfield", details.activate != nil || details.responds == true { attributes["accessibilityCategory"] = .string("button") } else if category == nil, !isText, !isControl {
+            if !isField { attributes["accessibilityCategory"] = .string("input") }
+        } else if isPlain, !isField, details.activate != nil || details.responds == true || details.marks.contains(.searches) { attributes["accessibilityCategory"] = .string("button") } else if category == nil, !isText, !isControl {
             attributes["accessibilityNavigation"] = .string(controlCount + textCount > 1 ? "group" : "leaf")
         }
         let isNew = attributes["accessibilityCategory"] != category
@@ -254,6 +270,65 @@ struct Element {
         guard names.isEmpty else { return names.reduce(into: [:]) { $0[$1] = attributes.removeValue(forKey: $1) } }
         return children.count == 1 ? children[0].takeDescription() : [:]
     }
+    /// What was typed into the only field in here.
+    var typedText: String? {
+        if isField { if case .string(let text)? = attributes["value"] { return text } else { return "" } }
+        return children.lazy.compactMap(\.typedText).first
+    }
+    /// Gives names to the places where this can be lifted and let go of: to what in here can be, or else to this, for what is around it.
+    mutating func take(dragPoints: [NamedPoint], dropPoints: [NamedPoint]) {
+        if !dragPoints.isEmpty, !give(to: \.drag, { $0.dragPoints.take(dragPoints) }) { details.dragPoints.take(dragPoints) }
+        if !dropPoints.isEmpty, !give(to: \.drop, { $0.dropPoints.take(dropPoints) }) { details.dropPoints.take(dropPoints) }
+    }
+    private mutating func give(to kind: KeyPath<SpokenDetails, SpokenDrag?>, _ change: (inout SpokenDetails) -> Void) -> Bool {
+        if hasDetails, details[keyPath: kind] != nil {
+            change(&details)
+            return true
+        }
+        for index in children.indices where children[index].give(to: kind, change) { return true }
+        return false
+    }
+    /// What can be carried in here and is nothing to stop at by itself is carried by this.
+    private func takesDrag(_ details: inout SpokenDetails) -> Bool {
+        guard hasDetails, !self.details.isMoreThanDrag, self.details.drag != nil || self.details.drop != nil else { return false }
+        let own = self.details
+        (details.drag, details.drop, details.status) = (own.drag, own.drop, details.status ?? own.status)
+        details.dragPoints = own.dragPoints + details.dragPoints
+        details.dropPoints = own.dropPoints + details.dropPoints
+        return true
+    }
+    private mutating func takeDrags(into details: inout SpokenDetails) {
+        guard controlCount + textCount == 0 || isControl else { return }
+        for index in children.indices {
+            if children[index].takesDrag(&details) { children[index].details = SpokenDetails(); return }
+            children[index].takeDrags(into: &details)
+        }
+    }
+    /// The names that were given in here, for this.
+    mutating func takePoints(_ kind: WritableKeyPath<SpokenDetails, [NamedPoint]>) -> [NamedPoint] {
+        if hasDetails, !details[keyPath: kind].isEmpty {
+            let points = details[keyPath: kind]
+            details[keyPath: kind] = []
+            return points
+        }
+        for index in children.indices {
+            let points = children[index].takePoints(kind)
+            if !points.isEmpty { return points }
+        }
+        return []
+    }
+    /// Something that is typed in.
+    private var isField: Bool { elementClass == "textfield" || elementClass == "textview" }
+    /// Has the first thing in here that a screen reader stops at be where it goes. Whether there is one.
+    mutating func take(_ goal: SpokenGoal.Goal) -> Bool {
+        guard !isIgnored else { return false }
+        if isControl || isText {
+            details.goal = goal
+            return true
+        }
+        for index in children.indices where children[index].take(goal) { return true }
+        return false
+    }
     private var isNamed: Bool { attributes["accessibilityId"] != nil || children.count == 1 && children[0].isNamed }
     /// A screen reader does not know of it: a mask, a shadow, what the app hides.
     private var isIgnored: Bool { attributes["accessibilityNavigation"] == .string("ignored") }
@@ -264,6 +339,9 @@ struct Element {
     /// What can be done something with, which a text may be as well.
     private static let used: [AttributeValue?] = [.string("button"), .string("link"), .string("checkbox"), .string("input")]
     private var textCount: Int { isIgnored ? 0 : isText ? 1 : children.reduce(0) { $0 + $1.textCount } }
+    /// Something else that the app gave a name: a picture, a color, a shape.
+    private var isLabeled: Bool { attributes["accessibilityLabel"] != nil }
+    private var labeledCount: Int { isIgnored ? 0 : isLabeled ? 1 : children.reduce(0) { $0 + $1.labeledCount } }
     /// Also what is read as one: `accessibilityElement(children:)`.
     private var isControl: Bool { !isText && (attributes["accessibilityCategory"] != nil || attributes["accessibilityNavigation"] != nil && attributes["accessibilityNavigation"] != .string("passthrough") || elementClass == "textfield") }
     fileprivate var controlCount: Int { isIgnored || isText ? 0 : isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
@@ -314,6 +392,12 @@ struct Shadow {
 /// up all of a side, as those of a capsule do, the engine rounds that side and eases into the other.
 func cornerAttributes(_ radius: CGFloat, style: RoundedCornerStyle = .continuous) -> [String: AttributeValue] {
     ["borderRadius": .number(Double(radius)), "squircleN": .number(style == .circular ? 2 : 4)]
+}
+
+/// What a control that shows nothing else is called by, and can be shown by elsewhere.
+final class DrawnSymbol {
+    let name: String?, image: Image
+    init(_ name: String?, _ image: Image) { (self.name, self.image) = (name, image) }
 }
 
 /// Writes edits as `NativeTree.hpp` reads them.

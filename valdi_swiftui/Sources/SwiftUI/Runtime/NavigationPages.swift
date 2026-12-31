@@ -57,14 +57,14 @@ extension _ViewNode {
 private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
 /// What a page keeps while it is there.
 @MainActor final class PageState {
-    let page = SideView(), titleMenu = SideView(), titleField = SideView(), ground = SideView()
+    let page = SideView(), overflow = SideView(), titleMenu = SideView(), titleField = SideView(), ground = SideView()
     /// Whether the large title has scrolled away under the bar.
     var isCollapsed = false
     var isRenaming = false
     /// What on it is sized by the page.
     let container: LayoutContainer
     init(_ graph: ViewGraph) { container = LayoutContainer(graph) }
-    func unmount() { [page, titleMenu, titleField, ground].forEach { $0.unmount() } }
+    func unmount() { [page, overflow, titleMenu, titleField, ground].forEach { $0.unmount() } }
 }
 
 @MainActor private final class BarredItem: LayoutItem, StackPages {
@@ -89,10 +89,14 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     private var kept: [AnyHashable: SideView] = [:]
     private var states: [ObjectIdentifier: PageState] = [:]
     private var known: (generation: Int, pages: [Page])?
-    private var lastCount: Int?
+    private var lastCount: Int?, lastAnimation = Animation.push
     /// How far the finger has moved the page in front, while it does.
     private var drag: CGFloat?
-    private var width: CGFloat = 0
+    /// And one that grew out of a view.
+    private var pull: ZoomPull?
+    private var finger = PageDrag()
+    private var extent = CGSize.zero
+    private var width: CGFloat { extent.width }
 
     init(_ node: ContainerNode<BarredView>) {
         self.node = node
@@ -103,6 +107,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     override func unmount() {
         kept.values.forEach { $0.unmount() }
         states.values.forEach { $0.unmount() }
+        graph.zooms.open([], by: self)
         (kept, states, known) = ([:], [:], nil)
         // Their views may know the stack in turn.
         node.view.model.pushed = []
@@ -163,7 +168,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     private func leave(_ index: Int) {
         guard let pages = known?.pages, pages.indices.contains(index), isThere(pages[index]) else { return }
         let model = node.view.model
-        withAnimation(.push) {
+        withAnimation(animation(pages.last)) {
             var first: Int?
             for page in pages[index...].reversed() {
                 switch page.origin {
@@ -177,6 +182,8 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         }
         model.changed()
     }
+    private func transition(_ page: Page?) -> _NavigationTransitionKind.Kind { page?.traits.transition?.kind(in: node.environment) ?? .automatic }
+    private func animation(_ page: Page?) -> Animation { if case .zoom = transition(page) { ZoomFlight.animation } else { .push } }
     private func isThere(_ page: Page) -> Bool {
         switch page.origin {
         case .root: return false
@@ -201,7 +208,12 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         return traits
     }
     /// The page that shows is asked first, and those under it for what that leaves open.
-    override var presentationTraits: PresentationTraits { pages.reversed().reduce(PresentationTraits()) { $0.over($1.item.presentationTraits) } }
+    override var presentationTraits: PresentationTraits { pages.reversed().reduce(PresentationTraits()) { traits, page in
+        // How a page comes is said to the stack.
+        var own = page.item.presentationTraits
+        own.transition = nil
+        return traits.over(own)
+    } }
     private func bar(_ page: Page, _ index: Int, _ inspector: InspectorColumn? = nil) -> NavigationBar {
         let state = states[ObjectIdentifier(page.item)] ?? PageState(graph)
         (page.item.bare as? OverlapItem)?.node?.container = state.container
@@ -226,9 +238,15 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         let pages = pages, background = Color.background.resolved(in: node.environment).css
         // On glass no page covers another: the one below fades away instead.
         let isOnGlass = node.environment.isInGlassColumn
-        if let lastCount, lastCount != pages.count, graph.animateUnlessSet(.push) { graph.layOutAgain() }
-        if lastCount != pages.count { drag = nil }
-        lastCount = pages.count
+        if let lastCount, lastCount != pages.count, graph.animateUnlessSet(lastCount < pages.count ? animation(pages.last) : lastAnimation) { graph.layOutAgain() }
+        if lastCount != pages.count {
+            (drag, pull) = (nil, nil)
+            finger.stop()
+        }
+        (lastCount, lastAnimation) = (pages.count, animation(pages.last))
+        // What a page has grown out of is not seen meanwhile. Told before those are drawn.
+        let keys = Set(pages.dropFirst().compactMap { if case .zoom(let key) = transition($0) { key } else { nil } })
+        if graph.zooms.open(keys, by: self) { graph.layOutAgain() }
         states = states.filter { state in
             if pages.contains(where: { ObjectIdentifier($0.item) == state.key }) { return true }
             state.value.unmount()
@@ -253,21 +271,21 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
             whole = CGRect(x: left, y: top, width: right - left, height: bottom - top)
         }
         let inside = frame.offsetBy(dx: -whole.minX, dy: -whole.minY)
-        width = whole.width
+        extent = whole.size
         for (index, page) in pages.enumerated() {
             let isLast = index == pages.count - 1
             // The one below has come back as soon as a finger pulls the last one aside.
-            page.node?.lies(in: node, isCovered: !isLast && (drag == nil || index < pages.count - 2))
+            page.node?.lies(in: node, isCovered: !isLast && (drag == nil && pull == nil || index < pages.count - 2))
             var attributes: [String: AttributeValue] = [:]
             if index > 0, !isOnGlass { attributes["background"] = .string(background) }
             if let drag, isLast { attributes["translationX"] = .number(Double(drag)) }
-            if !isLast {
+            if !isLast, case .automatic = transition(pages[index + 1]) {
                 // It lies a little to the left, and comes back as the one over it goes.
                 let shown = index == pages.count - 2 ? (drag ?? 0) / max(width, 1) : 0
                 attributes["translationX"] = .number(-0.3 * Double(width) * Double(1 - shown))
                 if isOnGlass { attributes["opacity"] = .number(Double(shown)) }
-                attributes["accessibilityNavigation"] = .string("ignored")
-            }
+            } else if !isLast, isOnGlass { attributes["opacity"] = .number(index == pages.count - 2 && (drag != nil || pull != nil) ? 1 : 0) }
+            if !isLast { attributes["accessibilityNavigation"] = .string("ignored") }
             var handlers: [String: Element.Handler] = [:]
             if index > 0 { handlers["onTap"] = { _ in } }
             let canSwipe = isLast && page.traits.hidesBack != true && (index > 0 || node.view.outerBack != nil && !page.traits.isStack)
@@ -279,8 +297,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
                 room = NavigationBar.Room(frame: CGRect(origin: .zero, size: whole.size), attributes: ground, handlers: handlers)
                 (handlers, place.size.width) = ([:], whole.width + besides)
             }
-            pass.add(page.item.elementID("page"), "view", place, attributes, handlers: handlers, entering: index > 0 ? ["translationX": .number(Double(whole.width))] : [:],
-                     leaving: isLast && index > 0 ? Element.Leaving(attributes: ["translationX": .number(Double(whole.width))], animation: .push, owner: page.node ?? node) : nil) { shown in
+            func content(_ shown: inout RenderPass) {
                 bar(page, index, inspector).show(inside, besides: besides, in: room, &shown) { [states] shown in
                     guard let (view, owner) = page.traits.ground, let ground = states[ObjectIdentifier(page.item)]?.ground else { return }
                     // To the edges of the window, under all that is on the page.
@@ -293,23 +310,36 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
                 // Some views are only made, or chosen, once their place is known.
                 if !page.item.barTraits.hasSameBar(as: page.traits) { graph.layOutAgain() }
             }
+            switch index > 0 ? transition(page) : .automatic {
+            case .zoom(let key):
+                // Nothing is seen beside it at rest: what fills it fades with it.
+                let ground = attributes.removeValue(forKey: "background").map { ["background": $0] } ?? [:]
+                pass.addZoomed(page.item, place, key, isLast ? pull : nil, attributes, ground: ground, handlers: handlers, owner: page.node ?? node, content)
+            case let kind:
+                let away: [String: AttributeValue] = if case .crossFade = kind { ["opacity": .number(0)] } else { ["translationX": .number(Double(whole.width))] }
+                pass.add(page.item.elementID("page"), "view", place, attributes, handlers: handlers, entering: index > 0 ? away : [:],
+                         leaving: isLast && index > 0 ? Element.Leaving(attributes: away, animation: .push, owner: page.node ?? node) : nil, children: content)
+            }
             pass.elements[pass.elements.count - 1].isBehind = !isLast
         }
     }
     /// The page follows a finger that moves to the right, wherever it lies on it.
     private func swipe(_ event: ElementEvent) {
-        let x = CGFloat(event.number("deltaX")), y = CGFloat(event.number("deltaY"))
-        if event.state == 0 || drag == nil, event.state != 2 {
-            guard event.state == 0, x > abs(y) else { return }
+        if case .zoom = transition(known?.pages.last) {
+            let (next, ends, goes) = ZoomPull.after(event, pull, &finger, extent)
+            guard next != pull else { return }
+            pull = next
+            // It goes from where it was drawn last: where the finger has let go of it.
+            if goes { return leave((known?.pages.count ?? 0) - 1) }
+            return ends ? graph.moveLayout(ZoomFlight.animation) : graph.invalidatePlaces()
         }
-        guard drag != nil || event.state != 2 else { return }
+        guard let way = finger.follow(event, isWanted: { $0 > abs($1) }) else { return }
         if event.state != 2 {
-            drag = max(x, 0)
+            drag = max(way.x, 0)
             return graph.invalidatePlaces()
         }
-        let isGoing = x + CGFloat(event.number("velocityX")) * 0.15 > width / 2
         drag = nil
-        if isGoing { leave((known?.pages.count ?? 0) - 1) } else { graph.moveLayout(.push) }
+        if way.endX > width / 2 { leave((known?.pages.count ?? 0) - 1) } else { graph.moveLayout(.push) }
     }
 }
 extension Element {

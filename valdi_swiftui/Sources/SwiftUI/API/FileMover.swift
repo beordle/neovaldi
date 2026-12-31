@@ -1,5 +1,4 @@
 import Foundation
-import HostServices
 
 extension View {
     /// The user says where a file of the app's goes. It is no longer where it was then, but where the result says: an app on a web page cannot open the place that
@@ -16,7 +15,7 @@ extension View {
     nonisolated public func fileMover<C: Collection>(isPresented: Binding<Bool>, files: C, onCompletion: @escaping (Result<[URL], any Error>) -> Void,
                                                      onCancellation: @escaping () -> Void) -> some View where C.Element == URL {
         let files = Array(files)
-        return modifier(Asking(isPresented: isPresented) { _ in
+        return modifier(Asking(isPresented: isPresented) { access in
             guard !files.isEmpty else { return }
             func finish(_ result: Result<[URL], any Error>) {
                 isPresented.wrappedValue = false
@@ -24,11 +23,11 @@ extension View {
             }
             // Before the user is asked: nothing can come of one that is not there.
             if let missing = files.first(where: { !FileManager.default.isReadableFile(atPath: $0.path) }) { return finish(.failure(CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: missing.path]))) }
-            HostServices.call("files.move", ["paths": files.map(\.path)]) { answer in
+            access.place(files) { answer in
                 switch answer {
                 case .failure(let failure): finish(.failure(failure))
-                case .success(let answer):
-                    guard (try? answer.read(Bool.self)) == true else {
+                case .success(let isMoved):
+                    guard isMoved else {
                         isPresented.wrappedValue = false
                         return onCancellation()
                     }

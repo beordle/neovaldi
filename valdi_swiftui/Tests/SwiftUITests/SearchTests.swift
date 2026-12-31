@@ -115,6 +115,50 @@ import Testing
         screen.send("onTap", to: "token red")
         #expect(screen.texts.contains("scope 2 "))
     }
+    /// Each of the ways to give a field tokens, with each kind of a prompt.
+    @Test func tokensOfEveryKind() {
+        struct Kind: Identifiable, Hashable { let id: String; var isOut = false }
+        struct Page: View {
+            let way: Int
+            @State var text = ""; @State var shown = true; @State var tokens = [Kind(id: "red")]; @State var suggested = [Kind(id: "red"), Kind(id: "blue")]
+            private var key: LocalizedStringKey { "key" }
+            private var resource: LocalizedStringResource { "resource" }
+            private var word: String { "word" }
+            @ViewBuilder func dress(_ page: some View) -> some View {
+                switch way {
+                case 0: page.searchable(text: $text, tokens: $tokens, prompt: resource) { Text(verbatim: "token \($0.id)") }
+                case 1: page.searchable(text: $text, tokens: $tokens, isPresented: $shown, prompt: word) { Text(verbatim: "token \($0.id)") }
+                case 2: page.searchable(text: $text, tokens: $tokens, suggestedTokens: $suggested, isPresented: $shown, prompt: word) { Text(verbatim: "token \($0.id)") }
+                case 3: page.searchable(text: $text, tokens: $tokens, suggestedTokens: $suggested, isPresented: $shown, prompt: key) { Text(verbatim: "token \($0.id)") }
+                case 4: page.searchable(text: $text, editableTokens: $tokens, prompt: word) { token in Menu("token \(token.wrappedValue.id) \(token.wrappedValue.isOut)") { Toggle("out", isOn: token.isOut) } }
+                default: page.searchable(text: $text, editableTokens: $tokens, isPresented: $shown, prompt: resource) { token in Button("token \(token.wrappedValue.id) \(token.wrappedValue.isOut)") { token.isOut.wrappedValue.toggle() } }
+                }
+            }
+            var body: some View { NavigationStack { dress(Text(verbatim: "\(tokens.map { $0.id + ($0.isOut ? "!" : "") })")) } }
+        }
+        for (way, prompt) in ["resource", "word", "word", "key", "word", "resource"].enumerated() {
+            let screen = Screen(Self.phone) { Page(way: way) }
+            #expect(field(screen).attributes["placeholder"] as? String == prompt, "\(way)")
+            #expect(screen.texts.contains { $0.hasPrefix("token red") }, "\(way)")
+            if way == 2 || way == 3 {
+                screen.send("onTap", to: "token blue")
+                #expect(screen.texts.contains(#"["red", "blue"]"#))
+            }
+            if way == 5 {
+                screen.send("onTap", to: "token red false")
+                #expect(screen.texts.contains(#"["red!"]"#) && screen.texts.contains("token red true"))
+            }
+        }
+    }
+    @Test func whatIsSelectedInTheFieldIsTheApps() {
+        struct Page: View {
+            @State var text = "some words"; @State var selection: TextSelection?
+            var body: some View { NavigationStack { Button("all") { selection = TextSelection(range: text.startIndex..<text.endIndex) }.searchable(text: $text).searchSelection($selection) } }
+        }
+        let screen = Screen(Self.phone) { Page() }
+        screen.send("onTap", to: "all")
+        #expect(field(screen).attributes["selection"] as? [Double] == [0, 10])
+    }
     @Test func theAppDecidesWhetherItSearches() {
         struct Page: View {
             @State var text = ""; @FocusState var isFocused: Bool

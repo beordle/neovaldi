@@ -16,6 +16,8 @@
 //     being edited, whose focus the mirror never takes. An app of its own (page_native_app.mjs,
 //     `mod.nativeApp`) says more of its elements than the engine's tree has words for, and does
 //     things to them by name: a press, named actions, each a button after its element, and steps.
+//     Actions of one category are a group of buttons, and so are the places of a rotor: a
+//     navigation, as ARIA calls a list of places to go to.
 
 import { Notice } from './page_notice.mjs';
 
@@ -104,20 +106,66 @@ const NOTHING = {};
 const POINTER_DOWN = 0, POINTER_UP = 1, POINTER_CANCEL = 3;
 // Far from all that is drawn, also from pages that lie beside the window.
 const NOWHERE = -1e6;
+// What a kind of text is on a page (`AccessibilityTextContentType`), where there is a word for it, and whether it is in no language.
+const TEXT_KINDS = { sourceCode: ['code', true], console: ['code', true], fileSystem: [null, true], wordProcessing: ['document', false], narrative: ['document', false] };
 const UNSEEN = { button: ROLE_BUTTON, link: ROLE_LINK, checkbox: ROLE_CHECKBOX, radio: ROLE_RADIO, slider: ROLE_SLIDER };
+
+const idOf = (node) => `accessibility-${node}`;
+
+// How words are to be read out. Safari hears it from the style, and JAWS from the attribute.
+function setSpeech(el, run) {
+  const ways = [run?.spellsOut && 'spell-out', run?.punctuation && 'literal-punctuation'].filter(Boolean).join(' ');
+  if (ways) el.style.setProperty('speak-as', ways); else el.style.removeProperty('speak-as');
+  const said = {
+    ...(run?.spellsOut && { 'say-as': { 'interpret-as': 'characters' } }),
+    ...(run?.pitch && { prosody: { pitch: `${run.pitch > 0 ? '+' : ''}${Math.round(run.pitch * 100)}%` } }),
+  };
+  setAttribute(el, 'data-ssml', Object.keys(said).length > 0 ? JSON.stringify(said) : null);
+  setAttribute(el, 'data-speak-as', ways);
+}
+
+// The words of a text, with those that are read in a way of their own each in an element.
+function setWords(el, text, speech = []) {
+  const parts = [];
+  let done = 0;
+  for (const run of speech) {
+    const [start, end] = run.range;
+    if (start > done) parts.push([text.slice(done, start)]);
+    parts.push([text.slice(start, end), run]);
+    done = end;
+  }
+  if (done < text.length) parts.push([text.slice(done)]);
+  const isWhole = parts.length === 1;
+  setSpeech(el, isWhole ? parts[0][1] : undefined);
+  if (isWhole || parts.length === 0) {
+    if (el.textContent !== text || el.childElementCount > 0) el.textContent = text;
+    return;
+  }
+  el.replaceChildren(...parts.map(([words, run]) => {
+    if (!run) return words;
+    const span = document.createElement('span');
+    span.textContent = words;
+    setSpeech(span, run);
+    return span;
+  }));
+}
+
+// What `el` is called that hears fingers and keys itself, or that a value is in.
+function roleOfInput(el, details) {
+  if (details.directTouch === 'activated' && !el.hasAttribute('data-open')) return 'button';
+  if (details.directTouch) return 'application';
+  return details.hearsKeys && !details.adjusts ? 'application' : 'slider';
+}
 
 // Brings `el` to what `node` and `details` say, changing only what differs from what it last showed.
 function updateElement(el, node, previous, details, previousDetails) {
   // What the app says is a control where the engine only has a view: no finger gets to it.
   const role = UNSEEN[details.role] ?? node[ROLE];
   const flags = node[FLAGS];
-  for (const field of [X, Y, WIDTH, HEIGHT]) {
-    if (!previous || previous[field] !== node[field]) {
-      el.style.transform = `translate(${node[X]}px, ${node[Y]}px)`;
-      el.style.width = `${Math.max(1, node[WIDTH])}px`;
-      el.style.height = `${Math.max(1, node[HEIGHT])}px`;
-      break;
-    }
+  if (!previous || previousDetails !== details || [X, Y, WIDTH, HEIGHT].some((field) => previous[field] !== node[field])) {
+    const [left, top, width, height] = details.frame ?? [0, 0, node[WIDTH], node[HEIGHT]];
+    const place = { transform: `translate(${node[X] + left}px, ${node[Y] + top}px)`, width: `${Math.max(1, width)}px`, height: `${Math.max(1, height)}px` };
+    for (const [side, value] of Object.entries(place)) if (el.style[side] !== value) el.style[side] = value;
   }
   if (previous && previousDetails === details && previous[FLAGS] === flags && previous[LABEL] === node[LABEL] && previous[VALUE] === node[VALUE] &&
       previous[HINT] === node[HINT] && previous[IDENTIFIER] === node[IDENTIFIER] && previous[CONTAINER] === node[CONTAINER]) {
@@ -132,13 +180,25 @@ function updateElement(el, node, previous, details, previousDetails) {
   const interactive = el.tagName === 'BUTTON' || el.tagName === 'INPUT' || role === ROLE_SLIDER || role !== node[ROLE];
   const selected = (flags & FLAG_SELECTED) !== 0;
   if (role === ROLE_TEXT || role === ROLE_HEADER) {
-    if (el.textContent !== node[LABEL]) el.textContent = node[LABEL];
+    if (!previous || previous[LABEL] !== node[LABEL] || previousDetails.speech !== details.speech) setWords(el, node[LABEL], details.speech);
   } else {
     setAttribute(el, 'aria-label', node[LABEL]);
+    setSpeech(el, details.speech?.[0]);
   }
   if (role === ROLE_HEADER) setAttribute(el, 'aria-level', String(details.level ?? 2));
-  if (role === ROLE_SLIDER) setAttribute(el, 'role', details.hearsKeys && !details.adjusts ? 'application' : 'slider');
+  const [kind, isInNoLanguage] = TEXT_KINDS[details.contentType] ?? [];
+  if (role === ROLE_SLIDER) setAttribute(el, 'role', roleOfInput(el, details));
+  else if (details.directTouch) setAttribute(el, 'role', roleOfInput(el, details));
+  else if (details.searches) setAttribute(el, 'role', 'searchbox');
   else if (role !== node[ROLE]) setAttribute(el, 'role', details.role);
+  // A text has a role only where it has more to it than words: a name of its own is not for one without.
+  else if (role === ROLE_TEXT) setAttribute(el, 'role', kind ?? (details.labels ? 'group' : null));
+  else if (previousDetails.directTouch || previousDetails.searches) setAttribute(el, 'role', createElement(role).getAttribute('role'));
+  setAttribute(el, 'data-text-content', details.contentType);
+  setAttribute(el, 'translate', isInNoLanguage ? 'no' : null);
+  // By the label that is another element, and then by its own words.
+  setAttribute(el, 'aria-labelledby', details.labels ? [...details.labels, ...(node[LABEL] ? [node[ID]] : [])].map(idOf).join(' ') : null);
+  setAttribute(el, 'aria-flowto', details.next ? idOf(details.next.element) : null);
   // What the app holds important is read with the view.
   const important = (details.important ?? []).map(([label, value]) => `${label}: ${value}`);
   const description = (parts) => [...parts, ...important].filter((text) => text !== '').join('，');
@@ -174,6 +234,9 @@ function updateElement(el, node, previous, details, previousDetails) {
   if (interactive) {
     const tabIndex = (flags & FLAG_FOCUSABLE) !== 0 && details.responds !== false ? 0 : -1;
     if (el.tabIndex !== tabIndex) el.tabIndex = tabIndex;
+  } else if (details.zooms || details.scrolls) {
+    // The keys do that to it.
+    if (el.tabIndex !== 0) el.tabIndex = 0;
   } else if (details.tellsFocus && !el.hasAttribute('tabindex')) {
     // A screen reader can take the focus here, and Tab goes past it.
     el.tabIndex = -1;
@@ -182,14 +245,28 @@ function updateElement(el, node, previous, details, previousDetails) {
 
 // What stands after an element of the mirror: its actions, and what there is to know of it for who asks.
 function makeExtras(el, details) {
-  const extras = (details.actions ?? []).map((name, index) => {
+  const makeButton = (name, attribute, value) => {
     const button = document.createElement('button');
     button.textContent = name;
     button.tabIndex = -1;
-    button.setAttribute('data-action', String(index));
+    button.setAttribute(attribute, String(value));
     button.setAttribute('aria-describedby', el.id);
     return button;
-  });
+  };
+  const extras = (details.actions ?? []).map((name, index) => makeButton(name, 'data-action', index));
+  // They are counted on from one group to the next.
+  let count = extras.length;
+  // The next page follows what is read of this one.
+  if (details.turnsPage !== undefined) extras.unshift(...extras.splice(details.turnsPage, 1));
+  for (const { name, isRotor, actions } of details.groups ?? []) {
+    const group = document.createElement('div');
+    group.setAttribute('role', isRotor ? 'navigation' : 'group');
+    group.setAttribute('aria-label', name);
+    group.append(...actions.map((action) => makeButton(action, 'data-action', count++)));
+    extras.push(group);
+  }
+  // Not every screen reader follows `aria-flowto`.
+  if (details.next) extras.push(makeButton(details.next.name, 'data-goto', details.next.element));
   if (details.notes) {
     const note = document.createElement('div');
     note.id = `${el.id}-notes`;
@@ -242,6 +319,34 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
   // event this causes is not sent back as a request.
   let followingFocus = false;
   const decoder = new TextDecoder();
+  // What is read out without being gone to. It is there before there is something to read, which else is not noticed.
+  const makeAnnouncer = (politeness) => {
+    const el = document.createElement('div');
+    el.setAttribute('role', politeness === 'polite' ? 'status' : 'alert');
+    el.setAttribute('aria-live', politeness);
+    el.setAttribute('aria-atomic', 'true');
+    el.className = 'announcer';
+    root.after(el);
+    return el;
+  };
+  const announcers = { true: makeAnnouncer('polite'), false: makeAnnouncer('assertive') };
+  // The element that is heard itself, since it was pressed or touched, and what waits until the user goes on from it.
+  let heard = null;
+  let held = null;
+  const announce = (text, waits) => {
+    if (heard !== null) held = [text, waits];
+    else announcers[waits].textContent = text;
+  };
+  const hear = (id) => {
+    heard = id;
+    if (id !== null || held === null) return;
+    const [text, waits] = held;
+    held = null;
+    announce(text, waits);
+  };
+  let hasBegun = false;
+  // The last of the places that the app had a screen reader taken to.
+  let lastArrival = 0;
 
   const readTree = () => {
     const start = mod._neovaldi_accessibility_json();
@@ -251,13 +356,13 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
     return JSON.parse(decoder.decode(heap.subarray(start, end)));
   };
 
-  const idOf = (target) => {
+  const nodeOf = (target) => {
     const id = target instanceof Element ? target.getAttribute('data-node') : null;
     return id === null ? null : Number(id);
   };
   root.addEventListener('focusin', (ev) => {
     const target = ev.target;
-    const id = idOf(target);
+    const id = nodeOf(target);
     if (id === null || followingFocus) return;
     if ((shown.get(id)?.node[FLAGS] & FLAG_FOCUSABLE) === 0) ownFocus = target;
     // Once the browser is done moving its focus: focus on a text field begins editing, which
@@ -269,6 +374,15 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
     }, 0);
   });
   const activate = (id) => {
+    const { el, details } = shown.get(id) ?? {};
+    if (heard !== null && heard !== id) hear(null);
+    if (details?.isHeard) hear(id);
+    // From now on the keys and the fingers are the view's own.
+    if (details?.directTouch === 'activated' && !el.hasAttribute('data-open')) {
+      el.setAttribute('data-open', '');
+      el.setAttribute('role', 'application');
+      return;
+    }
     const point = app?.details(id)?.point;
     const node = shown.get(id)?.node;
     if (app?.details(id)?.activates && app.activate(id)) return;
@@ -282,24 +396,108 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
   };
   root.addEventListener('click', (ev) => {
     if (!(ev.target instanceof Element)) return;
+    const next = ev.target.getAttribute('data-goto');
+    if (next !== null) {
+      app?.noticeClick(ev);
+      goTo(Number(next));
+      return;
+    }
     const action = ev.target.getAttribute('data-action');
-    const id = action === null ? idOf(ev.target) : Number(ev.target.getAttribute('data-of'));
+    const id = action === null ? nodeOf(ev.target) : Number(ev.target.getAttribute('data-of'));
     if (id === null) return;
     ev.preventDefault();
     app?.noticeClick(ev);
     if (action === null) activate(id);
+    else if (shown.get(id)?.details.turnsPage === Number(action)) turnPage(id);
     else app.act(id, Number(action));
+  });
+  // The page that the app was asked to turn, and what was read of it, for as long as the user stays where that was asked for.
+  let turning = null;
+  const wordsOf = (id) => {
+    const { node, details } = shown.get(id);
+    return JSON.stringify([node[LABEL], node[VALUE], node[HINT], details.important, details.notes, details.chart]);
+  };
+  function turnPage(id) {
+    turning = { id, words: wordsOf(id) };
+    // Only the browser can focus the button: the engine's focus, which may be on the text, does not take it back.
+    if (root.contains(document.activeElement)) ownFocus = document.activeElement;
+    app.act(id, shown.get(id).details.turnsPage);
+  }
+  // Goes back to the page once there is another to read in it. After the last one there is not, and the user goes on.
+  const readTurnedPage = () => {
+    if (turning === null) return;
+    const { id, words } = turning;
+    if (shown.has(id) && wordsOf(id) === words) return;
+    turning = null;
+    ownFocus = null;
+    goTo(id);
+  };
+  document.addEventListener('focusin', () => { turning = null; });
+  root.addEventListener('focusin', (ev) => {
+    const id = Number(ev.target.getAttribute('data-of'));
+    const { el, details } = shown.get(id) ?? {};
+    // A screen reader that went on from the text is done with it.
+    if (!el || ev.relatedTarget !== el || details.turnsPage === undefined || ev.target.getAttribute('data-action') !== String(details.turnsPage)) return;
+    setTimeout(() => {
+      if (document.activeElement === ev.target) turnPage(id);
+    }, 0);
   });
 
   // Tells the app where the focus is: on an element here, or on the field that is being edited.
   const tellFocus = () => {
     if (!app) return;
     const active = document.activeElement;
-    const id = textInput.owns(active) ? mod._neovaldi_focused_node() : root.contains(active) ? idOf(active) : null;
+    const id = textInput.owns(active) ? mod._neovaldi_focused_node() : root.contains(active) ? nodeOf(active) : null;
     app.focus(id !== null && id > 0 ? id : 0);
   };
   root.addEventListener('focusin', () => setTimeout(tellFocus, 0));
-  root.addEventListener('focusout', () => setTimeout(tellFocus, 0));
+  root.addEventListener('focusout', (ev) => {
+    setTimeout(tellFocus, 0);
+    if (ev.target.hasAttribute('data-open')) {
+      ev.target.removeAttribute('data-open');
+      ev.target.setAttribute('role', 'button');
+    }
+    if (heard !== null) hear(null);
+  });
+
+  // Takes the browser's focus, and with it a screen reader, to an element.
+  function goTo(id, range) {
+    const entry = shown.get(id);
+    if (!entry) return;
+    if ((entry.node[FLAGS] & FLAG_FOCUSABLE) !== 0) mod._neovaldi_accessibility_focus(id, 1);
+    else {
+      if (!entry.el.hasAttribute('tabindex')) entry.el.tabIndex = -1;
+      ownFocus = entry.el;
+      entry.el.focus({ preventScroll: true });
+    }
+    // A field is typed into by a control of its own, which is there by then.
+    if (range) setTimeout(() => select(entry.el, ...range), 0);
+  }
+  function select(el, start, end) {
+    const field = textInput.owns(document.activeElement) ? document.activeElement : el;
+    if (field.setSelectionRange) {
+      field.setSelectionRange(start, end);
+      return;
+    }
+    const range = document.createRange();
+    let passed = 0;
+    let hasStart = false;
+    const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      const { length } = text.data;
+      if (!hasStart && start <= passed + length) {
+        range.setStart(text, start - passed);
+        hasStart = true;
+      }
+      if (hasStart && end <= passed + length) {
+        range.setEnd(text, end - passed);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        return;
+      }
+      passed += length;
+    }
+  }
 
   // Takes the focus from an element that the app no longer wants it on. The engine gives it up when nothing is pressed.
   const dropFocus = (id) => {
@@ -316,6 +514,13 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
 
   // Takes the focus to where the app wants it, once for each time that it says so. Whether the browser has it now and the engine not.
   const sendFocus = () => {
+    const arrival = [...shown].find(([, entry]) => entry.details.arrival > lastArrival);
+    if (arrival) {
+      const [id, { node, details }] = arrival;
+      lastArrival = details.arrival;
+      goTo(id, details.selects);
+      return (node[FLAGS] & FLAG_FOCUSABLE) === 0;
+    }
     const wanted = [...shown].find(([, entry]) => entry.details.focused && entry.el !== document.activeElement)?.[0] ?? null;
     if (wanted === wantedFocus) return false;
     wantedFocus = wanted;
@@ -349,7 +554,7 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       if (!entry) {
         const el = createElement(node[ROLE]);
         el.setAttribute('data-node', String(id));
-        el.id = `accessibility-${id}`;
+        el.id = idOf(id);
         entry = { el, node: null, details: NOTHING, extras: [] };
         shown.set(id, entry);
       }
@@ -359,8 +564,10 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       if (details !== entry.details) {
         for (const el of entry.extras) el.remove();
         entry.extras = makeExtras(entry.el, details);
-        for (const el of entry.extras) if (el.hasAttribute('data-action')) el.setAttribute('data-of', String(id));
+        for (const el of entry.extras) for (const button of [el, ...el.children]) if (button.hasAttribute('data-action')) button.setAttribute('data-of', String(id));
       }
+      const { status } = details;
+      if (entry.node !== null && status && status.text !== entry.details.status?.text) announce(status.text, status.waits === true);
       [entry.node, entry.details] = [node, details];
       // Reading order is document order.
       for (const el of [entry.el, ...entry.extras]) {
@@ -372,7 +579,7 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
     // The mirror is flat; a container says which elements are in it.
     const inside = new Map();
     for (const node of nodes) {
-      if (node[CONTAINER]) inside.set(node[CONTAINER], [...(inside.get(node[CONTAINER]) ?? []), `accessibility-${node[ID]}`]);
+      if (node[CONTAINER]) inside.set(node[CONTAINER], [...(inside.get(node[CONTAINER]) ?? []), idOf(node[ID])]);
     }
     for (const [id, entry] of shown) setAttribute(entry.el, 'aria-owns', inside.get(id)?.join(' '));
     for (const [id, entry] of shown) {
@@ -382,6 +589,11 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       }
     }
     if (dropped !== null) dropFocus(dropped);
+    if (!hasBegun && nodes.length > 0) {
+      hasBegun = true;
+      const summary = nodes.filter((node) => shown.get(node[ID])?.details.sumsUp).map((node) => [node[LABEL], node[VALUE]].filter((text, index, all) => text && all.indexOf(text) === index).join('，'));
+      if (summary.length > 0) announce(summary.join('；'), true);
+    }
   };
 
   const followFocus = (focused) => {
@@ -410,6 +622,7 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       if (treeChanged) {
         [shownRevision, shownDetails] = [revision, detailsRevision];
         applyTree(readTree());
+        readTurnedPage();
         // The control that was pressed for it has the engine's focus since then, and does not take it back.
         if (sendFocus()) shownFocus = mod._neovaldi_focused_node();
       }

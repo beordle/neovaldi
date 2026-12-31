@@ -4,8 +4,11 @@ import SwiftUI
 struct PickerScreen: View {
     let picking: Picking
     @Environment(\.locale) private var locale
+    @Environment(\.photosPickerStyle) private var style
+    @Environment(\.pickerBar) private var bar
+    @Environment(\.disabledPickerCapabilities) private var disabled
     private var isChinese: Bool { locale.language.languageCode?.identifier == "zh" }
-    private var canChoose: Bool { picking.request.admits(.image) || picking.request.admits(.video) }
+    private var canChoose: Bool { picking.request.admitsPictures || picking.request.admitsVideos }
 
     var body: some View {
         NavigationStack {
@@ -14,12 +17,13 @@ struct PickerScreen: View {
                     ContentUnavailableView {
                         Label(canChoose ? (isChinese ? "从这台设备选取" : "Choose from This Device") : isChinese ? "没有照片" : "No Photos", systemImage: "photo.on.rectangle")
                     } actions: { if canChoose { Button(isChinese ? "选取…" : "Choose…") { picking.choose() }.buttonStyle(.borderedProminent) } }
-                } else { grid }
+                } else if style == .compact { row } else { grid }
             }
             .navigationTitle(isChinese ? "照片" : "Photos").navigationBarTitleDisplayMode(.inline)
+            .toolbar(bar, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { picking.finish(nil) } }
-                if !picking.given.isEmpty {
+                if !disabled.contains(.selectionActions) { ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { picking.finish(nil) } } }
+                if !picking.given.isEmpty, !disabled.contains(.selectionActions) {
                     ToolbarItem(placement: .confirmationAction) { Button(isChinese ? "添加" : "Add") { picking.finish(picking.selection) }.disabled(!picking.isEnough) }
                 }
             }
@@ -31,14 +35,25 @@ struct PickerScreen: View {
             VStack(spacing: 16) {
                 Text(count).font(.subheadline).foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 2)], spacing: 2) {
-                    ForEach(picking.given) { photo in
-                        let place = picking.selected.firstIndex(of: photo.id)
-                        Button { picking.touch(photo) } label: { Thumbnail(photo: photo, place: place, isOrdered: picking.request.behavior.isOrdered) }
-                            .buttonStyle(.plain).accessibilityLabel(photo.name).accessibilityAddTraits(place == nil ? [] : .isSelected)
-                    }
+                    photos
                 }
                 Button(isChinese ? "从这台设备选取更多…" : "Choose More from This Device…") { picking.choose() }
             }.padding(.vertical, 12)
+        }
+    }
+    private var row: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 2) {
+                photos.aspectRatio(1, contentMode: .fit)
+                Button(isChinese ? "从这台设备选取更多…" : "Choose More from This Device…", systemImage: "plus") { picking.choose() }.labelStyle(.iconOnly).padding(.horizontal, 24)
+            }
+        }
+    }
+    private var photos: some View {
+        ForEach(picking.given) { photo in
+            let place = picking.selected.firstIndex(of: photo.id)
+            Button { picking.touch(photo) } label: { Thumbnail(photo: photo, place: place, isOrdered: picking.request.behavior.isOrdered) }
+                .buttonStyle(.plain).accessibilityLabel(photo.name).accessibilityAddTraits(place == nil ? [] : .isSelected)
         }
     }
     private var count: String {

@@ -45,7 +45,6 @@ SNAP_DRAWING_GLASS_OVERRIDES = [
     "src/snap_drawing/cpp/Animations/SpringAnimation.cpp",
     "src/snap_drawing/cpp/Animations/SpringAnimation.hpp",
     "src/snap_drawing/cpp/Drawing/BoxShadow.hpp",
-    "src/snap_drawing/cpp/Drawing/LinearGradient.hpp",
     "src/snap_drawing/cpp/Layers/ImageLayer.hpp",
     "src/snap_drawing/cpp/Layers/Layer.cpp",
     "src/snap_drawing/cpp/Layers/Layer.hpp",

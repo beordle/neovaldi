@@ -15,6 +15,8 @@ public struct SubmitLabel: Sendable {
     public static var done: SubmitLabel { SubmitLabel(rawValue: "done") }
     public static var go: SubmitLabel { SubmitLabel(rawValue: "go") }
     public static var send: SubmitLabel { SubmitLabel(rawValue: "send") }
+    /// The way to a place. Keyboards of the web have no such word, and say that it goes there.
+    public static var route: SubmitLabel { go }
     public static var join: SubmitLabel { SubmitLabel(rawValue: "join") }
     public static var search: SubmitLabel { SubmitLabel(rawValue: "search") }
     public static var next: SubmitLabel { SubmitLabel(rawValue: "next") }
@@ -138,7 +140,9 @@ struct TypedText: View {
     let name: String
     let value: String
     let type: (String) -> Void
-    var selection: Binding<TextSelection?>?
+    /// What is selected, read by the view that makes this one, which so follows it; and where to put what the user selects.
+    var selected: TextSelection?
+    var select: ((TextSelection?) -> Void)?
     var isEditing: (Bool) -> Void = { _ in }
     var submit: () -> Void = {}
     var body: Never { fatalError() }
@@ -192,7 +196,7 @@ struct TypedText: View {
         } else { attributes["returnKeyText"] = .string(environment.submitLabel.rawValue) }
         if let type = view.kind == .secret ? environment.typedContent == "number" ? "passwordNumber" : "password" : environment.typedContent { attributes["contentType"] = .string(type) }
         if let focus = environment.focus { attributes["focused"] = .bool(focus.isFocused) }
-        if let selection = view.selection?.wrappedValue { attributes["selection"] = .numbers(selection.range(in: view.value)) }
+        if let selection = view.selected { attributes["selection"] = .numbers(selection.range(in: view.value)) }
         var handlers: [String: Element.Handler] = [
             "onEditBegin": { [unowned node] _ in
                 node.graph.setEditingText(true, in: node)
@@ -214,11 +218,11 @@ struct TypedText: View {
                 node.graph.invalidate(node)
             }
         }
-        if view.selection != nil {
+        if view.select != nil {
             handlers["onSelectionChange"] = { [unowned node] event in
                 guard let text = event.string("text") else { return }
                 let new = TextSelection(Int(event.number("selectionStart")), Int(event.number("selectionEnd")), in: text)
-                if node.view.selection?.wrappedValue != new { node.view.selection?.wrappedValue = new }
+                if node.view.selected != new { node.view.select?(new) }
             }
         }
         pass.add(elementID("textfield"), isWrapped ? "textview" : "textfield", frame, attributes, handlers: handlers)

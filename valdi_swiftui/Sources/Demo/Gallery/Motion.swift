@@ -88,6 +88,7 @@ private struct Transitions: View {
         ("opacity", .opacity), ("scale", .scale), ("slide", .slide), ("move", .move(edge: .top)), ("push", .push(from: .bottom)),
         ("asymmetric", .asymmetric(insertion: .scale.combined(with: .opacity), removal: .offset(y: 30).combined(with: .opacity))),
         ("modifier", .modifier(active: Turning(degrees: -60), identity: Turning(degrees: 0))),
+        ("blur", AnyTransition(.blurReplace(.upUp))),
     ]
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {

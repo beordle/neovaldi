@@ -20,10 +20,6 @@ private struct Film: View {
     let model: Model
     var body: some View { VStack { if model.isShown { VideoPlayer(player: model.player) { Text(verbatim: "over") }.frame(width: 200, height: 300) } } }
 }
-extension Screen {
-    /// What a screen reader names.
-    fileprivate var names: [String] { all.compactMap { $0.attributes["accessibilityLabel"] as? String } }
-}
 
 extension SystemModules {
     @MainActor @Suite struct PlayerViewTests {

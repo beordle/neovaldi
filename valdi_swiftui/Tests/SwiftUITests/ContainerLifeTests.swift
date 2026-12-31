@@ -84,7 +84,7 @@ import Testing
                 screen.session.event(element: page.id, name: "onDrag", arguments: #"[{"deltaX":\#(x),"deltaY":2,"state":\#(state)}]"#)
                 screen.session.update()
             }
-            drag(20, 0)
+            drag(0, 0); drag(20, 1)
             #expect(lines() == ["root+"])
             drag(30, 2)
             #expect(lines() == ["root-"])

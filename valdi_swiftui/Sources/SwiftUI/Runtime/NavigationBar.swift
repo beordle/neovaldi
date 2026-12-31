@@ -151,10 +151,12 @@ import Foundation
         traits.items.filter { sides.contains($0.placement.side) && !($0.isSidebarToggle && (traits.removed.contains(.sidebarToggle) || environment.sidebarToggle?.column.hasToggle == false)) }.map { entry in
             var entry = entry
             let isLow = switch entry.placement.side { case .bottom, .status, .keyboard: true; default: false }
+            entry.titleAlignment = isTitleLeading ? .leading : .center
             entry.colorScheme = isLow ? traits.looks[.bottom]?.colorScheme : glassEnvironment.colorScheme == node.environment.colorScheme ? nil : glassEnvironment.colorScheme
             return entry
         }
     }
+    private var isTitleLeading: Bool { traits.titleAlignment.map { $0 == .leading } ?? (mode == .inlineLarge || traits.role?.isEditor == true) }
     private var title: String? { traits.removed.contains(.title) || traits.title?.isEmpty != false ? nil : traits.title }
     private var isLarge: Bool { mode == .large && (title != nil || !entries(.largeTitle).isEmpty) }
     private enum SearchPlace { case drawer, fixedDrawer, bottom, trailing, middle }
@@ -194,7 +196,7 @@ import Foundation
         // What a status says stands in the middle of the bar.
         let status = entries(.status), rest = entries(.bottom)
         guard !status.isEmpty else { return rest }
-        let gap = BarEntry(placement: .bottomBar, kind: .space(.flexible), hasPane: false, make: { _ in [] })
+        let gap = BarEntry(placement: .bottomBar, kind: .space(.flexible), hasPane: false, make: { _, _ in [] })
         return rest.prefix(rest.count / 2) + [gap] + status + [gap] + rest.dropFirst(rest.count / 2)
     }
     private var hasLowSearch: Bool { searchPlace == .bottom && !(graph.isEditingText && !graph.isEditingSearch) }
@@ -222,7 +224,7 @@ import Foundation
     /// The bar goes on over what is `besides` the page.
     func show(_ frame: CGRect, besides: CGFloat, in place: Room?, _ pass: inout RenderPass, ground: (inout RenderPass) -> Void) {
         // Those that a search or a hidden bar leaves no room are there all the same: what they present stays, whenever it came.
-        for entry in entries(.leading, .middle, .trailing, .overflow, .title, .subtitle, .largeTitle, .largeSubtitle, .bottom, .status) { _ = entry.parts }
+        for entry in entries(.leading, .middle, .trailing, .title, .subtitle, .largeTitle, .largeSubtitle, .bottom, .status) { _ = entry.parts }
         let top = top, room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(frame.height - top - bottom, 0))
         let offered = ProposedViewSize(room.size), size = page.measure(offered), around = pass.safeArea
         state.container.size = room.size
@@ -309,6 +311,48 @@ import Foundation
         drawSearch(CGRect(x: left - margin, y: end - height - scopes, width: right - left + 2 * margin, height: height + scopes), onGlass: true, &pass)
     }
 
+    /// What stands at the start, in the middle and at the end of the bar in so much room. Where that is too little, those of the lowest priority go into the menu, the last of them first.
+    private func sides(_ room: CGFloat) -> (leading: [BarGroup], center: [BarGroup], trailing: [BarGroup]) {
+        let secondary = entries(.overflow), isWide = environment.horizontalSizeClass == .regular && traits.role?.isEditor == true
+        func isInBar(_ entry: BarEntry) -> Bool { isWide && !entry.isAlwaysInMenu && entry.custom?.toolbar?.isShown != false }
+        let all = entries(.trailing)
+        var parts = [entries(.leading), secondary.filter(isInBar), all.filter { !$0.placement.isPinned } + all.filter(\.placement.isPinned)]
+        // What the user has taken out is only there where it is always to be had.
+        var rows = secondary.filter { !isInBar($0) && ($0.custom?.toolbar?.isShown != false || $0.custom?.isAlwaysAvailable == true) }
+        let search = searchPlace == .trailing ? row + BarGroup.gap : 0
+        func groups(_ entries: [BarEntry]) -> [BarGroup] { BarGroup.of(entries).filter { if case .gap = $0 { false } else { $0.width() > 0 } } }
+        while true {
+            // The menu is made once it is known what is in it, and takes no more than this.
+            let hasMenu = !rows.isEmpty || isWide && secondary.contains { $0.custom?.toolbar != nil }
+            if parts.flatMap(groups).reduce(search - BarGroup.gap + (hasMenu ? BarGroup.height : 0), { $0 + $1.width() + BarGroup.gap }) > room {
+                var least: (side: Int, index: Int)?
+                for side in [1, 0, 2] { for (index, entry) in parts[side].enumerated() where entry.canLeave && entry.parts.contains(where: { $0.measure(.unspecified).width > 0 }) && (least.map { entry.priority <= parts[$0.side][$0.index].priority } ?? true) { least = (side, index) } }
+                if let least { rows.insert(parts[least.side].remove(at: least.index), at: 0); continue }
+            }
+            return (groups(parts[0]), groups(parts[1]), groups(parts[2] + (menu(rows, isWide ? secondary : []).map { [$0] } ?? [])))
+        }
+    }
+    /// The one menu at the end of the bar, with what is not in the bar, and with what the user can change about it.
+    private func menu(_ rows: [BarEntry], _ secondary: [BarEntry]) -> BarEntry? {
+        let host = node.environment
+        func view(_ row: (view: AnyView, owner: _ViewNode, place: AnyHashable)) -> AnyView { AnyView(row.view.carried(from: row.owner.environment, since: host)) }
+        var editors: [ToolbarEditor] = []
+        for entry in secondary {
+            guard let toolbar = entry.custom?.toolbar, !editors.contains(where: { $0.id == toolbar.id }) else { continue }
+            let items = secondary.compactMap { entry in entry.custom.flatMap { custom in custom.toolbar?.id == toolbar.id ? entry.row.map { ToolbarEditor.Item(id: custom.id, custom: custom, isShown: custom.toolbar!.isShown, view: view($0)) } : nil } }
+            if items.contains(where: { $0.custom.behavior.canMove }) { editors.append(ToolbarEditor(id: toolbar.id, items: items, changes: toolbar.changes, change: toolbar.change)) }
+        }
+        guard !rows.isEmpty || !editors.isEmpty else {
+            state.overflow.unmount()
+            return nil
+        }
+        let shown = rows.compactMap(\.row), scheme = glassEnvironment.colorScheme
+        let token = shown.map { [$0.place, AnyHashable($0.owner.evaluations)] as [AnyHashable] } + [[AnyHashable(scheme)]] + (editors.isEmpty ? [] : secondary.compactMap(\.row).map { [$0.place, AnyHashable($0.owner.evaluations)] })
+        let view = OverflowMenu(rows: shown.map { OverflowRow(id: $0.place, view: view($0)) }, editors: editors).buttonStyle(BarButtonStyle()).labelStyle(BarLabelStyle()).environment(\.isInBar, true).environment(\.colorScheme, scheme)
+            .environment(\.outsideBar, OutsideBar(labelStyle: host.labelStyle, colorScheme: host.colorScheme, dynamicTypeSize: host.dynamicTypeSize)).environment(\.dynamicTypeSize, .large)
+        _ = state.overflow.item(view, .center, node, token: AnyHashable(token))
+        return BarEntry(placement: .secondaryAction, kind: .view, hasPane: true, make: { [state] _, _ in state.overflow.parts })
+    }
     private func showRow(_ size: CGSize, end: CGFloat, _ pass: inout RenderPass) {
         let line = overhead + row / 2, glass = glass(glassEnvironment)
         var left = margin, right = size.width - end
@@ -325,13 +369,12 @@ import Foundation
             }
             left = place.maxX + BarGroup.gap
         }
-        for group in BarGroup.of(entries(.leading)) where group.width() > 0 {
-            if case .gap = group { continue }
+        let sides = sides(right - left)
+        for group in sides.leading {
             group.render(x: left, y: line, glass, &pass)
             left += group.width() + BarGroup.gap
         }
-        for group in BarGroup.of(entries(.trailing, .overflow)).reversed() where group.width() > 0 {
-            if case .gap = group { continue }
+        for group in sides.trailing.reversed() {
             right -= group.width()
             group.render(x: right, y: line, glass, &pass)
             right -= BarGroup.gap
@@ -343,8 +386,18 @@ import Foundation
             }
             right -= width + BarGroup.gap
         }
+        if !sides.center.isEmpty {
+            // Between what stands at the ends, in the middle where that is free.
+            let width = sides.center.reduce(0) { $0 + $1.width() + BarGroup.gap } - BarGroup.gap, start = max(min(middle - width / 2, right - width), left)
+            var x = start
+            for group in sides.center {
+                group.render(x: x, y: line, glass, &pass)
+                x += group.width() + BarGroup.gap
+            }
+            right = start - BarGroup.gap
+        }
         if searchPlace == .middle { return drawSearch(CGRect(x: left - margin, y: line - row / 2, width: right - left + 2 * margin, height: row), onGlass: true, &pass) }
-        let room = max(right - left, 0), isLeading = mode == .inlineLarge || traits.role?.isEditor == true
+        let room = max(right - left, 0), isLeading = isTitleLeading
         /// In the middle where that is free, else between the buttons.
         func place(_ size: CGSize, y: CGFloat) -> CGRect {
             let width = min(size.width, room), x = isLeading ? left : max(min(middle, right - width / 2), left + width / 2) - width / 2
@@ -373,7 +426,7 @@ import Foundation
             item = state.titleField.item(TitleField(title: renames) { rename(false) }, .center, node)
         } else {
             let owner = traits.titleMenu?.owner
-            item = state.titleMenu.item(TitleMenu(title: title ?? "", subtitle: traits.subtitle, rename: traits.renames == nil ? nil : { rename(true) }, items: traits.titleMenu.map { AnyView(anyView: $0.view) }),
+            item = state.titleMenu.item(TitleMenu(title: title ?? "", subtitle: traits.subtitle, rename: traits.renames == nil ? nil : { rename(true) }, items: traits.titleMenu.map { [host = node.environment] in AnyView(AnyView(anyView: $0.view).carried(from: $0.owner.environment, since: host)) }),
                                         .center, node, token: [AnyHashable(title), AnyHashable(traits.subtitle), owner.map { AnyHashable($0.evaluations) }])
         }
         item.render(place(item.measure(offered), line), offered, &pass)

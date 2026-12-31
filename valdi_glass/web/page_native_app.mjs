@@ -23,6 +23,7 @@ import { CaptureAccess } from './page_capture_access.mjs';
 import { Clipboard } from './page_clipboard.mjs';
 import { Connection, Device, Site } from './page_device.mjs';
 import { Documents } from './page_documents.mjs';
+import { Edges } from './page_edges.mjs';
 import { FileExchange } from './page_exchange.mjs';
 import { FileNotices } from './page_file_notices.mjs';
 import { MemoryFiles } from './page_files.mjs';
@@ -48,7 +49,7 @@ import { Videos } from './page_video.mjs';
 const utf8 = new TextEncoder();
 
 /** What is done to an element by its name; the numbers are those of `AccessibilityRequest`. */
-const REQUESTS = { activate: 0, escape: 1, increment: 2, decrement: 3, named: 4 };
+const REQUESTS = { activate: 0, escape: 1, increment: 2, decrement: 3, named: 4, zoom: 5, scroll: 6 };
 
 // Where the app lies in its files: what it is delivered with is beside its program.
 const PROGRAM = '/app/app';
@@ -288,7 +289,7 @@ export async function loadNativeApp({ mod, rhi }, url, { files: list = '', exten
     const said = values === undefined || values === null ? '' : JSON.stringify(values);
     give(said, (at, size) => give(content ?? '', (from, length) => app.swiftui_service_answer(call, kind, at, size, from, length, picture, ...pictures.size(picture))));
   }, pictures, {
-    camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), files: exchange,
+    camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), edges: new Edges(), files: exchange,
     location: new Locations(motions), map: new Maps(pictures, map), motion: new Motion(motions), notifications: new Notifications(files, sound), photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
     player: new Players(files, pictures, sound), recorder: new Recorders(files, access), site: new Site(), sound, speech: new Speech(sound), video: new Videos(pictures),
   });
@@ -445,7 +446,14 @@ export async function loadNativeApp({ mod, rhi }, url, { files: list = '', exten
       // The arrows step a value that has the focus.
       const step = { ArrowUp: REQUESTS.increment, ArrowRight: REQUESTS.increment, ArrowDown: REQUESTS.decrement, ArrowLeft: REQUESTS.decrement }[ev.key];
       const isPlain = !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey;
-      return phase !== KEY_UP && isPlain && step !== undefined && details.get(focused)?.adjusts === true && perform(focused, step);
+      const said = details.get(focused);
+      if (phase === KEY_UP || said === undefined) return false;
+      if (isPlain && step !== undefined && said.adjusts === true) return perform(focused, step);
+      // Plus and minus make it larger and smaller, on some keyboards with Shift, and the keys for pages scroll it: to its top, or its bottom.
+      const isAlone = !ev.ctrlKey && !ev.altKey && !ev.metaKey;
+      const zoom = { '+': 0, '=': 0, '-': 1, _: 1 }[ev.key], edge = { PageUp: 0, PageDown: 2 }[ev.key];
+      if (isAlone && zoom !== undefined && said.zooms === true) return perform(focused, REQUESTS.zoom, zoom);
+      return isPlain && edge !== undefined && said.scrolls === true && perform(focused, REQUESTS.scroll, edge);
     },
     /** A click came to an element that no pointer reaches: from the keys, or else from what uses the app for the user. */
     noticeClick(ev) {

@@ -30,7 +30,8 @@ void GradientWrapper::draw(DrawingContext& drawingContext, const BorderRadius& b
 
 void GradientWrapper::setAsLinear(std::vector<Scalar>&& locations,
                                   std::vector<Color>&& colors,
-                                  LinearGradientOrientation orientation) {
+                                  LinearGradientOrientation orientation,
+                                  GradientInterpolation interpolation) {
     if (_radialGradient != nullptr) {
         _radialGradient = nullptr;
     }
@@ -42,6 +43,7 @@ void GradientWrapper::setAsLinear(std::vector<Scalar>&& locations,
     _linearGradient->setLocations(std::move(locations));
     _linearGradient->setColors(std::move(colors));
     _linearGradient->setOrientation(orientation);
+    _linearGradient->setInterpolation(interpolation);
 }
 
 Ref<LinearGradient> GradientWrapper::getLinearGradient() {
@@ -50,7 +52,8 @@ Ref<LinearGradient> GradientWrapper::getLinearGradient() {
 
 void GradientWrapper::setAsRadial(std::vector<Scalar>&& locations,
                                   std::vector<Color>&& colors,
-                                  std::optional<Scalar> sweepStart) {
+                                  std::optional<GradientSweep> sweep,
+                                  GradientInterpolation interpolation) {
     if (_linearGradient != nullptr) {
         _linearGradient = nullptr;
     }
@@ -61,7 +64,8 @@ void GradientWrapper::setAsRadial(std::vector<Scalar>&& locations,
 
     _radialGradient->setLocations(std::move(locations));
     _radialGradient->setColors(std::move(colors));
-    _radialGradient->setSweepStart(sweepStart);
+    _radialGradient->setSweep(sweep);
+    _radialGradient->setInterpolation(interpolation);
 }
 
 Ref<RadialGradient> GradientWrapper::getRadialGradient() {

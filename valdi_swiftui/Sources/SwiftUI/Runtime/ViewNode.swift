@@ -308,7 +308,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     let clock: MotionClock
     /// The views that are gone and yet to be seen.
     let ghosts = Ghosts()
-    let matches = Matches()
+    let matches = Matches(), zooms = ZoomSources()
     let touches: Touches
     /// What is shown over the window, the latest last.
     var presented: [PresentedItem] = []
@@ -322,6 +322,8 @@ final class CompositeNode<V: View>: _TypedNode<V> {
         presented.contains { !$0.node.isLeftOut && $0.shades }
     }
     private(set) lazy var drags = Drags(self)
+    let spokenGoal = SpokenGoal()
+    private(set) lazy var largeContent = LargeContent(self)
     /// Whether a text field has the focus.
     var isEditingText: Bool { editing?.isMounted == true }
     /// Whether that is one that searches.

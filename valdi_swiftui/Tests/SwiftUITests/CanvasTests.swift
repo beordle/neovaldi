@@ -118,5 +118,7 @@ import Testing
         }
         #expect((canvas.children[0].attributes["fillGradient"] as! String).hasPrefix("linear-gradient(270.0deg") && canvas.children[0].frame == CGRect(x: 10, y: 10, width: 20, height: 10))
         #expect(canvas.children[1].frame.midX == 30 && canvas.children[1].frame.midY == 15)
+        let light = drawn { context, _ in context.fill(box, with: .linearGradient(Gradient(colors: [.red, .blue]), startPoint: .zero, endPoint: CGPoint(x: 30, y: 0), options: .linearColor)) }
+        #expect((light.children[0].attributes["fillGradient"] as! String).hasPrefix("linear-gradient(270.0deg in srgb-linear, "))
     }
 }

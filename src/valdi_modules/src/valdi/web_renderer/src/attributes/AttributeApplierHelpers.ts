@@ -142,11 +142,15 @@ export function resolveValdiGradientAngles(value: string): string {
   if (!parsed || parsed.name !== 'linear-gradient' || parsed.parameters.length === 0) {
     return value;
   }
-  const angle = parseValdiGradientAngle(parsed.parameters[0]);
-  if (!angle) {
-    return value;
-  }
-
-  const cssAngle = valdiGradientAngleToCssDegrees(angle.angle, angle.unit);
-  return `${LINEAR_GRADIENT_PREFIX}${[`${cssAngle}deg`, ...parsed.parameters.slice(1)].join(', ')})`;
+  // The angle may have the color space beside it: "45deg in oklab".
+  let hasAngle = false;
+  const words = parsed.parameters[0].split(/\s+/).map((word) => {
+    const angle = parseValdiGradientAngle(word);
+    if (!angle) {
+      return word;
+    }
+    hasAngle = true;
+    return `${valdiGradientAngleToCssDegrees(angle.angle, angle.unit)}deg`;
+  });
+  return hasAngle ? `${LINEAR_GRADIENT_PREFIX}${[words.join(' '), ...parsed.parameters.slice(1)].join(', ')})` : value;
 }

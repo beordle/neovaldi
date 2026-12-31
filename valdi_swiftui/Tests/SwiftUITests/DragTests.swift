@@ -27,7 +27,7 @@ private struct Card: Codable, Transferable, Identifiable, Equatable {
             tell(0, CGPoint(x: place.midX, y: place.midY))
         }
         @MainActor func tell(_ state: Int, _ point: CGPoint) {
-            screen.session.event(element: element, name: "onLongPress", arguments: "[{\"state\": \(state), \"x\": \(point.x - corner.x), \"y\": \(point.y - corner.y), \"absoluteX\": \(point.x), \"absoluteY\": \(point.y)}]")
+            screen.session.event(element: element, name: state == 0 ? "onLongPress" : "onTouch", arguments: "[{\"state\": \(state), \"x\": \(point.x - corner.x), \"y\": \(point.y - corner.y), \"absoluteX\": \(point.x), \"absoluteY\": \(point.y)}]")
             screen.session.update()
         }
         @MainActor func move(to text: String) { let place = screen.text(text); tell(1, CGPoint(x: place.midX, y: place.midY)) }

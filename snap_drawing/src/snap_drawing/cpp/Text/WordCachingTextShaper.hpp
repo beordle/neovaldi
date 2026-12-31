@@ -69,7 +69,7 @@ private:
                    TextScript script,
                    std::vector<ShapedGlyph>& out);
 
-    ShapedGlyph getSpaceGlyphForFont(FontId fontId, Font& font);
+    ShapedGlyph getSpaceGlyph(FontId fontId, Font& font, Scalar letterSpacing, TextScript script);
 
     Ref<Font> getUniformFont(const Font& font);
 

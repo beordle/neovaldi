@@ -36,11 +36,16 @@ Valdi::Ref<Layer> valdiViewToLayer(const Valdi::Ref<Valdi::View>& view) {
     return holder->get();
 }
 
-std::optional<Scalar> gradientSweepStartFromValdiGradient(const Valdi::ValueArray& gradient) {
-    if (gradient.size() < 5) {
+// See gradientValue() in DefaultAttributeProcessors.cpp.
+std::optional<GradientSweep> gradientSweepFromValdiGradient(const Valdi::ValueArray& gradient) {
+    if (gradient.size() < 5 || gradient[4].isNullOrUndefined()) {
         return std::nullopt;
     }
-    return static_cast<Scalar>(gradient[4].toDouble());
+    return GradientSweep{static_cast<Scalar>(gradient[4].toDouble()), gradient.size() > 6 && gradient[6].toBool()};
+}
+
+GradientInterpolation gradientInterpolationFromValdiGradient(const Valdi::ValueArray& gradient) {
+    return gradient.size() > 5 ? static_cast<GradientInterpolation>(gradient[5].toInt()) : GradientInterpolation::Encoded;
 }
 
 Color snapDrawingColorFromValdiColor(int64_t color) {

@@ -50,11 +50,6 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
             let a = Oklab(self), b = Oklab(other)
             return Oklab(values: a.values + (b.values - a.values) * part).color(opacity: opacity + (other.opacity - opacity) * part)
         }
-        /// Partly another color, as their light mixes.
-        func lit(with other: RGBA, by part: Double) -> RGBA {
-            func mix(_ a: Double, _ b: Double) -> Double { let a = _DisplayP3.light(a); return _DisplayP3.encoded(a + (_DisplayP3.light(b) - a) * part) }
-            return RGBA(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue), opacity: opacity + (other.opacity - opacity) * part)
-        }
         /// Partly another color.
         func mixed(with other: RGBA, by part: Double) -> RGBA {
             func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * part }

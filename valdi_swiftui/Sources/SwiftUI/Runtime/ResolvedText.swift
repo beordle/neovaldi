@@ -31,6 +31,10 @@ struct ResolvedText {
     var string: String { pieces.map(\.string).joined() }
     /// What a screen reader says for it.
     private(set) var spoken = ""
+    /// The parts of that which are read in a way of their own.
+    private(set) var speech: [SpeechRun] = []
+    /// Whether it waits, when it is announced, for what is being read. What a part of it is, is said of all of it.
+    private(set) var waits = true, contentType: AccessibilityTextContentType?, heading: AccessibilityHeadingLevel?
     /// The one way that all of it is drawn, if there is one: then the engine lays it out.
     var isUniform: Bool {
         guard let first = pieces.first else { return true }
@@ -52,7 +56,9 @@ struct ResolvedText {
     }
 
     private mutating func add(_ text: Text, _ outer: TextRunStyle) {
-        let style = text.style.inside(outer), before = spoken
+        let style = text.style.inside(outer), before = spoken, spokenBefore = speech
+        if let waits = style.waits { self.waits = waits }
+        (contentType, heading) = (contentType ?? style.contentType, heading ?? style.heading)
         switch text.content {
         case .verbatim(let string): add(string, style)
         case .joined(let parts): parts.forEach { add($0, style) }
@@ -74,9 +80,13 @@ struct ResolvedText {
             }
         }
         if let label = text.label.first {
-            let label = ResolvedText(label, environment, at: now)
+            // It is read as the text would be, where it does not say how itself.
+            var environment = environment
+            environment.textStyle.speech = style.speech
+            let label = ResolvedText(label, environment, at: now), start = before.utf16.count
             if let time = label.next { next = min(next ?? time, time) }
-            spoken = before + label.spoken
+            (spoken, speech) = (before + label.spoken, spokenBefore)
+            for run in label.speech { speech.add(run.range.lowerBound + start..<run.range.upperBound + start, run.style) }
         }
     }
 
@@ -116,8 +126,15 @@ struct ResolvedText {
         return font
     }
 
+    private mutating func say(_ words: String, _ style: TextRunStyle) {
+        if !style.speech.isPlain {
+            let start = spoken.utf16.count
+            speech.add(start..<start + words.utf16.count, style.speech)
+        }
+        spoken += words
+    }
     private mutating func add(_ image: Image, _ style: TextRunStyle) {
-        spoken += image.spokenName(in: environment) ?? ""
+        say(image.spokenName(in: environment) ?? "", style)
         images.append((image, font(style), style.foreground))
         pieces.append(TextPiece(content: .image(images.count - 1), font: font(style), style: _ResolvedStyle(paint: .color(.clear)), baselineOffset: style.baselineOffset ?? 0, link: style.link))
     }
@@ -129,7 +146,7 @@ struct ResolvedText {
         case .lowercase?: string.lowercased(with: environment.locale)
         case nil: string
         }
-        spoken += string
+        say(string, style)
         func line(_ style: Text.LineStyle??) -> TextPiece.Line? { style.flatMap { $0 }.map { TextPiece.Line(pattern: $0.pattern, color: $0.color?.resolved(in: environment)) } }
         let look = style.foreground?._resolve(in: environment) ?? (style.link == nil ? ForegroundStyle()._resolve(in: environment) : TintShapeStyle()._resolve(in: environment))
         var piece = TextPiece(content: .text(string), font: font(style), style: look)

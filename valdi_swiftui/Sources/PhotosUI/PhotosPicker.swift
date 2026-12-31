@@ -4,10 +4,13 @@ import SwiftUI
 @MainActor @preconcurrency public struct PhotosPicker<Label: View>: View {
     private let picked: Picked, request: PickerRequest, label: Label
     @State private var isPresented = false
+    @Environment(\.photosPickerStyle) private var style
     nonisolated private init(_ picked: Picked, _ request: PickerRequest, _ label: Label) { (self.picked, self.request, self.label) = (picked, request, label) }
     public var body: some View {
-        let label = label
-        Button { isPresented = true } label: { label }.modifier(PhotosPickerPresentation(isPresented: $isPresented, picked: picked, request: request))
+        if style == .presentation {
+            let label = label
+            Button { isPresented = true } label: { label }.modifier(PhotosPickerPresentation(isPresented: $isPresented, picked: picked, request: request))
+        } else { InlinePicker(picked: picked, request: request) }
     }
 }
 

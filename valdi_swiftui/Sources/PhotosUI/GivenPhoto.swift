@@ -40,7 +40,7 @@ struct GivenPhoto: Identifiable, Sendable {
 }
 
 /// What a picker is asked for.
-struct PickerRequest {
+struct PickerRequest: Equatable {
     var filter: PHPickerFilter?
     /// How many: at least and at most.
     var counts = 1...1
@@ -50,7 +50,8 @@ struct PickerRequest {
     var isCompatible = false
     var knowsLibrary = false
 
-    func admits(_ kind: PHPickerFilter.Kind) -> Bool { filter?.admits(kind) ?? true }
+    var admitsPictures: Bool { filter?.admitsPictures ?? true }
+    var admitsVideos: Bool { filter?.admitsVideos ?? true }
 }
 
 /// The user's way through a picker. The browser has a chooser, which knows neither how many there may be nor in what order they were touched; where that
@@ -60,6 +61,10 @@ struct PickerRequest {
     @ObservationIgnored private var end: ([GivenPhoto]?) -> Void = { _ in }
     @ObservationIgnored private var changed: ([GivenPhoto]) -> Void = { _ in }
     private var isAsking = false
+    /// Whether it stays where it is: then nothing ends it.
+    @ObservationIgnored private var stands = false
+    /// What the app has, to go back to.
+    @ObservationIgnored private var told: [UInt32] = []
     /// Whether the screen is needed.
     var showsScreen = false
     private(set) var given: [GivenPhoto] = []
@@ -70,12 +75,18 @@ struct PickerRequest {
     func start(_ request: PickerRequest, changed: @escaping ([GivenPhoto]) -> Void = { _ in }, end: @escaping ([GivenPhoto]?) -> Void) {
         (self.request, self.changed, self.end) = (request, changed, end)
         (given, selected) = ([], [])
-        if request.admits(.image) || request.admits(.video) { choose() } else { showsScreen = true }
+        if request.admitsPictures || request.admitsVideos { choose() } else { showsScreen = true }
+    }
+    /// It is there without being asked for, and waits to be touched. What was selected stays so, as far as it is still allowed.
+    func stand(_ request: PickerRequest, changed: @escaping ([GivenPhoto]) -> Void) {
+        (self.request, self.changed, stands) = (request, changed, true)
+        given.removeAll { !($0.isVideo ? request.admitsVideos : request.admitsPictures) }
+        selected = Array(selected.filter { id in given.contains { $0.id == id } }.prefix(request.counts.upperBound))
     }
     func choose() {
         guard !isAsking else { return }
         isAsking = true
-        HostServices.call("photos.choose", ["images": request.admits(.image), "videos": request.admits(.video), "multiple": request.allowsMultiple, "isCompatible": request.isCompatible]) { [weak self] result in
+        HostServices.call("photos.choose", ["images": request.admitsPictures, "videos": request.admitsVideos, "multiple": request.allowsMultiple, "isCompatible": request.isCompatible]) { [weak self] result in
             // Read also if nobody wants them any more: the page keeps each until its photo here is gone.
             let given = result.flatMap { answer in Result { try GivenPhoto.all(in: answer) }.mapError { HostFailure(name: "DataError", message: "\($0)") } }
             guard let self else { return }
@@ -91,12 +102,13 @@ struct PickerRequest {
     }
     private func take(_ new: [GivenPhoto]) {
         guard !new.isEmpty else {
-            if !showsScreen || given.isEmpty { finish(nil) }
+            if !stands, !showsScreen || given.isEmpty { finish(nil) }
             return
         }
         // The same one is there once.
-        let first = given.isEmpty
-        given += new.filter { new in !given.contains { $0.identifier == new.identifier } }
+        let first = given.isEmpty, fresh = new.filter { new in !given.contains { $0.identifier == new.identifier } }
+        given += fresh
+        if stands { return fresh.prefix(request.counts.upperBound).forEach(touch) }
         let isSettled = first && request.counts.contains(new.count) && !(request.behavior.isOrdered && new.count > 1)
         if isSettled { finish(new) } else { showsScreen = true }
     }
@@ -116,6 +128,10 @@ struct PickerRequest {
         if request.behavior.isContinuous { changed(selection) }
     }
     func finish(_ photos: [GivenPhoto]?) {
+        if stands {
+            if photos == nil { selected = told } else { told = selected }
+            return changed(selection)
+        }
         let end = end
         (self.end, showsScreen) = ({ _ in }, false)
         end(photos)

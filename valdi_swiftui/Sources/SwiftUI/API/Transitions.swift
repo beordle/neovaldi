@@ -5,10 +5,21 @@ import Foundation
     associatedtype Body: View
     typealias Content = PlaceholderContentView<Self>
     @ViewBuilder @MainActor @preconcurrency func body(content: Content, phase: TransitionPhase) -> Body
+    @MainActor @preconcurrency static var properties: TransitionProperties { get }
     /// The animation that comes with it, whatever goes along with the change.
     nonisolated func _animation(isInsertion: Bool) -> Animation?
+    /// Whether it moves what comes or goes. Made of others, it does if one of them does.
+    func _hasMotion(isInsertion: Bool) -> Bool
+}
+/// What is known about a transition.
+public struct TransitionProperties: Sendable {
+    /// Then a view fades instead, where the user wants less motion.
+    public var hasMotion: Bool
+    public init(hasMotion: Bool = true) { self.hasMotion = hasMotion }
 }
 extension Transition {
+    @MainActor @preconcurrency public static var properties: TransitionProperties { TransitionProperties() }
+    public func _hasMotion(isInsertion: Bool) -> Bool { Self.properties.hasMotion }
     nonisolated public func _animation(isInsertion: Bool) -> Animation? { nil }
     nonisolated public func apply<V: View>(content: V, phase: TransitionPhase) -> some View { TransitionBody(transition: self, content: content, phase: phase) }
     public func animation(_ animation: Animation?) -> some Transition { AnimatedTransition(base: self, animation: animation) }
@@ -44,6 +55,7 @@ private struct AnimatedTransition<Base: Transition>: Transition {
     nonisolated(unsafe) let base: Base
     let animation: Animation?
     nonisolated func _animation(isInsertion: Bool) -> Animation? { animation }
+    func _hasMotion(isInsertion: Bool) -> Bool { base._hasMotion(isInsertion: isInsertion) }
     func body(content: Content, phase: TransitionPhase) -> some View {
         // Only for the way in and out: what else changes in the view goes along with its own change.
         base.apply(content: content, phase: phase).modifier(TransactionModifier(value: phase) { if !$0.disablesAnimations { $0.animation = animation } })
@@ -53,14 +65,17 @@ private struct CombinedTransition<First: Transition, Second: Transition>: Transi
     nonisolated(unsafe) let first: First
     nonisolated(unsafe) let second: Second
     nonisolated func _animation(isInsertion: Bool) -> Animation? { first._animation(isInsertion: isInsertion) ?? second._animation(isInsertion: isInsertion) }
+    func _hasMotion(isInsertion: Bool) -> Bool { first._hasMotion(isInsertion: isInsertion) || second._hasMotion(isInsertion: isInsertion) }
     func body(content: Content, phase: TransitionPhase) -> some View { second.apply(content: first.apply(content: content, phase: phase), phase: phase) }
 }
 
 nonisolated public struct IdentityTransition: Transition {
+    @MainActor public static let properties = TransitionProperties(hasMotion: false)
     public init() {}
     @MainActor public func body(content: Content, phase: TransitionPhase) -> some View { content }
 }
 nonisolated public struct OpacityTransition: Transition {
+    @MainActor public static let properties = TransitionProperties(hasMotion: false)
     public init() {}
     @MainActor public func body(content: Content, phase: TransitionPhase) -> some View { content.opacity(phase.isIdentity ? 1 : 0) }
 }
@@ -94,6 +109,19 @@ nonisolated public struct PushTransition: Transition {
         content.modifier(ShiftModifier(own: UnitPoint(x: edge.direction.x * -phase.value, y: edge.direction.y * -phase.value))).opacity(phase.isIdentity ? 1 : 0)
     }
 }
+/// Out of the blur and into it, and larger or smaller with it.
+@MainActor @preconcurrency public struct BlurReplaceTransition: Transition {
+    public struct Configuration: Equatable, Sendable {
+        /// How large it is before it comes, and when it is gone.
+        fileprivate let comes, goes: Double
+        public static let downUp = Configuration(comes: 0.6, goes: 0.6), upUp = Configuration(comes: 0.6, goes: 1.4)
+    }
+    public var configuration: BlurReplaceTransition.Configuration
+    public init(configuration: BlurReplaceTransition.Configuration) { self.configuration = configuration }
+    public func body(content: Content, phase: TransitionPhase) -> some View {
+        content.scaleEffect(phase.isIdentity ? 1 : phase == .willAppear ? configuration.comes : configuration.goes).blur(radius: phase.isIdentity ? 0 : 10).opacity(phase.isIdentity ? 1 : 0)
+    }
+}
 nonisolated public struct AsymmetricTransition<Insertion: Transition, Removal: Transition>: Transition {
     public var insertion: Insertion
     public var removal: Removal
@@ -102,6 +130,7 @@ nonisolated public struct AsymmetricTransition<Insertion: Transition, Removal: T
         self.removal = removal
     }
     nonisolated public func _animation(isInsertion: Bool) -> Animation? { isInsertion ? insertion._animation(isInsertion: true) : removal._animation(isInsertion: false) }
+    @MainActor public func _hasMotion(isInsertion: Bool) -> Bool { isInsertion ? insertion._hasMotion(isInsertion: true) : removal._hasMotion(isInsertion: false) }
     @MainActor public func body(content: Content, phase: TransitionPhase) -> some View {
         // Both are always there, each at rest while the other works: the content keeps its place.
         removal.apply(content: insertion.apply(content: content, phase: phase == .willAppear ? .willAppear : .identity), phase: phase == .didDisappear ? .didDisappear : .identity)
@@ -147,6 +176,11 @@ extension Transition where Self == ScaleTransition {
     public static func scale(_ scale: Double, anchor: UnitPoint = .center) -> Self { ScaleTransition(scale, anchor: anchor) }
 }
 
+extension Transition where Self == BlurReplaceTransition {
+    @MainActor @preconcurrency public static var blurReplace: BlurReplaceTransition { BlurReplaceTransition(configuration: .downUp) }
+    @MainActor @preconcurrency public static func blurReplace(_ config: BlurReplaceTransition.Configuration = .downUp) -> Self { BlurReplaceTransition(configuration: config) }
+}
+
 /// A transition of any type.
 @frozen public struct AnyTransition: @unchecked Sendable {
     let transition: any Transition
@@ -173,6 +207,7 @@ private struct ErasedTransition: Transition {
     nonisolated(unsafe) let base: any Transition
     nonisolated init(_ erased: AnyTransition) { base = erased.transition }
     nonisolated func _animation(isInsertion: Bool) -> Animation? { base._animation(isInsertion: isInsertion) }
+    func _hasMotion(isInsertion: Bool) -> Bool { base._hasMotion(isInsertion: isInsertion) }
     func body(content: Content, phase: TransitionPhase) -> AnyView {
         func open(_ transition: some Transition) -> AnyView { AnyView(transition.apply(content: content, phase: phase)) }
         return open(base)

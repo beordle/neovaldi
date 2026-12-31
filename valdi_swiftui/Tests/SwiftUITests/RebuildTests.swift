@@ -40,7 +40,7 @@ import QuickLook
         }
         var body: some View {
             HStack {
-                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).contentTransition(row.level < 0.8 ? .opacity : .identity).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint).saturation(row.level < 0.7 ? 1 : row.level).mask { if row.name.count % 3 == 0 { Circle() } else { Color.black } } }
+                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).contentTransition(row.level < 0.5 ? .symbolEffect(.replace.byLayer) : row.level < 0.8 ? .opacity : .identity).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint).saturation(row.level < 0.7 ? 1 : row.level).mask { if row.name.count % 3 == 0 { Circle() } else { Color.black } } }
                 Text(verbatim: row.name).strikethrough(row.isOn).fontDesign(row.level > 0.5 ? .monospaced : nil)
                     .draggable(row.name).dropDestination(for: String.self) { _, _ in }.focusedSceneValue(\.title, row.name)
                 (Text("**\(row.name)** [link](a:\(row.id))") + Text(verbatim: "!").foregroundColor(row.isOn ? .red : nil).accessibilityLabel(row.isOn ? "on" : "off")).lineLimit(row.level > 0.5 ? 1 : nil)
@@ -68,6 +68,28 @@ import QuickLook
             Text(verbatim: "keys").focusable(model.look != 1).focused($hearsKeys).onKeyPress(.space) { .handled }.onContinuousHover { _ in }.accessibilityRespondsToUserInteraction(model.isOpen).accessibilityActivationPoint(model.isWide ? .top : .center)
             Button("save") {}.keyboardShortcut(model.isOpen ? KeyboardShortcut("s") : nil).help(model.title).focused($hearsKeys)
             HStack { Text(verbatim: model.title); Button("more") {}; if model.isWide { Button("less") {} } }.accessibilityAction {}.focusable(model.isOpen)
+            Section { AssistedPlaces(model: model) }
+        }
+    }
+    /// What takes a reader from one place to another, and says how it is read and moved.
+    struct AssistedPlaces: View {
+        @Bindable var model: Model
+        @Namespace private var space
+        private var code: Text { Text(verbatim: "\(model.choice)").speechSpellsOutCharacters(model.isOpen).speechAdjustedPitch(model.isWide ? 0.5 : 0) }
+        var body: some View {
+            VStack {
+                ForEach(model.rows) { row in Text(verbatim: row.name).accessibilityRotorEntry(id: row.id, in: space).accessibilityLinkedGroup(id: model.look, in: space) }
+            }.accessibilityRotor("rows") {
+                ForEach(model.rows) { row in if row.level > 0.3 || model.isOpen { AccessibilityRotorEntry(row.name, row.id, in: space) } }
+                if model.isWide { AccessibilityRotorEntry(model.title, id: 0) }
+            }.accessibilityRotor(.headings, entries: model.isOpen ? model.rows : [], entryLabel: \.name)
+            Text(verbatim: "label").accessibilityLabeledPair(role: .label, id: "a", in: space).accessibilityRotor("words", textRanges: ["label".range(of: model.isWide ? "la" : "bel")!])
+            Text("code \(code)").speechAlwaysIncludesPunctuation(model.look == 1).accessibilityLabeledPair(role: .content, id: model.isOpen ? "a" : "b", in: space).accessibilityTextContentType(model.look == 0 ? .plain : .sourceCode)
+            Color.red.frame(width: 9, height: 9).accessibilityLabel("map").accessibilityZoomAction { _ in }.accessibilityScrollAction { _ in }.accessibilityScrollStatus("\(model.choice)", isEnabled: model.isOpen)
+                .accessibilityDirectTouch(model.isWide).contentShape(model.look == 0 ? .accessibility : .dragPreview, Circle()).accessibilityIgnoresInvertColors(model.isOpen)
+            Button("save") {}.accessibilityLabel { label in if model.isOpen { Text(verbatim: model.title) }; label }.accessibilityShowsLargeContentViewer().dynamicTypeSize(model.isWide ? .accessibility1 : .large)
+            Text(verbatim: "card").draggable("card").accessibilityDragPoint(.top, description: "\(model.title)", isEnabled: model.isOpen)
+            Text(verbatim: "pile").dropDestination(for: String.self) { _, _ in true }.accessibilityActions(category: model.isWide ? .edit : .default) { Button("cut") {} }
         }
     }
     /// Every control, in looks that change.
@@ -128,6 +150,7 @@ import QuickLook
                     .animation(.linear(duration: 0.3).delay(0.1), value: level)
                 Text(verbatim: model.title).contentTransition(.opacity).geometryGroup().phaseAnimator([1.0, 0.5], trigger: model.choice) { $0.opacity($1) }
                 if model.isOpen { Text(verbatim: "open").transition(.asymmetric(insertion: .push(from: .top), removal: .offset(x: 20)).animation(.bouncy)) }
+                if model.isOpen != model.isWide { Image(systemName: "plus.circle").transition(.symbolEffect(.drawOn.byLayer)); Text(verbatim: "blur").transition(.blurReplace(.upUp)) }
                 Line(levels: model.rows.map(\.level)).fill(.red).frame(width: 12, height: 5).accessibilityIdentifier("line")
                 Capsule().frame(width: 8, height: 4).keyframeAnimator(initialValue: 1.0, trigger: model.isOpen) { $0.scaleEffect($1) } keyframes: { _ in CubicKeyframe(2, duration: 0.2); SpringKeyframe(1, duration: 0.3) }
             }
@@ -230,6 +253,7 @@ import QuickLook
                     }
                 } symbols: { Circle().frame(width: 4, height: 4).tag(0); Text(verbatim: "s").tag(1) }.frame(height: 20)
                 Text(verbatim: model.title).foregroundStyle(LinearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: UnitPoint(x: 1, y: last))).redacted(reason: model.isOpen ? .placeholder : [])
+                Image(systemName: model.isPlain ? "star.slash" : "plus.circle").contentTransition(.symbolEffect).symbolEffect(.scale.up.byLayer, isActive: model.isOpen).symbolVariant(model.isWide ? .rectangle : .none).environment(\.contentTransitionAddsDrawingGroup, model.isLarge)
                 Image(systemName: "star.circle.fill").foregroundStyle(.red, .blue).symbolRenderingMode(model.isWide ? .hierarchical : nil)
                 Color.red.frame(height: 10).clipShape(model.isWide ? AnyShape(Capsule()) : AnyShape(Capsule().rotation(.degrees(10)))).saturation(last).rotation3DEffect(.degrees(last * 200), axis: (1, 1, 0))
                     .mask { if model.isOpen { Rectangle().padding(2) } else { Circle() } }.blendMode(model.isOpen ? .multiply : .normal).blur(radius: last, opaque: model.isOpen)
@@ -309,12 +333,15 @@ import QuickLook
     }
 
     /// Everything about an element but its number, that of its picture, and whether a scroll view went to its place or began there.
-    static func describe(_ node: RecordingBackend.Node, _ depth: Int = 0) -> [String] {
+    static func describe(_ node: RecordingBackend.Node, _ depth: Int = 0, _ order: [UInt32: Int]? = nil) -> [String] {
+        // Another element is told by which one it is.
+        let order = order ?? Dictionary(uniqueKeysWithValues: node.all.enumerated().map { ($1.id, $0) })
+        let details = (node.details ?? "").replacing(#/("element":|"labels":\[)(\d+)/#) { "\($0.1)\(UInt32($0.2).flatMap { order[$0] } ?? -1)" }
         let attributes = node.attributes.filter { $0.key != "contentOffsetAnimated" }.sorted { $0.key < $1.key }.map { key, value in
             // A place that is asked for once more differs by a hundredth, or the engine would not hear of it.
             key == "externalTextureId" ? key : key == "contentOffsetY" ? "\(key)=\(node.number(key).rounded())" : "\(key)=\(value)"
         }.joined(separator: " ")
-        return ["\(String(repeating: " ", count: depth))\(node.name) \(attributes) \(node.details ?? "")"] + node.children.flatMap { describe($0, depth + 1) }
+        return ["\(String(repeating: " ", count: depth))\(node.name) \(attributes) \(details)"] + node.children.flatMap { describe($0, depth + 1, order) }
     }
 
     /// Tests of an App find each thing by its identifier, once, with the value and the state that it has now.

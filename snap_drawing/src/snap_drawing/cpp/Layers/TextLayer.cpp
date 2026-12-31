@@ -318,7 +318,8 @@ Color TextLayer::getTextColor() const {
 
 void TextLayer::setTextLinearGradient(std::vector<Scalar>&& locations,
                                       std::vector<Color>&& colors,
-                                      LinearGradientOrientation orientation) {
+                                      LinearGradientOrientation orientation,
+                                      GradientInterpolation interpolation) {
     if (_gradientWrapper.clearIfNeeded(GradientWrapper::GradientType::RADIAL)) {
         setNeedsDisplay();
     }
@@ -329,7 +330,7 @@ void TextLayer::setTextLinearGradient(std::vector<Scalar>&& locations,
         }
         return;
     }
-    _gradientWrapper.setAsLinear(std::move(locations), std::move(colors), orientation);
+    _gradientWrapper.setAsLinear(std::move(locations), std::move(colors), orientation, interpolation);
 
     if (_gradientWrapper.isDirty()) {
         setNeedsDisplay();
@@ -338,7 +339,8 @@ void TextLayer::setTextLinearGradient(std::vector<Scalar>&& locations,
 
 void TextLayer::setTextRadialGradient(std::vector<Scalar>&& locations,
                                       std::vector<Color>&& colors,
-                                      std::optional<Scalar> sweepStart) {
+                                      std::optional<GradientSweep> sweep,
+                                      GradientInterpolation interpolation) {
     if (_gradientWrapper.clearIfNeeded(GradientWrapper::GradientType::LINEAR)) {
         setNeedsDisplay();
     }
@@ -350,7 +352,7 @@ void TextLayer::setTextRadialGradient(std::vector<Scalar>&& locations,
         return;
     }
 
-    _gradientWrapper.setAsRadial(std::move(locations), std::move(colors), sweepStart);
+    _gradientWrapper.setAsRadial(std::move(locations), std::move(colors), sweep, interpolation);
 
     if (_gradientWrapper.isDirty()) {
         setNeedsDisplay();
@@ -923,6 +925,9 @@ Ref<TextLayout> TextLayer::makeTextLayoutUnscaled(Size maxSize,
     builder.setIncludeTextBlob(includeTextBlob);
     builder.setLineBreakStrategy(editingOptions.lineBreakStrategy);
     builder.setIncludeCaretMap(editingOptions.includeCaretMap);
+
+    // What is laid out is in pixels.
+    letterSpacing *= displayScale;
 
     auto textFont = font;
     if (textFont == nullptr && fontManager != nullptr) {

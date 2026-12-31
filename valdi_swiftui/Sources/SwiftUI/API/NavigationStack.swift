@@ -127,7 +127,7 @@ extension EnvironmentValues {
 extension View {
     /// How the page of a value looks, for the stack that this view is in.
     nonisolated public func navigationDestination<D: Hashable, C: View>(for data: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View {
-        modifier(DestinationMaker { value in (value as? D).map { destination($0) } })
+        modifier(DestinationMaker { value in (value as? D).map { value in MadePage { destination(value) } } })
     }
     /// A page over this one in the navigation stack that it is in.
     nonisolated public func navigationDestination<V: View>(isPresented: Binding<Bool>, @ViewBuilder destination: () -> V) -> some View {
@@ -137,6 +137,11 @@ extension View {
         let isPresented = Binding<Bool>(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
         return modifier(DestinationModifier(isPresented: isPresented, page: item.wrappedValue.map { destination($0).id($0) }))
     }
+}
+/// The page of a value is made in a view of its own: what it reads on the way changes it, whoever has declared it.
+private struct MadePage<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: Content { content() }
 }
 private struct DestinationMaker: PrimitiveModifier {
     nonisolated(unsafe) let make: (Any) -> (any View)?
