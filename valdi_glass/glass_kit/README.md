@@ -201,15 +201,23 @@ export class SaveBar extends Component<SaveBarViewModel> {
 <VariableBlur width="100%" height={46} varBlurMaxLod={2.2} />;
 ```
 
-### `GlassEdgeFadeScrim`、`GlassEdgeFadeScrimViewModel`、`GlassEdgeFadeEdge`
+### `GlassEdgeFadeScrim`、`GlassEdgeFadeScrimViewModel`、`GlassEdgeFadeEdge`、`GLASS_EDGE_BLUR`、`GlassScrolledEdges`
 
-滚动内容在视口上缘或下缘渐渐模糊、褪去的一条带子，放在滚动视图的后面、同一个父元素里；它不接触摸。必填 `edge`（`'top'` 或 `'bottom'`）和 `height`（带子多高，点）。可选：`offset`（离那条边多远，如安全区，默认 0）、`dark`（周围是否深色，决定默认的罩色）、`tintColor`（`"245, 247, 253"` 这样的 RGB，或完整的颜色）、`maxLod`（最深处的模糊级别，默认 2.6）。
+滚到栏后面的内容被模糊掉的那条带子，在视口上缘或下缘，放在滚动视图之后、栏之前，和滚动视图在同一个父元素里；它不接触摸，画在合成器的浮层上（在内容层上的模糊只看得到背景层，会把页面的字盖掉而不是模糊）。必填 `edge`（`'top'` 或 `'bottom'`）和 `height`（带子多高，点：到栏的末端为止）。可选：`offset`（离那条边多远，如键盘的高度，默认 0）、`outset`（页面比父元素宽时，带子向两侧各多出多少，默认 0）、`tintColor`（页面的底色，`"245, 247, 253"` 这样的 RGB，按规律的不透明度盖上去；或完整的颜色，原样使用；默认是主题的壁纸在那条边的颜色）、`dark`（没给 `tintColor` 时用单纯的深色或浅色底，不取壁纸）、`maxLod`（最深处的模糊级别，默认 3）。
+
+所有栏后面都是同一条规律，`GLASS_EDGE_BLUR`，在真的系统上量得：模糊级别 `maxLod` 3，页面自己的底色以 `veil` 0.6 盖在上面，从边缘到高度的 `full` 0.7 都一样深，到末端完全消失；下缘是上缘的镜像。只有内容滚到栏后面至少 `start` 0.5 点时才有，停在开头（下缘是停在末尾）时什么都不画。`valdi_swiftui` 的 `EdgeBlur`（`Sources/SwiftUI/API/ScrollView.swift` 末尾）是同一条规律，Swift 和 TSX 没法共用常量，要改就两边一起改，规格 `GlassEdgeFade.spec.ts` 核对两边的数。
+
+`GlassScrolledEdges` 告诉你有没有内容在栏后面：把 `<scroll>` 说的转给它（`moved(offset)`、`sized({ content, viewport })`），读 `top`、`bottom`；只有它们变了才调用 `onChange`，不是滚动的每一帧。`GlassPager` 给了 `bottomBarHeight` 就自己做这件事。
 
 ```tsx
-<GlassEdgeFadeScrim edge="top" height={64} offset={safeTop} dark={!theme.isLight} />;
+private readonly edges = new GlassScrolledEdges(() => this.setState({ underBar: this.edges.top }));
+
+// onRender 里：
+<scroll onScroll={event => this.edges.moved(event.y)} onScrollEnd={event => this.edges.moved(event.y)}>…</scroll>;
+{this.state.underBar ? <GlassEdgeFadeScrim key="edge" edge="top" height={barEnd} /> : undefined}
 ```
 
-`resolveEdgeFadeScrim(viewModel)`（→ `ResolvedEdgeFadeScrim`）给出它交给 `VariableBlur` 的渐变方向、模糊级别与罩色；它在不含 JSX 的 `GlassEdgeFade.ts` 里，可单独测试。
+`resolveEdgeFadeScrim(viewModel)`（→ `ResolvedEdgeFadeScrim`）给出它交给 `VariableBlur` 的渐变方向、模糊级别与罩色；`wallpaperEdgeColor(wallpaper, edge)` 给出壁纸那条边上三个颜色模糊成的底色。它们都在不含 JSX 的 `GlassEdgeFade.ts` 里，可单独测试。
 
 ### `OpticalImage`
 
@@ -1580,7 +1588,7 @@ class Drawer extends StatefulComponent<{}, { offset: number }> {
 
 模型：每一页是一个竖向 `<scroll>`，大小等于分页器所在的元素，那个元素就是视口。当前页铺满它，其他页排在它旁边、视口之外，在那里它们没有视图、什么都不画。所以改 `activePage` 不构建也不销毁任何东西。
 
-字段：`pages`（各页的名字，按并排的次序；每个名字也是该页内容所在的具名槽）、`activePage`、`prebuild`（没人去过的页是否提前构建；默认 `true`）、`prebuildIntervalMs`（提前构建每页之前等多久，默认 400）、`prebuildOrder`（要提前构建的页及次序；漏掉的页在第一次显示时才构建；默认 `pages`）、`paddingTop` / `paddingRight` / `paddingBottom` / `paddingLeft`（每页滚动区内、内容周围留的空）、`onScroll(page, y)`。
+字段：`pages`（各页的名字，按并排的次序；每个名字也是该页内容所在的具名槽）、`activePage`、`prebuild`（没人去过的页是否提前构建；默认 `true`）、`prebuildIntervalMs`（提前构建每页之前等多久，默认 400）、`prebuildOrder`（要提前构建的页及次序；漏掉的页在第一次显示时才构建；默认 `pages`）、`paddingTop` / `paddingRight` / `paddingBottom` / `paddingLeft`（每页滚动区内、内容周围留的空）、`bottomBarHeight`（浮在分页器底部的栏占多高，如标签栏；给了，滚到它后面的内容就由 `GlassEdgeFadeScrim` 模糊，页滚到末尾时没有）、`bottomBarOutset`（那条模糊向两侧多出多少）、`onScroll(page, y)`。
 
 ```tsx
 const PAGES: readonly string[] = ['inbox', 'settings'];
@@ -1600,7 +1608,7 @@ const PAGES: readonly string[] = ['inbox', 'settings'];
 
 - 一页只构建一次：第一次显示时，或轮到它提前构建时；之后一直留到分页器销毁，内容的状态都在。**代价是内存和首次构建的时间**：所有去过或预建过的页的组件树一直活着。
 - 提前构建一次一页，每页之间隔 `prebuildIntervalMs`，从分页器创建起算；最多只有一个等待，最后一页建完后没有任何东西在跑。轮到某页时如果有手指按着或有滚动在动，这一页等到人停下才建（见下面的 `GlassInteraction`）。
-- 每页的滚动视图向 `GlassInteraction` 报告自己被拖、在动和停稳（`onDragStart`、`onScrollEnd`，以及应用给了 `onScroll` 时的 `onScroll`）。
+- 每页的滚动视图向 `GlassInteraction` 报告自己被拖、在动和停稳（`onDragStart`、`onScrollEnd`，以及应用给了 `onScroll` 或 `bottomBarHeight` 时的 `onScroll`）。
 - 不在的页保留滚动位置，因为它的滚动视图从未销毁。
 - 不在的页在仓库变化时不重新渲染：分页器在每页外面提供一个 `GlassPresenceStore`，里面的仓库读取器在页回来时渲染一次。应用直接传给页内容的属性仍然立即到达，那部分渲染的代价照付；想让不在的页省掉它，就让那个值走仓库。
 - 页的内容是具名槽，所以应用重新渲染某页内容时不经过分页器。
@@ -1662,7 +1670,7 @@ private onScroll = (event: ScrollEvent): void => {
 <scroll onDragStart={this.scrollActivity.onDragStart} onScroll={this.onScroll} onScrollEnd={this.scrollActivity.onScrollEnd} />;
 ```
 
-要点：库看不到不经过它的触摸（应用自己写的、不用 `GlassPressable` / `DragGesture` 的 `<view onTap>`）和应用自己的滚动视图，后者用 `GlassScrollActivity` 报告。没给 `onScroll` 的 `GlassPager`，滚轮滚动只在停稳时被看到（`onScrollEnd`），因为库不为此给每一帧加一次回调。
+要点：库看不到不经过它的触摸（应用自己写的、不用 `GlassPressable` / `DragGesture` 的 `<view onTap>`）和应用自己的滚动视图，后者用 `GlassScrollActivity` 报告。没给 `onScroll` 也没给 `bottomBarHeight` 的 `GlassPager`，滚轮滚动只在停稳时被看到（`onScrollEnd`），因为库不为此给每一帧加一次回调。
 
 ## 14. 展馆是怎么用它的
 

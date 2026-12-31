@@ -478,6 +478,8 @@ public struct ScrollViewReader<Content: View>: View {
 }
 
 /// The engine's blur, with a veil of the color of the page, over what goes on behind a bar and behind the header that stays below it.
+/// The numbers were measured on the genuine system. The engine's own components have the same ones, in `GLASS_EDGE_BLUR`
+/// (valdi_glass/glass_kit/src/GlassEdgeFade.ts), as Swift and TSX cannot share them: change both, `GlassEdgeFade.spec.ts` there compares them.
 enum EdgeBlur {
     /// How far something has to be scrolled before anything is there.
     static let start: CGFloat = 0.5

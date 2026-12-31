@@ -1,8 +1,10 @@
+import { GlassScrolledEdges } from 'glass_kit/src/GlassEdgeFade';
+import { GlassEdgeFadeScrim } from 'glass_kit/src/GlassEdgeFadeScrim';
 import { GlassScrollActivity } from 'glass_kit/src/GlassInteraction';
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { GlassStore } from 'glass_kit/src/GlassStore';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
-import { Component } from 'valdi_core/src/Component';
+import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementRef } from 'valdi_core/src/ElementRef';
 import { ScrollViewInteractive } from 'valdi_tsx/src/NativeTemplateElements';
 import { ChatEntry } from '../chat/ChatContent';
@@ -47,6 +49,13 @@ export interface ConversationViewModel {
   top: number;
   /** Room after the last message, for what floats over it. */
   contentEnd: number;
+  /** Where the glass of the header ends: what scrolls under it is blurred. */
+  headerEnd: number;
+  /** The same for what floats over the end of the page: how high it is, and how far above the bottom, over a keyboard. */
+  dockHeight: number;
+  dockOffset: number;
+  /** How far the window goes on beyond the page on each side. */
+  outset: number;
   /** Opens at its first message instead of near its last. */
   fromTop?: boolean;
   pulls?: PassagePulls;
@@ -65,12 +74,21 @@ export function readerSpoke(before: readonly ChatEntry[], after: readonly ChatEn
   return after.slice(before.length).some(entry => entry.kind === 'sent');
 }
 
+interface ConversationState {
+  /** Something of the page is under the header, and under what floats over its end. */
+  underHeader: boolean;
+  underDock: boolean;
+}
+
 /** The page of messages, on the content layer, saying where the reader is. */
-export class Conversation extends Component<ConversationViewModel> {
+export class Conversation extends StatefulComponent<ConversationViewModel, ConversationState> {
+  state: ConversationState = { underHeader: false, underDock: false };
+
   private readonly activity = new GlassScrollActivity(this);
   private readonly scroll = new ElementRef<ScrollViewInteractive>();
   private readonly map = new ReadingMap();
   private readonly tellSoon = new GlassTask(this);
+  private readonly edges = new GlassScrolledEdges(() => this.setState({ underHeader: this.edges.top, underDock: this.edges.bottom }));
   private contentHeight = 0;
   private offset = 0;
   private maxOffset = 0;
@@ -112,6 +130,7 @@ export class Conversation extends Component<ConversationViewModel> {
   private tell(): void {
     const { height, place } = this.viewModel;
     const { offset, maxOffset } = this;
+    this.edges.moved(offset);
     place.set({ offset, maxOffset, passages: this.map.all, read: this.map.readAt(offset, height) });
   }
 
@@ -141,6 +160,7 @@ export class Conversation extends Component<ConversationViewModel> {
     if (height <= 0 || this.contentHeight <= 0) {
       return;
     }
+    this.edges.sized({ content: this.contentHeight, viewport: height });
     const before = this.maxOffset;
     this.maxOffset = Math.max(0, this.contentHeight - height);
     if (this.opening) {
@@ -163,7 +183,8 @@ export class Conversation extends Component<ConversationViewModel> {
   };
 
   onRender(): void {
-    const { entries, palette, top, contentEnd, pulls } = this.viewModel;
+    const { entries, palette, top, contentEnd, pulls, headerEnd, dockHeight, dockOffset, outset } = this.viewModel;
+    const { underHeader, underDock } = this.state;
     <OpticalView compositorLayer="content" position="absolute" left={0} top={0} width="100%" height="100%">
       <scroll
         ref={this.scroll}
@@ -183,6 +204,8 @@ export class Conversation extends Component<ConversationViewModel> {
       >
         <ChatFeed entries={entries} palette={palette} onPassage={this.onPassage} pulls={pulls} />
       </scroll>
+      {underHeader ? <GlassEdgeFadeScrim key="under header" edge="top" height={headerEnd} outset={outset} /> : undefined}
+      {underDock ? <GlassEdgeFadeScrim key="under dock" edge="bottom" height={dockHeight} offset={dockOffset} outset={outset} /> : undefined}
     </OpticalView>;
   }
 }

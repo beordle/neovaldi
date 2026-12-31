@@ -1,6 +1,6 @@
 import { GLASS_JFA_SHAPES, GlassJfaShapeKind, GlassMaterial } from 'glass_kit/src/GlassAttributes';
 import { rgbNumber } from 'glass_kit/src/GlassColor';
-import { GlassEdgeFadeEdge } from 'glass_kit/src/GlassEdgeFade';
+import { GlassEdgeFadeEdge, GlassScrolledEdges } from 'glass_kit/src/GlassEdgeFade';
 import { GlassEdgeFadeScrim } from 'glass_kit/src/GlassEdgeFadeScrim';
 import { GlassMaterialName, GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
@@ -8,6 +8,7 @@ import { JfaGlass, LiquidGlass, MeshGradient, OpticalView, VariableBlur } from '
 import { GlassTheme } from 'glass_kit/src/GlassTheme';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component, StatefulComponent } from 'valdi_core/src/Component';
+import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { SpecimenCase, SpecimenRow, rowsHeight } from './Specimen';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
@@ -239,8 +240,26 @@ const FADE_LINES = Array.from({ length: 12 }, (_, index) => `ç¬¬ ${index + 1} è¡
 
 export const GLASS_EDGE_FADE_SCRIM_SPECIMEN_HEIGHT = rowsHeight(FADE_STAGE_HEIGHT);
 
-/** The band over the top and over the bottom of a list that scrolls under it. */
-export class GlassEdgeFadeScrimSpecimen extends Component {
+interface GlassEdgeFadeScrimSpecimenState {
+  /** By the place of the edge in `FADE_EDGES`: something is scrolled past it. */
+  under: readonly boolean[];
+}
+
+/** The band over the top and over the bottom of a list, there while something is scrolled under it. */
+export class GlassEdgeFadeScrimSpecimen extends StatefulComponent<{}, GlassEdgeFadeScrimSpecimenState> {
+  state: GlassEdgeFadeScrimSpecimenState = { under: [false, false] };
+
+  private readonly lists = FADE_EDGES.map((edge, index) => {
+    const edges: GlassScrolledEdges = new GlassScrolledEdges(() =>
+      this.setState({ under: this.state.under.map((was, place) => (place === index ? edges[edge] : was)) }),
+    );
+    return {
+      onLayout: (frame: ElementFrame): void => edges.sized({ viewport: frame.height }),
+      onContentSizeChange: (size: { height: number }): void => edges.sized({ content: size.height }),
+      onScroll: (event: { y: number }): void => edges.moved(event.y),
+      onScrollEnd: (event: { y: number }): void => edges.moved(event.y),
+    };
+  });
   private readonly themeSource = new GlassThemeSource(this);
 
   onRender(): void {
@@ -249,12 +268,12 @@ export class GlassEdgeFadeScrimSpecimen extends Component {
       {FADE_EDGES.forEach((edge, index) => {
         <SpecimenCase caption={`edge=${edge}`} height={FADE_STAGE_HEIGHT} last={index === FADE_EDGES.length - 1}>
           <view width="100%" height={FADE_STAGE_HEIGHT} borderRadius={radius.inset} slowClipping={true}>
-            <scroll width="100%" height={FADE_STAGE_HEIGHT}>
+            <scroll width="100%" height={FADE_STAGE_HEIGHT} {...this.lists[index]}>
               {FADE_LINES.forEach(line => {
                 <label key={line} {...type.labelStrong} value={line} textAlign="center" color={theme.primaryText} />;
               })}
             </scroll>
-            <GlassEdgeFadeScrim edge={edge} height={FADE_BAND_HEIGHT} dark={!theme.isLight} />
+            {this.state.under[index] ? <GlassEdgeFadeScrim key="band" edge={edge} height={FADE_BAND_HEIGHT} /> : undefined}
           </view>
         </SpecimenCase>;
       })}

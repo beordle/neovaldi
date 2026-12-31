@@ -583,6 +583,8 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       paddingLeft={PAGE_MARGIN}
       paddingRight={PAGE_MARGIN}
       paddingBottom={insets.dockBottom + DOCK_HEIGHT + DOCK_CLEARANCE_GAP}
+      bottomBarHeight={insets.dockBottom + DOCK_HEIGHT + DOCK_CLEARANCE_GAP}
+      bottomBarOutset={Math.max(insets.leftInset, insets.rightInset)}
     >
       <slotted slot="controlCenter">
         <GalleryHeader onSelectTheme={this.onSelectTheme} />

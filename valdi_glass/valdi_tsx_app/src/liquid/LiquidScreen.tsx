@@ -8,7 +8,7 @@ import { Conversation, ConversationHandle, ConversationPlace } from './Conversat
 import { liquidSurfaces } from './LiquidSurface';
 import { DripIdea } from './DripIdea';
 import { FeedIdea } from './FeedIdea';
-import { motherRect } from './LiquidGeometry';
+import { dockHeightOf, motherRect } from './LiquidGeometry';
 import { LiquidIdeaViewModel } from './LiquidIdea';
 import { LIQUID_PAGE_START, LiquidPage, LiquidPageFrame, LiquidPageHeader, LiquidPageState } from './LiquidPage';
 import { PointIdea } from './PointIdea';
@@ -81,6 +81,10 @@ export class LiquidScreen extends LiquidPage<LiquidScreenState> {
       height={stage.height}
       top={stage.top}
       contentEnd={contentEnd}
+      headerEnd={stage.top}
+      dockHeight={dockHeightOf(stage, motherRect(stage).top)}
+      dockOffset={stage.keyboardInset}
+      outset={stage.outset ?? 0}
       pulls={this.pulls}
       handle={this.handle}
       place={this.place}

@@ -3,11 +3,11 @@ import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { ChatEntry } from '../chat/ChatContent';
 import { Conversation, ConversationHandle, ConversationPlace } from '../liquid/Conversation';
-import { motherRect } from '../liquid/LiquidGeometry';
+import { dockHeightOf, motherRect } from '../liquid/LiquidGeometry';
 import { LIQUID_PAGE_START, LiquidPage, LiquidPageFrame, LiquidPageHeader, LiquidPageState } from '../liquid/LiquidPage';
 import { liquidSurfaces, SurfaceKind } from '../liquid/LiquidSurface';
 import { CONSOLE_TABS } from './ConsoleContent';
-import { PassageStyle } from './RowPassage';
+import { PassageStyle, twoRows } from './RowPassage';
 import { ConsoleDock } from './ConsoleDock';
 
 interface ConsoleScreenState extends LiquidPageState {
@@ -16,6 +16,8 @@ interface ConsoleScreenState extends LiquidPageState {
   passage: PassageStyle;
   /** The header shows what can be tried out. */
   trying: boolean;
+  /** The tab bar and the composer are two rows while the talk shows. */
+  twoRows: boolean;
   said: readonly ChatEntry[];
 }
 
@@ -49,6 +51,7 @@ export class ConsoleScreen extends LiquidPage<ConsoleScreenState> {
     surface: 'mixed',
     passage: 'draw',
     trying: true,
+    twoRows: true,
     said: CONSOLE_TABS[0].entries,
   };
 
@@ -58,6 +61,7 @@ export class ConsoleScreen extends LiquidPage<ConsoleScreenState> {
   private say = (entry: ChatEntry): void => this.setState({ said: [...this.state.said, entry] });
   private jumpToEnd = (): void => this.handle.jumpToEnd?.();
   private takePulls = (): void => undefined;
+  private onRows = (two: boolean): void => this.setState({ twoRows: two });
   private onTab = (tab: number): void => {
     if (tab !== this.state.tab) {
       this.animate(GlassMotion.settle, () => this.setState({ tab }));
@@ -81,6 +85,8 @@ export class ConsoleScreen extends LiquidPage<ConsoleScreenState> {
     const { tab, surface, passage, said } = this.state;
     // Room for both rows, whichever are out, so the page's length never depends on them.
     const contentEnd = stage.height - motherRect({ ...stage, keyboardInset: 0 }).top + 92;
+    const row = motherRect(stage);
+    const dockTop = tab === 0 && this.state.twoRows ? twoRows(row).composer.top : row.top;
     <Conversation
       key={`tab-${tab}`}
       entries={tab === 0 ? said : CONSOLE_TABS[tab].entries}
@@ -88,6 +94,10 @@ export class ConsoleScreen extends LiquidPage<ConsoleScreenState> {
       height={stage.height}
       top={stage.top}
       contentEnd={contentEnd}
+      headerEnd={this.state.trying ? stage.top : stage.top - TRIALS_HEIGHT}
+      dockHeight={dockHeightOf(stage, dockTop)}
+      dockOffset={stage.keyboardInset}
+      outset={stage.outset ?? 0}
       fromTop={tab !== 0}
       handle={this.handle}
       place={this.place}
@@ -105,6 +115,7 @@ export class ConsoleScreen extends LiquidPage<ConsoleScreenState> {
         tabs={CONSOLE_TABS}
         tab={tab}
         onTab={this.onTab}
+        onRows={this.onRows}
         passage={passage}
       />
       {this.renderHeader()}

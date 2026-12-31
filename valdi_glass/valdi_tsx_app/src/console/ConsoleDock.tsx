@@ -1,4 +1,5 @@
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
+import { animateChange } from 'glass_kit/src/GlassAnimatedChange';
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
@@ -24,6 +25,8 @@ export interface ConsoleDockViewModel extends LiquidIdeaViewModel {
   /** The first tab is the talk with the agent, which the composer belongs to. */
   tab: number;
   onTab: (tab: number) => void;
+  /** The talk's composer and tab bar became two rows, or one; called in the animation that takes them there. They begin as two. */
+  onRows: (two: boolean) => void;
   /** How the tab bar goes into the composer and comes out. Changed, the new way is shown once. */
   passage: PassageStyle;
 }
@@ -77,6 +80,7 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
   };
   protected readonly sample = '把登录页的旧代码清一清';
 
+  private toldTwo = true;
   private readonly latch = new DockScrollLatch();
   private readonly clock = new GlassTask(this);
   private readonly voice = new GlassTask(this);
@@ -229,10 +233,12 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
   }
 
   private rowsIn(state: ConsoleDockState): ConsoleRows {
+    return this.viewModel.tab !== 0 ? 'tabs' : this.talkRowsIn(state);
+  }
+
+  /** The rows as they are while the talk shows, whichever tab does. */
+  private talkRowsIn(state: ConsoleDockState): 'both' | 'composer' {
     const { quiet, editing, tabsOpen } = state;
-    if (this.viewModel.tab !== 0) {
-      return 'tabs';
-    }
     if (tabsOpen && !editing) {
       return 'both';
     }
@@ -241,8 +247,14 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
 
   /** A change that makes one row of two, or two of one, takes the rows there by way of the passage. */
   protected flow(change: Partial<ConsoleDockState>, spring?: SpringAnimationOptions): void {
+    const next = { ...this.state, ...change };
+    const two = this.talkRowsIn(next) === 'both';
+    if (two !== this.toldTwo) {
+      this.toldTwo = two;
+      animateChange(this, this.paced(spring ?? GlassMotion.settle), () => this.viewModel.onRows(two));
+    }
     const from = this.rowsIn(this.state);
-    const to = this.rowsIn({ ...this.state, ...change });
+    const to = this.rowsIn(next);
     if (from === to || from === 'tabs' || to === 'tabs') {
       super.flow(change, spring);
       return;
