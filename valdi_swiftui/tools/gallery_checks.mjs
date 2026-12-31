@@ -1,5 +1,5 @@
 // What the scripts have in common that use a page of the demo's gallery in a browser (system_check.mjs, media_check.mjs,
-// device_check.mjs).
+// device_check.mjs, places_check.mjs).
 //
 //   const checks = new Checks('system_check.mjs', 'system')     the script's name and the page's; it is started with the address of a folder made
 //                                                    by stage_web.sh and served (valdi_glass/tools/serve_webgpu.py), and a folder for pictures
@@ -11,21 +11,22 @@ import { mkdirSync } from 'node:fs';
 import { PHONE, Session, decodePng, launchBrowser } from '../../valdi_glass/tools/visual/smoke_lib.mjs';
 
 export class Checks {
-  constructor(script, gallery) {
+  /** `scale` is how many points of the screen one of the page is. */
+  constructor(script, gallery, scale) {
     const [, , baseUrl, outDir] = process.argv;
     if (!baseUrl) {
       console.error(`usage: node ${script} <baseUrl> [folder for pictures]`);
       process.exit(2);
     }
     if (outDir) mkdirSync(outDir, { recursive: true });
-    Object.assign(this, { gallery, baseUrl, outDir, failed: 0 });
+    Object.assign(this, { gallery, scale, baseUrl, outDir, failed: 0 });
     for (const name of ['open', 'step', 'shot', 'shows', 'names', 'give', 'middle']) this[name] = this[name].bind(this);
   }
 
   async open(flags, permissions, channel, baseUrl = this.baseUrl) {
     await this.browser?.close();
     this.browser = await launchBrowser(flags, channel);
-    this.session = await Session.open(this.browser, baseUrl, { ...PHONE, locale: 'en-US' }, {
+    this.session = await Session.open(this.browser, baseUrl, { ...PHONE, scale: this.scale, locale: 'en-US' }, {
       appLaunch: { options: ['--gallery', this.gallery], contents: {} }, prepare: async (page) => {
         // A machine without a graphics card takes its time.
         page.setDefaultTimeout(120000);
