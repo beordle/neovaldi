@@ -122,7 +122,7 @@ import Testing
             Color.red.frame(height: 100).task {
                 guard index == 0 else { return }
                 count.started += 1
-                // Longer than the whole run: other tests may hold the main actor for minutes before the scroll.
+                // Until it is cancelled: among all the other tests this one may take minutes.
                 do { try await Task.sleep(for: .seconds(86_400)) } catch { count.cancelled += 1 }
             }
         } } } }

@@ -220,7 +220,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, language
   const module = await WebAssembly.compileStreaming(response);
   // Of Foundation's own data the module has nothing: the page brings what the reader needs. One that was linked with all of it asks for none.
   const needsLanguages = WebAssembly.Module.exports(module).some(({ name }) => name === 'language_data_add');
-  const packs = needsLanguages ? await fetchLanguagePacks(new URL('./languages/', document.baseURI), languages.split(' ').filter(Boolean)) : [];
+  const packs = needsLanguages ? await fetchLanguagePacks(new URL('./languages/', new URL(url, document.baseURI)), languages.split(' ').filter(Boolean)) : [];
 
   let app;
   const files = new MemoryFiles();
