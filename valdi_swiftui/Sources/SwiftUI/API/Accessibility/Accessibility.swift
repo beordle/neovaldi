@@ -20,8 +20,9 @@ public struct AccessibilityTraits: SetAlgebra, Sendable {
     /// It is heard once it was pressed, for a moment or for as long as something is played or recorded: what there is to announce waits
     /// until the user goes on from it.
     public static let playsSound = AccessibilityTraits(bit: 14), startsMediaSession = AccessibilityTraits(bit: 15)
-    /// Who has read it goes on to the next page: its `accessibilityScrollAction` is told so, and it is read again. No page of a browser
-    /// learns that a screen reader is done, so that happens when the reader goes on from it, or by what follows it.
+    /// Who has read it goes on to the next page: its `accessibilityScrollAction` is told so, and it is read again if there
+    /// is something else in it then: after the last page the reader goes on to what follows. No page of a browser learns that a screen
+    /// reader is done, so that happens when the reader goes on from it, or by the button that follows it.
     public static let causesPageTurn = AccessibilityTraits(bit: 16)
 
     public func contains(_ member: AccessibilityTraits) -> Bool { bits & member.bits == member.bits }

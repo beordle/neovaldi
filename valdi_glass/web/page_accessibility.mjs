@@ -409,11 +409,28 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
     else if (shown.get(id)?.details.turnsPage === Number(action)) turnPage(id);
     else app.act(id, Number(action));
   });
-  // Goes on to the next page, which is read from there on.
+  // The page that the app was asked to turn, and what was read of it, for as long as the user stays where that was asked for.
+  let turning = null;
+  const wordsOf = (id) => {
+    const { node, details } = shown.get(id);
+    return JSON.stringify([node[LABEL], node[VALUE], node[HINT], details.important, details.notes, details.chart]);
+  };
   function turnPage(id) {
+    turning = { id, words: wordsOf(id) };
+    // Only the browser can focus the button: the engine's focus, which may be on the text, does not take it back.
+    if (root.contains(document.activeElement)) ownFocus = document.activeElement;
     app.act(id, shown.get(id).details.turnsPage);
-    goTo(id);
   }
+  // Goes back to the page once there is another to read in it. After the last one there is not, and the user goes on.
+  const readTurnedPage = () => {
+    if (turning === null) return;
+    const { id, words } = turning;
+    if (shown.has(id) && wordsOf(id) === words) return;
+    turning = null;
+    ownFocus = null;
+    goTo(id);
+  };
+  document.addEventListener('focusin', () => { turning = null; });
   root.addEventListener('focusin', (ev) => {
     const id = Number(ev.target.getAttribute('data-of'));
     const { el, details } = shown.get(id) ?? {};
@@ -603,6 +620,7 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       if (treeChanged) {
         [shownRevision, shownDetails] = [revision, detailsRevision];
         applyTree(readTree());
+        readTurnedPage();
         // The control that was pressed for it has the engine's focus since then, and does not take it back.
         if (sendFocus()) shownFocus = mod._neovaldi_focused_node();
       }
