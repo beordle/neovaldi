@@ -879,6 +879,7 @@ private:
 
     bool isOutsideClip(const DrawnLayer& d, uint32_t within) const;
     uint32_t clipToBox(Layer& layer, const Place& at);
+    uint32_t clipToFadingEdges(const ScrollLayer& layer, const Place& at, uint32_t box);
 
     // What a layer draws itself, in the order it is drawn; drawChildren comes after drawContent.
     void drawShadow(const DrawnLayer& d);
@@ -985,6 +986,8 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
 
     Place inside = at;
     if (clips) inside.clip = clipToBox(layer, at);
+    const uint32_t box = inside.clip;
+    if (scrollLayer != nullptr) inside.clip = clipToFadingEdges(*scrollLayer, at, inside.clip);
     if (d.isGlass || d.opt.kind == SkipOpticalKind::VariableBlur) ++inside.glassDepth;
     // A glass on an effect shows the effect, not what the glass the effect is on shows.
     if (d.opt.kind == SkipOpticalKind::Effect) inside.glassDepth = 0;
@@ -1004,7 +1007,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
             }
         }
     }
-    if (scrollLayer != nullptr) drawScrollIndicator(*scrollLayer, d, inside.clip);
+    if (scrollLayer != nullptr) drawScrollIndicator(*scrollLayer, d, box);
 }
 
 // Glasses that share a merge group and follow one another are drawn as one, so that the shader can
@@ -1091,6 +1094,18 @@ uint32_t SceneWriter::clipToBox(Layer& layer, const Place& at) {
     const float h = static_cast<float>(layer.getFrame().height());
     const auto placed = at.space.place({0.0f, 0.0f, w, h});
     return _scene.push_child_clip(at.clip, placed.box, at.space.corners(cornersOf(layer), w, h), layer.optical().squircle_n, placed.rotation);
+}
+
+// What scrolls fades towards the edges of its layer that ask for it, inside `box`, the clip to the layer.
+uint32_t SceneWriter::clipToFadingEdges(const ScrollLayer& layer, const Place& at, uint32_t box) {
+    const auto edges = layer.getFadingEdges();
+    if (edges.leading <= 0.0f && edges.trailing <= 0.0f) return box;
+    const bool across = layer.isHorizontal();
+    const float w = static_cast<float>(layer.getFrame().width()), h = static_cast<float>(layer.getFrame().height()), hidden = edges.hidden;
+    const auto placed = at.space.place(across ? valdi_glass::Rect{hidden, 0.0f, std::max(w - hidden, 0.0f), h} : valdi_glass::Rect{0.0f, hidden, w, std::max(h - hidden, 0.0f)});
+    const float leading = at.space.length(edges.leading), trailing = at.space.length(edges.trailing);
+    const auto fade = across ? valdi_glass::ClipFade{leading, 0.0f, trailing, 0.0f} : valdi_glass::ClipFade{0.0f, leading, 0.0f, trailing};
+    return _scene.push_child_clip(box, placed.box, {}, 4.0f, placed.rotation, fade);
 }
 
 void SceneWriter::drawShadow(const DrawnLayer& d) {

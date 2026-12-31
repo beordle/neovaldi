@@ -671,6 +671,35 @@ TEST_F(SkipGlassSceneBuilderTests, AFlatPaneThatLetsNothingThroughIsAFill) {
     EXPECT_EQ(1, bodies());
 }
 
+// What scrolls is hidden under the words of a bar and fades below them, but not at the start of the content; the
+// indicator beside it stays whole.
+TEST_F(SkipGlassSceneBuilderTests, WhatScrollsFadesTowardsTheEdgeThatAsksForIt) {
+    auto scroll = makeLayer<ScrollLayer>(_resources);
+    scroll->setFrame(Rect::makeXYWH(10, 100, 300, 400));
+    scroll->setContentSize(Size::make(300, 2000));
+    _content->addChild(scroll);
+    box(scroll->getContentLayer(), 0, 0, 300, 2000);
+    scroll->setFadingEdgeLength(20);
+    scroll->setFadingEdgeEnd(false);
+    scroll->setFadingEdgeStartInset(30);
+    const auto clip = [&](float offset) {
+        scroll->setContentOffset(Point::make(0, offset), Vector::make(0, 0), false);
+        const auto scene = build();
+        return scene.clips[scene.quads.at(0).clip_id];
+    };
+    const auto start = clip(0);
+    EXPECT_FLOAT_EQ(100.0f, start.y);
+    EXPECT_FLOAT_EQ(0.0f, start.fade_top);
+    const auto half = clip(25);
+    EXPECT_FLOAT_EQ(115.0f, half.y);
+    EXPECT_FLOAT_EQ(10.0f, half.fade_top);
+    const auto on = clip(500);
+    EXPECT_FLOAT_EQ(130.0f, on.y);
+    EXPECT_FLOAT_EQ(370.0f, on.h);
+    EXPECT_FLOAT_EQ(20.0f, on.fade_top);
+    EXPECT_FLOAT_EQ(0.0f, on.fade_bottom);
+}
+
 // A mask is a group in the group of the layer that it is a child of, and says where there is nothing too: with
 // nothing in it, or invisible, it leaves nothing.
 TEST_F(SkipGlassSceneBuilderTests, AMaskIsAPictureInTheOneItTakesFrom) {

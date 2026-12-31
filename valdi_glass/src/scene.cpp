@@ -78,10 +78,11 @@ Rect intersect(const Rect& a, const Rect& b) {
 // Below this radius the shader tests a clip as a plain rectangle.
 constexpr float kMinRoundedClipRadius = 0.5f;
 
-// An upright rectangle without corners. Such clips intersect into one; any other keeps a link of
+// An upright rectangle without corners that cuts hard. Such clips intersect into one; any other keeps a link of
 // its own in the chain.
 bool is_plain_clip(const std::vector<ClipRect>& clips, uint32_t id) {
-    return clips[id].radius <= kMinRoundedClipRadius && clips[id].rotation == 0.0f && !is_plane(clips, id);
+    return clips[id].radius <= kMinRoundedClipRadius && clips[id].rotation == 0.0f && !is_plane(clips, id) &&
+           !ClipFade{clips[id].fade_left, clips[id].fade_top, clips[id].fade_right, clips[id].fade_bottom}.any();
 }
 
 // What a plane lets through, being without an edge.
@@ -92,19 +93,20 @@ constexpr uint32_t kLinksUnderPlane = 2;
 
 }  // namespace
 
-uint32_t GlassScene::push_child_clip(uint32_t parent, Rect r, Corners corners, float squircle_n, float rotation) {
+uint32_t GlassScene::push_child_clip(uint32_t parent, Rect r, Corners corners, float squircle_n, float rotation, ClipFade fade) {
     if (parent >= clips.size()) parent = 0;
     const Rect bounds = intersect(turned_bounds(r, rotation), clip_chains[parent].bounds);
     const uint32_t plane = clips[parent].plane;
 
-    if (corners.radius > kMinRoundedClipRadius || rotation != 0.0f) {
+    if (corners.radius > kMinRoundedClipRadius || rotation != 0.0f || fade.any()) {
         if (depth_under(parent) > kMaxClipChainDepth) {
             parent = push_stand_in(parent);
         }
-        // The corners belong to the layer's own rectangle, so it is kept whole and the chain
+        // The corners and the fades belong to the layer's own rectangle, so it is kept whole and the chain
         // does the cutting.
         const uint32_t id = static_cast<uint32_t>(clips.size());
-        clips.push_back({r.x, r.y, r.w, r.h, corners.radius, squircle_n, parent, rotation, corners.shrink, plane});
+        clips.push_back({r.x, r.y, r.w, r.h, corners.radius, squircle_n, parent, rotation, corners.shrink, plane,
+                         0.0f, 0.0f, fade.left, fade.top, fade.right, fade.bottom});
         clip_chains.push_back({bounds, depth_under(parent)});
         return id;
     }

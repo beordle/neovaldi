@@ -374,7 +374,7 @@
 
   "structs": [
     {
-      "name": "ClipRect", "role": "instance", "size": 48,
+      "name": "ClipRect", "role": "instance", "size": 64,
       "fields": [
         { "name": "rect", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
         { "name": "radius", "type": "f32" },
@@ -384,7 +384,8 @@
         { "name": "corners", "type": "u32" },
         { "name": "plane", "type": "u32" },
         { "name": "tilt_x", "type": "f32" },
-        { "name": "tilt_y", "type": "f32" }
+        { "name": "tilt_y", "type": "f32" },
+        { "name": "fade", "type": "vec4f", "cpp": ["fade_left", "fade_top", "fade_right", "fade_bottom"] }
       ]
     },
     {

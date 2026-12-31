@@ -911,7 +911,11 @@ FramePlanner::PixelRect FramePlanner::opaque_part(const GlassScene& scene, const
         if (id >= scene.clips.size()) return {};
         const ClipRect& clip = scene.clips[id];
         if (clip.plane != 0u || clip.rotation != 0.0f) return {};
+        // Where a clip fades, it lets what is behind through.
+        const RectD whole{static_cast<double>(clip.x) + clip.fade_left, static_cast<double>(clip.y) + clip.fade_top,
+                          static_cast<double>(clip.w) - clip.fade_left - clip.fade_right, static_cast<double>(clip.h) - clip.fade_top - clip.fade_bottom};
         cut(rect_of<RectD>(clip), clip.radius, clip.squircle_n);
+        cut(whole, 0.0f, clip.squircle_n);
     }
     if (!(x1 > x0 && y1 > y0)) return {};
     return {static_cast<uint32_t>(x0), static_cast<uint32_t>(y0), static_cast<uint32_t>(x1), static_cast<uint32_t>(y1), true};

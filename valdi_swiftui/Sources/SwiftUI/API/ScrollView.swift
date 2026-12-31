@@ -91,7 +91,7 @@ private struct Scroller<Content: View>: ContainerView {
                 whole = CGRect(x: whole.minX, y: safe.outer.minY, width: whole.width, height: whole.maxY - safe.outer.minY)
                 above = safe.above
                 // A title does not scroll away from above a bar of the app's that stays.
-                if let bar = pass.underBar, !bar.isTaken, above == 0 { under = bar }
+                if let bar = pass.underBar, !bar.isTaken, !bar.isPainted, above == 0 { under = bar }
             }
             if axes.contains(.horizontal) {
                 let left = frame.minX <= safe.inner.minX + 0.5 ? min(frame.minX, safe.outer.minX) : frame.minX
@@ -153,10 +153,12 @@ private struct Scroller<Content: View>: ContainerView {
         if settings.isClipDisabled { attributes["slowClipping"] = .bool(false) }
         if settings.keyboard == .immediately || settings.keyboard == .interactively { attributes["dismissKeyboardOnDrag"] = .bool(true) }
         if isPaged(settings) { attributes["pagingEnabled"] = .bool(true) }
-        // What goes under the bar fades out below its words.
+        // What goes under the bar fades out below its words; without a bar, towards the edge of the window.
         if covered > 1, under != nil || pass.underBar == nil || above > 0, !settings.isClipDisabled, settings.topEdge != .hidden {
             if settings.topEdge == .hard { pass.underBar?.isHard = true } else {
-                attributes["fadingEdgeLength"] = .number(Double(covered))
+                let fade = min(under?.fade ?? covered, covered)
+                attributes["fadingEdgeLength"] = .number(Double(fade))
+                if covered > fade { attributes["fadingEdgeStartInset"] = .number(Double(covered - fade)) }
                 attributes["fadingEdgeEnd"] = .bool(false)
             }
         }

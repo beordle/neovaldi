@@ -3592,6 +3592,28 @@ TEST(FramePlan, ThePageBehindASheetIsNotDrawn) {
     EXPECT_EQ(planOf(pageWithBars(200.0f, 1.0f)).size(), all.size());
 }
 
+// What lies under the side of a cover that fades is seen through it.
+TEST(FramePlan, ACoverHidesNothingWhereItFades) {
+    const auto draws = [](float fade) {
+        GlassScene s = emptyScene();
+        s.active_layer = CompositorLayer::Content;
+        s.push_quad(quadAt(20, 120, 100, 30));
+        s.push_shadow({}); // Another batch, or one step would draw both.
+        QuadInstance cover = quadAt(0, 0, s.viewport_w, s.viewport_h);
+        cover.fill_a = cover.fill2_a = 1.0f;
+        cover.clip_id = s.push_child_clip(0, {0, 100, s.viewport_w, s.viewport_h - 100}, {}, 4.0f, 0.0f, {0, fade, 0, 0});
+        s.push_quad(cover);
+        FramePlanner planner;
+        const auto& steps = planner.plan(s, {});
+        return std::count_if(steps.begin(), steps.end(), [&s](const FramePlanStep& step) {
+            return step.kind == static_cast<uint32_t>(FrameStepKind::DrawBatch) && s.batches[step.batch].kind == BatchKind::Quad;
+        });
+    };
+    EXPECT_EQ(draws(0), 1);
+    EXPECT_EQ(draws(10), 1);
+    EXPECT_EQ(draws(40), 2);
+}
+
 // Glass at the top and at the bottom do not make what is between them be captured.
 TEST(FramePlan, GlassFarApartIsCapturedForApart) {
     const auto captured = [](const GlassScene& s, FramePlanner& planner) {

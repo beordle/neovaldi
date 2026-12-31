@@ -25,6 +25,23 @@ import Testing
         #expect(screen.texts.contains("Saved"))
         #expect(screen.backend.created == 0)
     }
+    /// What scrolls under a bar is gone where the words of the bar are, and fades below them. One that is painted hides it by itself.
+    @Test func whatScrollsUnderABarIsNotSeenBehindItsTitle() {
+        struct Page: View {
+            let mode: NavigationBarItem.TitleDisplayMode, painted: Visibility
+            var body: some View {
+                NavigationStack { ScrollView { Color.red.frame(height: 2000) }.navigationTitle("Title").navigationBarTitleDisplayMode(mode).toolbarBackground(painted, for: .navigationBar) }
+            }
+        }
+        for mode in [NavigationBarItem.TitleDisplayMode.inline, .large] {
+            let screen = Screen(CGSize(width: 400, height: 800)) { Page(mode: mode, painted: .automatic) }, scroll = screen.all.first { $0.name == "scroll" }!
+            let inset = scroll.attributes["fadingEdgeStartInset"] as? Double ?? 0, length = scroll.attributes["fadingEdgeLength"] as? Double ?? 0
+            // The title is 22 high in the middle of a row of 44, and the bar ends at 54.
+            #expect(inset == 33 && length == 21)
+        }
+        let painted = Screen(CGSize(width: 400, height: 800)) { Page(mode: .inline, painted: .visible) }
+        #expect(painted.all.first { $0.name == "scroll" }!.attributes["fadingEdgeLength"] == nil)
+    }
     @Test func aLargeTitleHasALineOfItsOwn() {
         let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { Color.red.navigationTitle("Title") } }
         #expect(screen.boxes(.red)[0].minY == 106)

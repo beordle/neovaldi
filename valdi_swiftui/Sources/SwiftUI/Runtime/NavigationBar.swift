@@ -6,11 +6,15 @@ import Foundation
     let title: CGFloat
     let drawTitle: (CGRect, inout RenderPass) -> Void
     let scrolled: ((CGFloat) -> Void)?
+    /// How high the room below the words of the bar is: there what goes under it fades, and is gone where the words are.
+    let fade: CGFloat
+    /// The bar has a background of its own, and covers what is under it by itself.
+    let isPainted: Bool
     var isTaken = false
     /// The bar gets a background of its own, instead of what is under it fading out.
     var isHard = false
-    init(title: CGFloat, drawTitle: @escaping (CGRect, inout RenderPass) -> Void, scrolled: ((CGFloat) -> Void)?) {
-        (self.title, self.drawTitle, self.scrolled) = (title, drawTitle, scrolled)
+    init(title: CGFloat, fade: CGFloat, isPainted: Bool, drawTitle: @escaping (CGRect, inout RenderPass) -> Void, scrolled: ((CGFloat) -> Void)?) {
+        (self.title, self.fade, self.isPainted, self.drawTitle, self.scrolled) = (title, fade, isPainted, drawTitle, scrolled)
     }
 }
 
@@ -156,6 +160,10 @@ import Foundation
     }
     private var hasLowSearch: Bool { searchPlace == .bottom && !(graph.isEditingText && !graph.isEditingSearch) }
     var bottom: CGFloat { hasLowSearch ? row + max(traits.search!.height - SearchTraits.height, 0) + 8 : low.isEmpty ? 0 : row }
+    /// How much of the row its title takes: one line, or all of it where there is more.
+    private var wordsHeight: CGFloat {
+        traits.subtitle == nil && entries(.middle, .title, .subtitle).isEmpty && searchPlace != .middle && mode != .inlineLarge ? 22 : row
+    }
     private func glass(_ environment: EnvironmentValues) -> GlassPaint {
         guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { fatalError("Glass is glass") }
         return glass
@@ -169,8 +177,8 @@ import Foundation
         state.container.size = room.size
         pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
         // With a background of its own the bar is no place to go on under.
-        let look = traits.looks[.navigation] ?? BarLook(), isOpen = top > 0 && look.paint(in: environment) == nil
-        let under = isOpen ? UnderBar(title: titleHeight, drawTitle: { drawTitleRoom(in: $0, &$1) }, scrolled: isLarge && !isOnlySearch ? { collapse($0) } : nil) : nil
+        let look = traits.looks[.navigation] ?? BarLook(), isPainted = look.paint(in: environment) != nil
+        let under = top > 0 ? UnderBar(title: titleHeight, fade: below + (row - wordsHeight) / 2, isPainted: isPainted, drawTitle: { drawTitleRoom(in: $0, &$1) }, scrolled: isLarge && !isOnlySearch ? { collapse($0) } : nil) : nil
         pass.underBar = under
         page.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
         pass.underBar = nil

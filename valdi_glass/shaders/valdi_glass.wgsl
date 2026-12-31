@@ -194,6 +194,7 @@ struct ClipRect {
     plane: u32,
     tilt_x: f32,
     tilt_y: f32,
+    fade: vec4<f32>,
 };
 
 // valdi_glass::kMaxClipChainDepth (MaxClipChainDepth in abi/scene_abi.json).
@@ -684,6 +685,14 @@ fn tilt_stretch(plane: ClipRect, w: f32) -> f32 {
     return w / max(sqrt(max(1.0 - sn * sn, 0.0)), 0.17);
 }
 
+// How much of what is `at` from the upper left corner of a clip is left where it fades towards its sides.
+fn clip_fade(cr: ClipRect, at: vec2<f32>) -> f32 {
+    if (all(cr.fade == vec4<f32>(0.0))) { return 1.0; }
+    let nearer = min(at / max(cr.fade.xy, vec2<f32>(1e-3)), (cr.rect.zw - at) / max(cr.fade.zw, vec2<f32>(1e-3)));
+    let left = clamp(nearer, vec2<f32>(0.0), vec2<f32>(1.0));
+    return left.x * left.y;
+}
+
 // How much of a pixel at `pt` one clip of a chain lets through. `aa_half` is half the width of
 // the rounded edge, in points; the straight sides cut hard.
 fn clip_rect_coverage(cr: ClipRect, pt: vec2<f32>, aa_half: f32) -> f32 {
@@ -692,14 +701,16 @@ fn clip_rect_coverage(cr: ClipRect, pt: vec2<f32>, aa_half: f32) -> f32 {
         // The clip of a turned layer. No side of it runs along the pixels, so all of it is smoothed.
         let hs = cl.zw * 0.5;
         let turned_pt = rot2(pt - (cl.xy + hs), -cr.rotation);
-        return 1.0 - smoothstep(-aa_half, aa_half, sd_box_grad(turned_pt, hs, cr.radius, cr.corners, max(cr.squircle_n, 2.0)).x);
+        let edge = 1.0 - smoothstep(-aa_half, aa_half, sd_box_grad(turned_pt, hs, cr.radius, cr.corners, max(cr.squircle_n, 2.0)).x);
+        return edge * clip_fade(cr, turned_pt + hs);
     }
     if (pt.x < cl.x || pt.y < cl.y || pt.x > cl.x + cl.z || pt.y > cl.y + cl.w) { return 0.0; }
-    if (cr.radius <= 0.5) { return 1.0; }
+    let faded = clip_fade(cr, pt - cl.xy);
+    if (cr.radius <= 0.5) { return faded; }
     let ch = cl.zw * 0.5;
     let cp = pt - (cl.xy + ch);
     let cd = sd_box_grad(cp, ch, cr.radius, cr.corners, max(cr.squircle_n, 2.0)).x;
-    return 1.0 - smoothstep(-aa_half, aa_half, cd);
+    return faded * (1.0 - smoothstep(-aa_half, aa_half, cd));
 }
 // @common-end
 
@@ -2846,7 +2857,7 @@ fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
 }
 
 // The rectangle every clip of a chain contains (`outer`), and that rectangle pulled in past each
-// clip's rounded corners (`inner`), where no clip of the chain cuts anything. Both are
+// clip's rounded corners and fades (`inner`), where no clip of the chain cuts anything. Both are
 // xy = min, zw = max.
 struct ClipChainBox {
     outer: vec4<f32>,
@@ -2877,7 +2888,7 @@ fn clip_chain_box(clip_id: u32) -> ClipChainBox {
             pad = reach;
         }
         box.outer = vec4<f32>(max(box.outer.xy, lo), min(box.outer.zw, hi));
-        box.inner = vec4<f32>(max(box.inner.xy, lo + pad), min(box.inner.zw, hi - pad));
+        box.inner = vec4<f32>(max(box.inner.xy, lo + pad + cr.fade.xy), min(box.inner.zw, hi - pad - cr.fade.zw));
         id = cr.parent;
     }
     return box;

@@ -542,8 +542,8 @@ export const SceneHeader = Object.freeze({
 // The instance arrays, as the scene builder fills them and the shader reads them.
 
 export const ClipRect = Object.freeze({
-  BYTES: 48,
-  WORDS: 12,
+  BYTES: 64,
+  WORDS: 16,
   X: 0,
   Y: 1,
   W: 2,
@@ -556,6 +556,10 @@ export const ClipRect = Object.freeze({
   PLANE: 9,
   TILT_X: 10,
   TILT_Y: 11,
+  FADE_LEFT: 12,
+  FADE_TOP: 13,
+  FADE_RIGHT: 14,
+  FADE_BOTTOM: 15,
 });
 export const QuadInstance = Object.freeze({
   BYTES: 96,

@@ -89,6 +89,20 @@ public:
     void setFadingEdgeLength(Scalar length);
     void setFadingEdgeStart(bool enabled);
     void setFadingEdgeEnd(bool enabled);
+    /**
+     How much of the start is hidden whole before the fading edge begins: what a bar with words lies over.
+     */
+    void setFadingEdgeStartInset(Scalar inset);
+
+    /**
+     The edges as the content stands: at its start or its end there is nothing to fade.
+     */
+    struct FadingEdges {
+        Scalar hidden = 0;
+        Scalar leading = 0;
+        Scalar trailing = 0;
+    };
+    FadingEdges getFadingEdges() const;
 
     void setPagingEnabled(bool pagingEnabled);
 
@@ -148,6 +162,7 @@ private:
 
     Ref<ScrollLayerFadingEdgesMaskLayer> _fadingEdgesMaskLayer;
     Scalar _fadingEdgeLength = 0;
+    Scalar _fadingEdgeStartInset = 0;
     bool _fadingEdgeStartEnabled = true;
     bool _fadingEdgeEndEnabled = true;
 
