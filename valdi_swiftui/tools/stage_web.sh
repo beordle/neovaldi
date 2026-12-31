@@ -5,6 +5,7 @@
 #
 #   PACKAGE_PATH    the package that has the product, this one if not given
 #   APP_FILES       a folder with what the app finds in its bundle
+#   MAP_SOURCE      where the app's maps come from, as the page's `neovaldi-map` has it; OpenFreeMap if not given
 set -euo pipefail
 out=${1:?directory}
 product=${2:-Demo}
@@ -25,11 +26,14 @@ mkdir -p "$out/licenses"
 cp -RL "$here/licenses/." "$out/licenses/"
 cp "$(find -L "$scratch" -path '*elease*' -name "$product.wasm" -print -quit)" "$out/app.wasm"
 fill() { # <name of the meta element> <content>
-    sed -i.orig "s|<meta name=\"$1\" content=\"\" />|<meta name=\"$1\" content=\"$2\" />|" "$out/index.html"
+    sed -i.orig "s|<meta name=\"$1\" content=\"\" />|<meta name=\"$1\" content=\"${2//&/\\&}\" />|" "$out/index.html"
     rm "$out/index.html.orig"
-    grep -q "content=\"$2\"" "$out/index.html"
+    grep -qF "content=\"$2\"" "$out/index.html"
 }
 fill neovaldi-app ./app.wasm
+if [ -n "${MAP_SOURCE:-}" ]; then fill neovaldi-map "$MAP_SOURCE"; fi
+# The renderer of maps, for an app that has some: it says how their buildings are to look.
+if grep -aq 'hasHighBuildings' "$out/app.wasm"; then cp "$out/maplibre/LICENSE.txt" "$out/licenses/MapLibre.txt"; else rm -rf "${out:?}/maplibre"; fi
 rm -rf "${out:?}/app-files"
 if [ -n "${APP_FILES:-}" ]; then
     cp -RL "$APP_FILES" "$out/app-files"
