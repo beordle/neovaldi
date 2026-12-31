@@ -18,6 +18,7 @@ import { Connection, Device, Site } from './page_device.mjs';
 import { Documents } from './page_documents.mjs';
 import { Edges } from './page_edges.mjs';
 import { FileExchange } from './page_exchange.mjs';
+import { Fonts } from './page_fonts.mjs';
 import { MemoryFiles } from './page_files.mjs';
 import { Locations } from './page_location.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
@@ -250,7 +251,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     const said = values === undefined || values === null ? '' : JSON.stringify(values);
     give(said, (at, size) => give(content ?? '', (from, length) => app.swiftui_service_answer(call, kind, at, size, from, length, picture, ...pictures.size(picture))));
   }, pictures, {
-    camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), edges: new Edges(), files: exchange,
+    camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), edges: new Edges(), files: exchange, fonts: new Fonts(),
     location: new Locations(motions), motion: new Motion(motions), notifications: new Notifications(files, sound), photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
     player: new Players(files, pictures, sound), recorder: new Recorders(files, access), site: new Site(), sound, speech: new Speech(sound), video: new Videos(pictures),
   });

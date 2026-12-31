@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "CoreGraphics", targets: ["CoreGraphics"]),
         .library(name: "Spatial", targets: ["Spatial"]),
         .library(name: "UIKit", targets: ["UIKit"]),
+        .library(name: "CoreText", targets: ["CoreText"]),
         .library(name: "SceneKit", targets: ["SceneKit"]),
         .library(name: "Charts", targets: ["Charts"]),
         .library(name: "HostServices", targets: ["HostServices"]),
@@ -65,6 +66,8 @@ let package = Package(
         // Views with recognizers, for what an app shows by `UIViewRepresentable`; and what the host draws meshes with.
         .target(name: "UIKit", dependencies: ["CoreGraphics", "CoreTransferable", "CPictures", "HostServices",
                                               .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Lines, glyphs and their outlines, out of the files of the page's own fonts.
+        .target(name: "CoreText", dependencies: ["CoreGraphics", "HostServices", "UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Scenes of nodes in three dimensions.
         .target(name: "SceneKit", dependencies: ["UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Runs in the compiler: `@Entry`, `#Preview` and `@Previewable`.
@@ -104,7 +107,7 @@ let package = Package(
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Common layouts, drawn by Apple's SwiftUI as well to compare the two (apple_reference/).
         .target(name: "Specimens", dependencies: ["SwiftUI", "Charts"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Charts", "Specimens", "PhotosUI", "AVFoundation", "AVKit", "QuickLook", "CoreLocation", "CoreMotion", "Network", "SafariServices", "StoreKit", "UserNotifications"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit", "Charts", "CoreText", "Specimens", "PhotosUI", "AVFoundation", "AVKit", "QuickLook", "CoreLocation", "CoreMotion", "Network", "SafariServices", "StoreKit", "UserNotifications"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // UI tests of an app on its web page, where Apple's XCUITest does not exist. Runs beside the browser, not in it.
         .target(name: "XCUITest", swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "XCUITestTests", dependencies: ["XCUITest"], swiftSettings: [.swiftLanguageMode(.v5)]),
@@ -112,6 +115,7 @@ let package = Package(
         .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "PhotosUI", "AVKit", "QuickLook", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "ChartsTests", dependencies: ["Charts", "SceneKit", "SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "AVKit", "CoreLocation", "CoreMotion", "HostServices", "Network", "SafariServices", "Spatial", "StoreKit", "UserNotifications", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "CoreTextTests", dependencies: ["CoreGraphics", "CoreText", "HostServices", "UIKit"], exclude: ["reference.json"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )
