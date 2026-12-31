@@ -94,6 +94,8 @@ struct Element {
     var details = SpokenDetails()
     /// Asked about each key while the focus is in here.
     var hearsKey: ((KeyPress) -> KeyPress.Result)?
+    /// Told of a wheel that turns over it, by where in the window and how far.
+    var hearsWheel: ((CGPoint, CGSize) -> Void)?
     /// Whether something lies over it that keeps everything from it.
     var isBehind = false
     /// The symbol it draws, which names a control that shows nothing else.

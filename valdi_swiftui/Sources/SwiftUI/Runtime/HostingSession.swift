@@ -307,6 +307,7 @@ import Foundation
     /// one before: which of those around it has left too is known when nothing else came.
     private var hovered: Set<UInt32> = []
     private var exit: ElementEvent?
+    var wheelHearer: ((CGPoint, CGSize) -> Void)? { tree.wheelHearer(among: hovered) }
     private func hover(_ element: UInt32, _ event: ElementEvent) {
         guard (event.fields["hovered"] as? NSNumber)?.boolValue == true else {
             exit = event
