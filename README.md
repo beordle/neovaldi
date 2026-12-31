@@ -34,7 +34,7 @@ NeoValdi 是建立在 [Valdi](./README_VALDI_UPSTREAM.md) 声明式 TypeScript/T
 ### 1. 七大物理光学原语（单一真源 `valdi_glass/shaders/valdi_glass.wgsl`）
 - **`LiquidGlass`（超椭圆折射玻璃 + 5 档物理材质基因）**：连续 $L^n$ 超椭圆解析梯度 SDF、双斜面 7-tap 光谱色散、透射着色阴影、环境色染边高光，内置 `liquid`（水滴弧面）、`crystal`（折面水晶）、`opal`（磨砂蛋白石）、`acrylic`（精密亚克力）、`vinyl`（哑光 PBT 键帽）。
 - **`LiquidGlassGroup`（`merge_group` 水滴平滑融合）**：基于紧支集 `smin_cubic_grad` 的多胶囊液态粘连与拉断动效（灵动横幅、浮动底栏）。
-- **`VariableBlur`（渐进式边缘模糊）**：沿任意渐变轴连续采样 4 级 Kawase 模糊金字塔的顶栏/底栏滚入柔化。
+- **`VariableBlur`（渐进式边缘模糊）**：沿任意渐变轴连续采样 4 级 Kawase 模糊金字塔，柔化滚到顶栏后面的内容。
 - **`JfaGlass`（Jump Flooding Algorithm 任意轮廓玻璃）**：7 步 GPU JFA 生成任意非矩形符号/图标距离场并驱动实时折射与高光。
 - **`MeshGradient`（3×3 双三次流体网格壁纸）**：1/4 分辨率快速求值 + 硬件线性上采样，主题切换后永久驻留 `rt_bg_mip_`。
 - **`ExternalTexture`（原生纹理零拷贝夹心）**：支持 Android `AHardwareBuffer` / Apple `IOSurface` 视频、相机、地图图层直接垫入液态玻璃下方参与实时折射。

@@ -97,6 +97,9 @@ import Testing
         check("a bar of the app's below a toolbar", top: 104, bottom: 74) {
             NavigationStack { page().navigationTitle("Title").toolbar { ToolbarItem(placement: .bottomBar) { Button("low") {} } } }.safeAreaBar(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) }
         }
+        check("a bar of the app's around tabs with something over them", top: 50, bottom: 74) {
+            TabView { page().tabItem { Text("one") } }.tabViewBottomAccessory { Text("playing") }.safeAreaBar(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) }
+        }
         check("an inset at the bottom", top: 50) { page().safeAreaInset(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) } }
         check("tabs", top: 50) { TabView { page().tabItem { Text("one") } } }
         check("tabs above a browser's bars", top: 50, covered: 160) { TabView { page().tabItem { Text("one") } } }
