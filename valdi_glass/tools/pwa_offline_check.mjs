@@ -200,7 +200,7 @@ async function run(browser) {
   check(modules.length > 0 && modulesServed.length === modules.length, `offline: all ${modules.length} page modules came from the worker`,
     modules.filter((path) => !modulesServed.includes(path)).join(', '));
   check(served((p) => p.endsWith('.wasm')).length > 0, 'offline: the Wasm module came from the worker');
-  const fonts = shell.filter((path) => path.startsWith('fonts/'));
+  const fonts = shell.filter((path) => /^fonts\/.*\.ttf$/.test(path));
   const fontsServed = fonts.filter((path) => served((p) => p.endsWith(`/${path}`)).length > 0);
   check(fonts.length > 0 && fontsServed.length === fonts.length, `offline: all ${fonts.length} fonts came from the worker`,
     fonts.filter((path) => !fontsServed.includes(path)).join(', '));

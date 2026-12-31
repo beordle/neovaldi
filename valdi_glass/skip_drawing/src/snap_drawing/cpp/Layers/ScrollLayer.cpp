@@ -518,28 +518,32 @@ void ScrollLayer::setFadingEdgeEnd(bool enabled) {
     updateEdgeGradient();
 }
 
+ScrollLayer::FadingEdges ScrollLayer::getFadingEdges() const {
+    FadingEdges edges;
+    if (_fadingEdgeLength <= 0) {
+        return edges;
+    }
+    const auto offset = getContentOffset();
+    const auto frame = getFrame();
+    const Scalar before = _horizontal ? offset.x : offset.y;
+    const Scalar after = (_horizontal ? _contentSize.width - frame.width() : _contentSize.height - frame.height()) - before;
+    if (_fadingEdgeStartEnabled) {
+        edges.leading = std::clamp<Scalar>(before, 0, _fadingEdgeLength);
+    }
+    if (_fadingEdgeEndEnabled) {
+        edges.trailing = std::clamp<Scalar>(after, 0, _fadingEdgeLength);
+    }
+    return edges;
+}
+
 void ScrollLayer::updateEdgeGradient() {
     if (_fadingEdgeLength <= 0) {
         return;
     }
-    auto offset = getContentOffset();
-    auto frame = getFrame();
-    auto bounds = Rect::makeXYWH(0, 0, frame.width(), frame.height());
-    if (_horizontal) {
-        auto leadingEdgeLength = _fadingEdgeStartEnabled ? std::clamp<Scalar>(offset.x, 0, _fadingEdgeLength) : 0;
-        auto trailingEdgeLength =
-            _fadingEdgeEndEnabled ?
-                std::clamp<Scalar>(_contentSize.width - bounds.width() - offset.x, 0, _fadingEdgeLength) :
-                0;
-        _fadingEdgesMaskLayer->configure(_horizontal, bounds, leadingEdgeLength, trailingEdgeLength);
-    } else {
-        auto leadingEdgeLength = _fadingEdgeStartEnabled ? std::clamp<Scalar>(offset.y, 0, _fadingEdgeLength) : 0;
-        auto trailingEdgeLength =
-            _fadingEdgeEndEnabled ?
-                std::clamp<Scalar>(_contentSize.height - bounds.height() - offset.y, 0, _fadingEdgeLength) :
-                0;
-        _fadingEdgesMaskLayer->configure(_horizontal, bounds, leadingEdgeLength, trailingEdgeLength);
-    }
+    const auto edges = getFadingEdges();
+    const auto frame = getFrame();
+    _fadingEdgesMaskLayer->configure(
+        _horizontal, Rect::makeXYWH(0, 0, frame.width(), frame.height()), edges.leading, edges.trailing);
 }
 
 bool ScrollLayer::prepareForReuse() {

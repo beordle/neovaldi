@@ -149,12 +149,13 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V>, Hosts
     private unowned let node: _ViewNode
     private let view: UIView
     private let size: (ProposedViewSize) -> CGSize?
-    private let dispatcher = _TouchDispatcher()
+    private let dispatcher = _TouchDispatcher(), place = GeometryPlace()
     /// While it is laid out and drawn, what the views change of each other is seen at once.
     private var isShowing = false
     init(_ node: _ViewNode, _ view: UIView, size: @escaping (ProposedViewSize) -> CGSize?) {
         (self.node, self.view, self.size) = (node, view, size)
         super.init(node.graph)
+        view._windowPlace = { [place] in MainActor.assumeIsolated { place.frame(in: .global).origin } }
         view._onChange = { [weak self] in
             guard let self else { return }
             guard isShowing || isUpdating else { return graph.liveLayoutChanged() }
@@ -234,8 +235,7 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V>, Hosts
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         showing {
             tellOfType()
-            let window = pass.place(of: frame).now.frame
-            view._originInWindow = window.origin
+            place.move(to: frame, pass)
             if let safe = pass.safeArea {
                 // As far as it reaches beside the safe area.
                 let isMirrored = node.environment.layoutDirection == .rightToLeft

@@ -1,4 +1,5 @@
 import Foundation
+import FoundationAdditions
 
 #if !canImport(Darwin)
 /// What an object can be written as when it is given away.
@@ -214,23 +215,4 @@ open class NSItemProvider: NSObject, @unchecked Sendable {
     }
 }
 extension Result { fileprivate var error: Failure? { if case .failure(let error) = self { error } else { nil } } }
-#endif
-
-#if os(WASI)
-/// How far something has come. Foundation has none on a web page.
-open class Progress: @unchecked Sendable {
-    open var totalUnitCount: Int64
-    open var completedUnitCount: Int64 = 0
-    open var fractionCompleted: Double { totalUnitCount > 0 ? Double(completedUnitCount) / Double(totalUnitCount) : 0 }
-    open var isFinished: Bool { totalUnitCount > 0 && completedUnitCount >= totalUnitCount }
-    open private(set) var isCancelled = false
-    /// Called when somebody wants it to stop.
-    open var cancellationHandler: (@Sendable () -> Void)?
-    open func cancel() {
-        guard !isCancelled else { return }
-        isCancelled = true
-        cancellationHandler?()
-    }
-    public init(totalUnitCount unitCount: Int64) { totalUnitCount = unitCount }
-}
 #endif

@@ -26,11 +26,13 @@ public:
 
     void setAsLinear(std::vector<Scalar>&& locations,
                      std::vector<Color>&& colors,
-                     LinearGradientOrientation orientation);
-    /** Outwards from the center, or around it from an angle; see RadialGradient. */
+                     LinearGradientOrientation orientation,
+                     GradientInterpolation interpolation = GradientInterpolation::Encoded);
+    /** Outwards from the center, or around it; see RadialGradient. */
     void setAsRadial(std::vector<Scalar>&& locations,
                      std::vector<Color>&& colors,
-                     std::optional<Scalar> sweepStart = std::nullopt);
+                     std::optional<GradientSweep> sweep = std::nullopt,
+                     GradientInterpolation interpolation = GradientInterpolation::Encoded);
 
     void clear();
     bool clearIfNeeded(GradientType type);

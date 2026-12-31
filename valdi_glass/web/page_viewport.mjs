@@ -6,7 +6,8 @@
 //                               updated in place, so other modules may keep a reference to it
 //     viewport.refresh()        reads the window again; true when w, h or dpr changed
 //     viewport.applyToCanvas()  sizes the canvas backing store to w × h × dpr
-//     viewport.readSafeArea()   { top, right, bottom, left } in points
+//     viewport.readSafeArea()   { top, right, bottom, left } in points, and how much of the bottom
+//                               is under the browser's toolbar (coveredBottom)
 //   followViewport(mod, viewport) -> { sync(), setEditing(editing) }
 //     tells the engine what covers the page, its safe area and the on-screen keyboard, and keeps
 //     the engine and the canvas at the window's size. What covers the page can only be the
@@ -73,7 +74,7 @@ export function createViewport(canvas, safeAreaProbe) {
   }
 
   // The engine draws edge to edge; it is told which edges system UI covers so content avoids them.
-  // `?safe=top,right,bottom,left` overrides the insets, to try a notched layout on a desktop.
+  // `?safe=top,right,bottom,left,coveredBottom` overrides the insets, to try a notched layout on a desktop.
   const safeAreaOverride = new URLSearchParams(location.search).get('safe');
 
   const viewport = {
@@ -90,8 +91,8 @@ export function createViewport(canvas, safeAreaProbe) {
     },
     readSafeArea() {
       if (safeAreaOverride) {
-        const [top = 0, right = 0, bottom = 0, left = 0] = safeAreaOverride.split(',').map(Number);
-        return { top, right, bottom, left };
+        const [top = 0, right = 0, bottom = 0, left = 0, coveredBottom = 0] = safeAreaOverride.split(',').map(Number);
+        return { top, right, bottom, left, coveredBottom };
       }
       const style = getComputedStyle(safeAreaProbe);
       return {
@@ -100,6 +101,7 @@ export function createViewport(canvas, safeAreaProbe) {
         // Content keeps a small gap above the browser toolbar rather than touching it.
         bottom: (parseFloat(style.paddingBottom) || 0) + (coveredBottom > 0 ? coveredBottom + 14 : 0),
         left: parseFloat(style.paddingLeft) || 0,
+        coveredBottom,
       };
     },
   };

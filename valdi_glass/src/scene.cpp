@@ -78,10 +78,11 @@ Rect intersect(const Rect& a, const Rect& b) {
 // Below this radius the shader tests a clip as a plain rectangle.
 constexpr float kMinRoundedClipRadius = 0.5f;
 
-// An upright rectangle without corners. Such clips intersect into one; any other keeps a link of
+// An upright rectangle without corners that cuts hard. Such clips intersect into one; any other keeps a link of
 // its own in the chain.
 bool is_plain_clip(const std::vector<ClipRect>& clips, uint32_t id) {
-    return clips[id].radius <= kMinRoundedClipRadius && clips[id].rotation == 0.0f && !is_plane(clips, id);
+    return clips[id].radius <= kMinRoundedClipRadius && clips[id].rotation == 0.0f && !is_plane(clips, id) &&
+           !ClipFade{clips[id].fade_left, clips[id].fade_top, clips[id].fade_right, clips[id].fade_bottom}.any();
 }
 
 // What a plane lets through, being without an edge.
@@ -92,19 +93,20 @@ constexpr uint32_t kLinksUnderPlane = 2;
 
 }  // namespace
 
-uint32_t GlassScene::push_child_clip(uint32_t parent, Rect r, Corners corners, float squircle_n, float rotation) {
+uint32_t GlassScene::push_child_clip(uint32_t parent, Rect r, Corners corners, float squircle_n, float rotation, ClipFade fade) {
     if (parent >= clips.size()) parent = 0;
     const Rect bounds = intersect(turned_bounds(r, rotation), clip_chains[parent].bounds);
     const uint32_t plane = clips[parent].plane;
 
-    if (corners.radius > kMinRoundedClipRadius || rotation != 0.0f) {
+    if (corners.radius > kMinRoundedClipRadius || rotation != 0.0f || fade.any()) {
         if (depth_under(parent) > kMaxClipChainDepth) {
             parent = push_stand_in(parent);
         }
-        // The corners belong to the layer's own rectangle, so it is kept whole and the chain
+        // The corners and the fades belong to the layer's own rectangle, so it is kept whole and the chain
         // does the cutting.
         const uint32_t id = static_cast<uint32_t>(clips.size());
-        clips.push_back({r.x, r.y, r.w, r.h, corners.radius, squircle_n, parent, rotation, corners.shrink, plane});
+        clips.push_back({r.x, r.y, r.w, r.h, corners.radius, squircle_n, parent, rotation, corners.shrink, plane,
+                         0.0f, 0.0f, fade.left, fade.top, fade.right, fade.bottom});
         clip_chains.push_back({bounds, depth_under(parent)});
         return id;
     }
@@ -812,6 +814,13 @@ Rgb from_oklab(Rgb lab) {
             std::max(-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s, -0.75f)};
 }
 
+// display_p3_to_srgb
+Rgb display_p3_to_srgb(Rgb c) {
+    return {1.2249401763f * c.r - 0.2249401763f * c.g,
+            1.0420569547f * c.g - 0.0420569547f * c.r,
+            1.0982736001f * c.b - 0.0196375546f * c.r - 0.0786360456f * c.g};
+}
+
 // mesh_fs at `u`, `v` of the gradient's rectangle, without its dither. `corners` are the
 // gradient's nine colours in OKLab.
 Rgb mesh_color(const MeshGradientInstance& mg, const Rgb corners[9], float u, float v) {
@@ -918,11 +927,21 @@ Rgb presented(ColorModel model, Rgb c) {
     if (model != ColorModel::Display) return {present_channel(c.r), present_channel(c.g), present_channel(c.b)};
     // present_display_srgb_fs: from Display P3.
     const auto shown = [](float v) { return std::clamp(srgb_encode(v), 0.0f, 1.0f); };
-    return {shown(1.2249401763f * c.r - 0.2249401763f * c.g), shown(-0.0420569547f * c.r + 1.0420569547f * c.g),
-            shown(-0.0196375546f * c.r - 0.0786360456f * c.g + 1.0982736001f * c.b)};
+    const Rgb s = display_p3_to_srgb(c);
+    return {shown(s.r), shown(s.g), shown(s.b)};
 }
 
 } // namespace
+
+Vec4 gradient_stop(GradientMixing mixing, ColorModel model, const Vec4& color) {
+    Rgb c{color.r, color.g, color.b};
+    if (mixing != GradientMixing::Encoded) {
+        const Vec4 light = srgb_to_linear(color.r, color.g, color.b);
+        c = {light.r, light.g, light.b};
+        if (mixing == GradientMixing::Oklab) c = to_oklab(model == ColorModel::Display ? display_p3_to_srgb(c) : c);
+    }
+    return {c.r * color.a, c.g * color.a, c.b * color.a, color.a};
+}
 
 SurfaceEdgeColors GlassScene::edge_colors() const {
     // The backdrop is smooth along an edge, so a few samples give its mean.

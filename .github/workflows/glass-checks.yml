@@ -2,52 +2,156 @@ name: Glass engine checks
 
 on:
   pull_request:
-    paths:
+    paths: &engine
       - "valdi_glass/**"
-      - "snap_drawing/src/**"
-      - "valdi/src/valdi/snap_drawing/**"
-      # The component library is type-checked and its specs are run against these as source.
-      - "src/valdi_modules/src/valdi/_configs/**"
-      - "src/valdi_modules/src/valdi/valdi_core/**"
-      - "src/valdi_modules/src/valdi/valdi_tsx/**"
-      - "src/valdi_modules/src/valdi/jasmine/**"
+      # The blur under a bar, whose numbers a spec of the kit compares with its own.
+      - "valdi_swiftui/Sources/SwiftUI/API/ScrollView.swift"
+      # What it is built from and by.
+      - "snap_drawing/**"
+      - "valdi/**"
+      - "valdi_core/**"
+      - "src/valdi_modules/**"
+      - "libs/**"
+      - "third-party/**"
+      - "compiler/**"
+      - "bzl/**"
+      - "bzlmod/**"
+      - "registry/**"
+      - "MODULE.bazel"
+      - ".bazelrc"
+      - ".bazelversion"
+      - "tools/ci/glass_*"
+      - ".github/actions/**"
       - ".github/workflows/glass-checks.yml"
   push:
     branches: [main]
-    paths:
-      - "valdi_glass/**"
-      - "snap_drawing/src/**"
-      - "valdi/src/valdi/snap_drawing/**"
-      # The component library is type-checked and its specs are run against these as source.
-      - "src/valdi_modules/src/valdi/_configs/**"
-      - "src/valdi_modules/src/valdi/valdi_core/**"
-      - "src/valdi_modules/src/valdi/valdi_tsx/**"
-      - "src/valdi_modules/src/valdi/jasmine/**"
+    paths: *engine
 
 concurrency:
   group: glass-checks-${{ github.ref }}
-  cancel-in-progress: true
+  # A build of main also leaves the cache that the next ones start from.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
+env:
+  # The one the committed shaders and the records of the native renderer were made with.
+  NAGA_VERSION: "31.0.1"
+
 jobs:
-  scene:
-    name: Scene unit tests
+  tests:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: engine, name: Engine tests }
+          - { part: kit, name: Component library in the runtime }
     # The pinned LLVM links with libxml2.so.2, which newer images do not have.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/bazel-cache-restore
+        with: { name: "glass-${{ matrix.part }}" }
+      - name: Run the tests
+        run: tools/ci/glass_engine_tests.sh ${{ matrix.part }}
+      - uses: ./.github/actions/bazel-cache-save
+        if: ${{ !cancelled() }}
+        with: { name: "glass-${{ matrix.part }}" }
+
+  web:
+    name: Web engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/bazel-cache-restore
+        with: { name: glass-web }
+      - name: Build the Wasm engine into valdi_glass/web/wasm
+        run: BAZEL=bazelisk valdi_glass/tools/build_wasm_webgpu.sh
+      - uses: ./.github/actions/bazel-cache-save
+        if: ${{ !cancelled() }}
+        with: { name: glass-web }
+      # What is deployed is the engine in the repository, not this one.
+      - name: Say whether the committed engine is this one
+        run: |
+          sha256sum valdi_glass/web/wasm/*
+          git diff --quiet -- valdi_glass/web/wasm ||
+            echo "::warning title=The committed engine is out of date::valdi_glass/web/wasm was not built from these sources. To deploy this engine, commit the files of the neovaldi-wasm artifact."
+      - uses: actions/upload-artifact@v7
+        with:
+          name: neovaldi-wasm
+          path: valdi_glass/web/wasm
+          retention-days: 14
+      - uses: ./.github/actions/page-checks-setup
+      - name: Check the page with this engine
+        run: tools/ci/glass_web_checks.sh
+
+  android:
+    name: Android app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/bazel-cache-restore
+        with: { name: glass-android }
+      - name: Install naga
+        run: cargo install naga-cli --version "$NAGA_VERSION" --locked
+      - name: Build the gallery's APK
+        run: BAZEL=bazelisk valdi_glass/android/build_official_valdi_apk.sh
+      - uses: ./.github/actions/bazel-cache-save
+        if: ${{ !cancelled() }}
+        with: { name: glass-android }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gallery-apk
+          path: valdi_glass/build/android_official/valdi-glass-official-android.apk
+          retention-days: 14
+
+  ios:
+    name: iOS framework
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/bazel-cache-restore
+        with: { name: glass-ios }
+      - name: Install naga
+        run: cargo install naga-cli --version "$NAGA_VERSION" --locked
+      - name: Build the gallery's framework
+        run: tools/ci/glass_ios.sh
+      - uses: ./.github/actions/bazel-cache-save
+        if: ${{ !cancelled() }}
+        with: { name: glass-ios }
+
+  native:
+    name: Native renderer against its records
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - name: Run scene tests
-        run: bazelisk test --test_output=errors //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass:text_atlas_test //valdi_glass:emoji_test //valdi_glass/host:host_types_test //valdi_glass/host:native_tree_test
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/page-checks-setup
+      - name: Install naga and the Vulkan headers
+        run: |
+          cargo install naga-cli --version "$NAGA_VERSION" --locked
+          sudo apt-get update && sudo apt-get install -y libvulkan-dev
+      - name: Draw the scenes and compare
+        run: tools/ci/glass_native_golden.sh "$RUNNER_TEMP/native_golden"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: native-golden
+          path: ${{ runner.temp }}/native_golden
+          retention-days: 7
 
   contract:
     name: Attribute and scene ABI contracts
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check TS attributes against the C++ binder
         run: node valdi_glass/tools/check_glass_attributes.mjs
       # The layout of the scene as C++ builds it, the shader declares it, the Web compositor
@@ -71,15 +175,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      # The TypeScript that valdi_glass/package-lock.json pins. Nothing else is installed.
+      - uses: actions/checkout@v7
+      # The TypeScript that valdi_glass/package-lock.json pins.
       - name: Install the pinned TypeScript
         working-directory: valdi_glass
         run: npm ci
       - name: Type-check glass_kit and valdi_tsx_app
         run: valdi_glass/tools/check_kit_types.sh
-      # The specs of the component library and of the gallery, in node. Bazel has them too, in
-      # //valdi_glass/glass_kit:test and //valdi_glass/valdi_tsx_app:test, which this workflow
-      # does not run.
+      # The specs of the component library and of the gallery, in node: an answer in seconds. The
+      # tests job runs them in the real runtime too.
       - name: Run the glass_kit and valdi_tsx_app specs
         run: valdi_glass/tools/run_kit_specs.sh
+      - name: Test the page's own modules
+        run: node --test valdi_glass/tools/page_*_test.mjs

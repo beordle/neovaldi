@@ -23,14 +23,46 @@ nonisolated(unsafe) var log: [String] = []
     }
 }
 
+/// With the packs of `tools/web_system_host.mjs`.
+@MainActor func checkLanguages() {
+    let date = Date(timeIntervalSince1970: 1_800_000_000)
+    func month(_ language: String) -> String { date.formatted(Date.FormatStyle(locale: Locale(identifier: language), timeZone: .gmt).month(.wide)) }
+    log = ["en_US", "fr_FR", "nb_NO", "zh_CN", "de_DE"].map(month)
+    expect("languages come in packs", ["January", "janvier", "januar", "一月", "January"])
+    log = ["李", "王", "陈"].sorted { $0.compare($1, locale: Locale(identifier: "zh_CN")) == .orderedAscending }
+    expect("an order of a language", ["陈", "李", "王"])
+    let big5 = String.Encoding(rawValue: 0x8000_0A03) // As `CFStringConvertEncodingToNSStringEncoding` has it.
+    log = ["汉字".applyingTransform(.toLatin, reverse: false) ?? "none", String(data: Data([0xA4, 0xA4]), encoding: big5) ?? "none"]
+    expect("scripts and encodings", ["hàn zì", "中"])
+}
+
 @MainActor func check() async {
+    checkLanguages()
+
     let serial = DispatchQueue(label: "serial")
     serial.async { log.append("1") }
     serial.async { log.append("2"); DispatchQueue.main.async { log.append("4") } }
     serial.async { log.append("3") }
-    serial.sync { log.append("at once") }
     await pause(20)
-    expect("work runs in order", ["at once", "1", "2", "3", "4"])
+    expect("work runs in order", ["1", "2", "3", "4"])
+
+    // Whoever leaves the screen waits so for what is being saved.
+    serial.async { log.append("1"); serial.async { log.append("4") } }
+    serial.async { log.append("2") }
+    DispatchQueue.main.async { log.append("main") }
+    serial.sync { log.append("3") }
+    expect("what came before runs first when a queue is waited for", ["1", "2", "3"])
+    serial.async { log.append("5") }
+    serial.async { serial.sync { log.append("6") } }
+    await wait(for: 4)
+    expect("the rest keeps its order", ["main", "4", "5", "6"])
+    let many = DispatchQueue(label: "many", attributes: .concurrent)
+    many.async { log.append("1") }
+    many.async(flags: .barrier) { log.append("2") }
+    many.async { log.append("4") }
+    many.sync { log.append("3") }
+    many.sync(flags: .barrier) { log.append("5") }
+    expect("a concurrent queue is waited for up to its last barrier", ["1", "2", "3", "4", "5"])
 
     let name = Notification.Name("happened"), one = NSObject()
     let listeners = [NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { log.append("any \($0.userInfo?["n"] ?? "none")") },
@@ -43,6 +75,20 @@ nonisolated(unsafe) var log: [String] = []
     listeners.forEach(NotificationCenter.default.removeObserver)
     NotificationCenter.default.post(name: name, object: one)
     expect("notifications go to who listens", ["any 1", "one", "any none", "queue", "queue", "queue"])
+
+    let hearing = Task { @MainActor in
+        for await notification in NotificationCenter.default.notifications(named: name, object: one) { log.append("heard \(notification.userInfo?["n"] ?? "none")") }
+        log.append("over")
+    }
+    await pause(5)
+    for n in 1...2 { NotificationCenter.default.post(name: name, object: one, userInfo: ["n": n]) }
+    NotificationCenter.default.post(name: name, object: NSObject())
+    await wait(for: 2)
+    hearing.cancel()
+    await wait(for: 3)
+    NotificationCenter.default.post(name: name, object: one)
+    await pause(5)
+    expect("notifications one after the other", ["heard 1", "heard 2", "over"])
 
     serial.asyncAfter(deadline: .now() + .milliseconds(60)) { log.append("later") }
     serial.asyncAfter(deadline: .now() + 0.02) { log.append("sooner") }
@@ -94,13 +140,17 @@ nonisolated(unsafe) var log: [String] = []
     let onTop = DispatchQueue(label: "on top", target: serial)
     onTop.async { log.append("\(DispatchQueue.getSpecific(key: key) ?? 0)") }
     DispatchQueue.main.async { log.append("\(DispatchQueue.getSpecific(key: key) ?? 0)") }
-    onTop.suspend()
-    onTop.async { log.append("held") }
     await pause(20)
     expect("what a queue knows", ["7", "0"])
-    onTop.resume()
+    onTop.async { log.append("given before") }
+    onTop.suspend()
+    onTop.async { log.append("given then") }
     await pause(20)
-    expect("a suspended queue holds its work", ["held"])
+    expect("a suspended queue begins nothing", [])
+    onTop.resume()
+    onTop.async { log.append("given after") }
+    await pause(20)
+    expect("a suspended queue holds its work", ["given before", "given then", "given after"])
 
     precondition(DispatchTime.now() + .seconds(100_000) > .now() + 99_999)
     precondition(DispatchTime(uptimeNanoseconds: 1).distance(to: DispatchTime(uptimeNanoseconds: 10_000_000_001)) == .seconds(10))

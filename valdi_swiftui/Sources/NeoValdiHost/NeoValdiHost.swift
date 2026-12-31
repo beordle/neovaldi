@@ -144,7 +144,7 @@ public func swiftuiPrepare() {
 
 /// Everything that is around the app is said here, where it may ask for it while it starts. `preferences` are those of `swiftui_set_preferences`.
 @_expose(wasm, "swiftui_start") @_cdecl("swiftui_start")
-public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float, _ dark: Int32, _ preferences: UInt32) -> Int32 {
+public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float, _ coveredBottom: Float, _ dark: Int32, _ preferences: UInt32) -> Int32 {
     MainActor.assumeIsolated {
         guard let root = AppRoot.current else { return 0 }
         UIDisplay._request = { Host.backend.requestUpdate() }
@@ -152,7 +152,7 @@ public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ top:
         UIDisplay._makeVideoDecoder = { NeoValdiVideoDecoder($0, $1, $2) }
         UIFeedbackGenerator._vibrate = { neovaldi_app_vibrate($0.map(Int32.init), Int32($0.count)) }
         UIWindow._endEditing = { neovaldi_app_end_editing() }
-        let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), displayScale: CGFloat(scale),
+        let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), coveredBottom: CGFloat(coveredBottom), displayScale: CGFloat(scale),
                                      colorScheme: dark != 0 ? .dark : .light, preferences: wishes(preferences), backend: Host.backend) { root.view }
         Host.session = session
         session.update()
@@ -181,11 +181,11 @@ public func swiftuiRendererWasReset() { MainActor.assumeIsolated { UIDisplay._re
 public func swiftuiRedraw() { MainActor.assumeIsolated { UIDisplay._redraw() } }
 
 @_expose(wasm, "swiftui_resize") @_cdecl("swiftui_resize")
-public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float) {
+public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float, _ coveredBottom: Float) {
     MainActor.assumeIsolated {
         Host.backend.forgetMeasures()
         UIDisplay._redraw()
-        Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), displayScale: CGFloat(scale))
+        Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), coveredBottom: CGFloat(coveredBottom), displayScale: CGFloat(scale))
     }
 }
 
@@ -208,6 +208,9 @@ private func wishes(_ preferences: UInt32) -> HostPreferences {
 @_expose(wasm, "swiftui_set_active") @_cdecl("swiftui_set_active")
 public func swiftuiSetActive(_ active: Int32) { MainActor.assumeIsolated { Host.session?.setActive(active != 0) } }
 
+/// Writes into their files what the app has set in its user defaults.
+@_expose(wasm, "swiftui_settle") @_cdecl("swiftui_settle")
+public func swiftuiSettle() { UserDefaults._writeAll() }
 
 @_expose(wasm, "swiftui_event") @_cdecl("swiftui_event")
 public func swiftuiEvent(_ element: UInt32, _ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ arguments: UnsafePointer<UInt8>, _ argumentsSize: Int32) {
@@ -222,6 +225,12 @@ public func swiftuiFocus(_ element: UInt32) { MainActor.assumeIsolated { Host.se
 /// A pointer that touches nothing is at this point of the window.
 @_expose(wasm, "swiftui_hover") @_cdecl("swiftui_hover")
 public func swiftuiHover(_ x: Double, _ y: Double) { MainActor.assumeIsolated { Host.session?.hover(at: CGPoint(x: x, y: y)) } }
+
+/// A wheel turned at this point of the window, by so much as it would scroll a page. 1 if that was for the app, and is to scroll nothing.
+@_expose(wasm, "swiftui_wheel") @_cdecl("swiftui_wheel")
+public func swiftuiWheel(_ x: Double, _ y: Double, _ across: Double, _ down: Double) -> Int32 {
+    MainActor.assumeIsolated { Host.session?.wheel(at: CGPoint(x: x, y: y), by: CGSize(width: across, height: down)) == true ? 1 : 0 }
+}
 
 /// Something is done to an element by its name: pressed 0, left 1, raised 2, lowered 3, its action number `index` 4, made larger or smaller 5, scrolled
 /// to an edge 6. 1 if the app has done it.

@@ -267,15 +267,15 @@ struct alignas(16) MeshGradientInstance {
     uint32_t clip_id;
 };
 
-// A box, or a mask of the glyph atlas (a glyph, a path), filled with a gradient. The colours are
-// sRGB, 0 to 1 and not premultiplied, and are mixed as such: what a design tool, CSS and Skia do.
+// A box, or a mask of the glyph atlas (a glyph, a path), filled with a gradient.
 struct alignas(16) GradientInstance {
     float x, y, w, h;
     float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f; // of the mask
     // In points from the top left of the box, before it is turned. Along a line: where it starts
-    // and where it ends. Radial: its centre, and its radii along x and y.
+    // and where it ends. Radial: its centre, and its radii along x and y. Conic: its centre, then
+    // where it starts, in turns from the left, and by how much y counts more than x for an angle.
     float line_x0, line_y0, line_x1, line_y1;
-    float stops[8][4];
+    float stops[8][4];                 // see set_gradient_stop
     float positions[2][4];             // 0 to 1, not decreasing
     float radius = 0.0f;               // with `corners`, of a box
     float squircle_n = 4.0f;
@@ -290,6 +290,20 @@ struct alignas(16) GradientInstance {
 };
 
 inline constexpr uint32_t kMaxGradientStops = 8;
+
+// A colour of a scene of `model`, not premultiplied, as what a gradient mixes: in the numbers of
+// `mixing`, and premultiplied. Colours are taken as they are, also those that sRGB does not have.
+Vec4 gradient_stop(GradientMixing mixing, ColorModel model, const Vec4& color);
+
+// Gives stop `index` a colour that gradient_stop() made for the mixing in the flags of `g`, or a
+// mixture of such.
+inline void set_gradient_stop(GradientInstance& g, uint32_t index, float position, const Vec4& color) {
+    g.positions[index / 4u][index % 4u] = position;
+    g.stops[index][0] = color.r;
+    g.stops[index][1] = color.g;
+    g.stops[index][2] = color.b;
+    g.stops[index][3] = color.a;
+}
 
 // A box filled by the shader of an effect package (valdi_glass/effects). The engine cuts it to its
 // corners and clips and fades it; the effect says only what colour a point of it is.
@@ -341,6 +355,14 @@ struct alignas(16) ClipRect {
     // The sines of the tilt (valdi_glass::Tilt). A link that is its own `plane` clips nothing: the
     // links under it are in the plane, the ones above it are not.
     float tilt_x = 0.0f, tilt_y = 0.0f;
+    // Over how many points inside each side what is drawn comes to be seen whole (ClipFade); 0 cuts hard.
+    float fade_left = 0.0f, fade_top = 0.0f, fade_right = 0.0f, fade_bottom = 0.0f;
+};
+
+// What scrolls out of a clip fades towards these sides of it instead of being cut there.
+struct ClipFade {
+    float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
+    bool any() const { return left > 0.0f || top > 0.0f || right > 0.0f || bottom > 0.0f; }
 };
 
 inline bool is_plane(const std::vector<ClipRect>& clips, uint32_t id) { return id != 0 && clips[id].plane == id; }
@@ -426,8 +448,8 @@ struct GlassScene {
     // that would grow past kMaxClipChainDepth keeps its nearest clips exact and replaces the
     // rest by their bounding rectangle, so far ancestors lose their rounded corners only.
     // `rotation` turns the rectangle about its centre; a turned clip dropped from a full chain is
-    // replaced by the box around it, as a rounded one is.
-    uint32_t push_child_clip(uint32_t parent, Rect r, Corners corners = {}, float squircle_n = 4.0f, float rotation = 0.0f);
+    // replaced by the box around it, as a rounded one is, and so is one with a `fade`.
+    uint32_t push_child_clip(uint32_t parent, Rect r, Corners corners = {}, float squircle_n = 4.0f, float rotation = 0.0f, ClipFade fade = {});
     // A clip nested in nothing but the viewport.
     uint32_t push_clip(Rect r, Corners corners = {}, float squircle_n = 4.0f) {
         return push_child_clip(0, r, corners, squircle_n);

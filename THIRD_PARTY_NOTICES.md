@@ -67,3 +67,9 @@ A program built with `valdi_swiftui` for the web contains these libraries of the
 | Swift standard library and runtime | https://github.com/swiftlang/swift | Apache License 2.0 with Runtime Library Exception (`Swift.txt`) |
 | Foundation | https://github.com/swiftlang/swift-foundation, https://github.com/swiftlang/swift-corelibs-foundation | Apache License 2.0 (`Foundation.txt`) |
 | ICU, which Foundation contains | https://github.com/swiftlang/swift-foundation-icu | Unicode License V3 and those of its data (`ICU.txt`) |
+
+The folder `valdi_glass/web/maplibre` contains the published build of MapLibre GL JS unchanged. Its license (BSD-3-Clause) and those of the packages that the build contains are kept beside it, and go out with every site that has a map.
+
+| Project | Source | What is used | Where |
+|---------|--------|--------------|-------|
+| MapLibre GL JS | https://github.com/maplibre/maplibre-gl-js | Drawing of the ground of maps | `valdi_glass/web/maplibre/` |

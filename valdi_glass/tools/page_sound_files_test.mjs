@@ -66,7 +66,7 @@ test('samples are in the file as they come, and an end is one', () => {
   assert.equal(file.size, head + 3);
   writer.end();
   writer.end();
-  assert.deepEqual([file.size, readSound(file.content).duration], [head + 4, 3 / 8000]);
+  assert.deepEqual([file.size, readSound(file.slice()).duration], [head + 4, 3 / 8000]);
 });
 
 test('frames of MPEG are counted, with titles before them', () => {

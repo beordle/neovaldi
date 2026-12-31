@@ -306,6 +306,7 @@ import QuickLook
             Pictures(model: model)
             Layered(model: model).frame(width: 60, height: 20)
             Arranged(model: model).frame(height: 90)
+            Mapped(model: model)
             PhotosPicker(selection: .constant([]), maxSelectionCount: model.choice + 1, matching: model.isWide ? .images : .videos) { Label(model.title, systemImage: model.isOpen ? "photo" : "camera") }
             PasteButton(payloadType: String.self) { _ in }.sensoryFeedback(.selection, trigger: model.choice).fileMover(isPresented: .constant(false), files: model.isOpen ? Model.files : []) { _ in }.disabled(model.isOpen)
             VideoPlayer(player: model.isWide ? model.player : nil) { if model.isOpen { Text(verbatim: model.title) } }.frame(height: model.isOpen ? 200 : 100)

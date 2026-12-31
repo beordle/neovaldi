@@ -65,9 +65,10 @@ public struct _Touches {
     public func require(toFail otherGestureRecognizer: UIGestureRecognizer) {
         others[ObjectIdentifier(otherGestureRecognizer)] = { [weak otherGestureRecognizer] in otherGestureRecognizer }
     }
-    /// In `view`, which is this recognizer's own or a view above it.
+    /// In `view`, which is this recognizer's own or a view above it, or in the window.
     open func location(in view: UIView?) -> CGPoint {
         var point = middle, place = self.view
+        if view == nil, let corner = place?._windowCorner { return CGPoint(x: point.x + corner.x, y: point.y + corner.y) }
         while let here = place, here !== view, here.superview != nil {
             point = CGPoint(x: point.x + here.frame.minX, y: point.y + here.frame.minY)
             place = here.superview

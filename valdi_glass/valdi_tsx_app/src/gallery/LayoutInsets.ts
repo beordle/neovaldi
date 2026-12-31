@@ -57,3 +57,15 @@ export function anchoredMenuBounds(insets: LayoutInsets, width: number, height: 
     side: PAGE_MARGIN + Math.max(insets.leftInset, insets.rightInset),
   };
 }
+
+/**
+ * A surface narrower than this gets the phone layout. The desktop layout spends 596 points on its
+ * sidebar, its fixed column and its gaps, and the column left over holds cards made for a phone,
+ * 361 points wide at the least: below 960 it would squeeze them.
+ */
+export const COMPACT_MAX_WIDTH = 960;
+
+/** Whether a surface this wide, in points, gets the phone layout; one of unknown width does not. */
+export function isCompactWidth(width: number | undefined): boolean {
+  return width !== undefined && width < COMPACT_MAX_WIDTH;
+}

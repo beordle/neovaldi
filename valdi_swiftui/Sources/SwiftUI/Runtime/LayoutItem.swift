@@ -111,8 +111,13 @@ import Foundation
 /// What is free of bars, corners and cameras, in what there is around it.
 struct SafeArea {
     var inner, outer: CGRect
-    /// How much of what lies above it is taken by what the app put there: what scrolls goes on behind that as it is, and fades out only below a bar.
+    /// How much of what lies above it is taken by what the app put there: a title does not scroll away from above that.
     var above: CGFloat = 0
+    /// The sides where what scrolls on behind them is blurred, and how far outside of `inner` that ends: between the two is what
+    /// the app put there without a bar, and what goes on behind that is seen as it is. Under a status bar and a navigation bar it always
+    /// is blurred, at the other sides only under a `safeAreaBar`, and nowhere under a bar that is painted. Under a tab bar, a toolbar and
+    /// a search field at the bottom it is not: on genuine iPhones what scrolls is sharp around their glass to the end of the window.
+    var blurs: [Edge: CGFloat] = [.top: 0]
 }
 
 /// What a scroll view tells what it scrolls, and hears from it. Places are in what is scrolled.
@@ -137,6 +142,8 @@ struct SafeArea {
     var edge: CGFloat?
     /// The offsets, along the way that it scrolls, at which something is laid out in another way.
     var turns: [CGFloat] = []
+    /// And those across it.
+    var sideTurns: [CGFloat] = []
     /// Those that it comes to rest at, where some view says so.
     var targets: [AnyHashable] = []
     /// How many views with an identity the one being drawn lies in, within the layout whose views are targets.

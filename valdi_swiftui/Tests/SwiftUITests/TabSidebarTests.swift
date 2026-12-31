@@ -68,6 +68,56 @@ import Testing
         let screen = Screen(Self.phone) { Tabs(placement: .sidebar) }
         #expect(screen.texts.contains("north") && !screen.texts.contains("places") && page(screen) == "page home 0 false false false false")
     }
+    /// The button that brings the sidebar stands beside the tabs, however narrow a window is that can have a sidebar; one that cannot has no such button.
+    @Test(arguments: [320, 390, 500, 599, 600, 640, 700, 744, 820, 1024, 1180, 1400], [DynamicTypeSize.xSmall, .large, .xxxLarge, .accessibility5]) func theButtonForTheSidebarLiesOverNoTab(_ width: Int, _ textSize: DynamicTypeSize) throws {
+        struct Tabs: View {
+            let count: Int
+            @State private var chosen = -1
+            var body: some View {
+                TabView(selection: $chosen) {
+                    TabSection("first") { ForEach(0..<count / 2) { index in Tab("tab \(index)", systemImage: "star", value: index) { Text(verbatim: "page \(index)") } } }
+                    TabSection("second") { ForEach(count / 2..<count) { index in Tab("tab \(index)", systemImage: "star", value: index) { Text(verbatim: "page \(index)") } } }
+                }.tabViewStyle(.sidebarAdaptable)
+            }
+        }
+        for (count, height) in [(2, 700), (4, 700), (7, 700), (4, 1500)] {
+            let screen = Screen(CGSize(width: width, height: height)) { Tabs(count: count).dynamicTypeSize(textSize) }, about = Comment(rawValue: "\(count) tabs in \(width) x \(height)")
+            let bar = try #require(screen.all.first { $0.attributes["accessibilityCategory"] as? String == "tab-list" }), tabs = bar.children.filter { $0.attributes["accessibilityCategory"] as? String == "button" }.map(\.place)
+            #expect(tabs.count == count && zip(tabs, tabs.dropFirst()).allSatisfy { $0.maxX <= $1.minX + 0.01 }, about)
+            #expect(bar.place.minX >= 0 && bar.place.maxX <= CGFloat(width), about)
+            let buttons = screen.panes.filter { $0 != bar.place }
+            #expect(screen.names.contains("边栏") == (width >= 600) && buttons.count == (width < 600 ? 0 : 1), about)
+            for button in buttons {
+                #expect(button.minX >= 0 && button.maxX < bar.place.minX && button.midY == bar.place.midY, about)
+                // As in the middle as it can be.
+                #expect(bar.place.midX == CGFloat(width) / 2 || bar.place.minX - button.maxX == 8, about)
+            }
+            for index in 0..<count {
+                screen.send("onTap", to: "tab \(index)")
+                #expect(screen.texts.contains("page \(index)"), about)
+            }
+            guard width >= 600 else { continue }
+            screen.send("onTap", toNamed: "边栏")
+            screen.settle()
+            #expect(screen.texts.contains("second"), about)
+        }
+    }
+    /// It is the room of the tabs that counts, not that of the window around them.
+    @Test func theButtonHasItsPlaceInAPartOfAWideWindow() throws {
+        let screen = Screen(Self.wide) { HStack(spacing: 0) { Color.red; Tabs().frame(width: 330) } }
+        let bar = try #require(screen.all.first { $0.attributes["accessibilityCategory"] as? String == "tab-list" }).place, button = try #require(screen.panes.first { $0 != bar })
+        #expect(button.minX >= 850 && button.maxX + 8 == bar.minX && bar.maxX <= 1180, "\(button) \(bar)")
+        screen.send("onTap", to: "news")
+        #expect(page(screen).hasPrefix("page news"))
+    }
+    /// While the tabs are edited, both are there, and tabs are carried from one into the other.
+    @Test(arguments: [600, 744, 820, 1024, 1400]) func theSidebarLiesOverNoTabOfTheBar(_ width: Int) throws {
+        let screen = Screen(CGSize(width: width, height: 1100)) { Tabs(kept: Kept(), placement: .sidebar) }
+        screen.send("onTap", to: "编辑")
+        screen.settle()
+        let bar = try #require(screen.all.first { $0.attributes["accessibilityCategory"] as? String == "tab-list" }).place, sidebar = try #require(screen.panes.first { $0.height > 900 })
+        #expect(bar.minX >= sidebar.maxX && bar.maxX <= CGFloat(width), "\(bar) \(sidebar)")
+    }
     @Test func aSectionWithoutTabsHasItsActions() {
         let screen = Screen(Self.wide) { Tabs(placement: .sidebar, isEmpty: true) }
         #expect(screen.texts.contains("places") && screen.texts.contains("add 0") && !screen.texts.contains("north"))

@@ -88,6 +88,8 @@ export class ConsoleScreen extends LiquidPage<ConsoleScreenState> {
       height={stage.height}
       top={stage.top}
       contentEnd={contentEnd}
+      headerEnd={this.state.trying ? stage.top : stage.top - TRIALS_HEIGHT}
+      outset={stage.outset ?? 0}
       fromTop={tab !== 0}
       handle={this.handle}
       place={this.place}

@@ -81,6 +81,8 @@ export class LiquidScreen extends LiquidPage<LiquidScreenState> {
       height={stage.height}
       top={stage.top}
       contentEnd={contentEnd}
+      headerEnd={stage.top}
+      outset={stage.outset ?? 0}
       pulls={this.pulls}
       handle={this.handle}
       place={this.place}

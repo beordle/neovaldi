@@ -19,6 +19,8 @@
 //     Actions of one category are a group of buttons, and so are the places of a rotor: a
 //     navigation, as ARIA calls a list of places to go to.
 
+import { Notice } from './page_notice.mjs';
+
 // The values of host::AccessibilityRole.
 const ROLE_VIEW = 1, ROLE_TEXT = 2, ROLE_BUTTON = 3, ROLE_IMAGE = 4, ROLE_IMAGE_BUTTON = 5, ROLE_INPUT = 6,
   ROLE_HEADER = 7, ROLE_LINK = 8, ROLE_CHECKBOX = 9, ROLE_RADIO = 10, ROLE_KEY = 11,
@@ -254,6 +256,8 @@ function makeExtras(el, details) {
   const extras = (details.actions ?? []).map((name, index) => makeButton(name, 'data-action', index));
   // They are counted on from one group to the next.
   let count = extras.length;
+  // The next page follows what is read of this one.
+  if (details.turnsPage !== undefined) extras.unshift(...extras.splice(details.turnsPage, 1));
   for (const { name, isRotor, actions } of details.groups ?? []) {
     const group = document.createElement('div');
     group.setAttribute('role', isRotor ? 'navigation' : 'group');
@@ -444,7 +448,39 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
     ev.preventDefault();
     app?.noticeClick(ev);
     if (action === null) activate(id);
+    else if (shown.get(id)?.details.turnsPage === Number(action)) turnPage(id);
     else app.act(id, Number(action));
+  });
+  // The page that the app was asked to turn, and what was read of it, for as long as the user stays where that was asked for.
+  let turning = null;
+  const wordsOf = (id) => {
+    const { node, details } = shown.get(id);
+    return JSON.stringify([node[LABEL], node[VALUE], node[HINT], details.important, details.notes, details.chart]);
+  };
+  function turnPage(id) {
+    turning = { id, words: wordsOf(id) };
+    // Only the browser can focus the button: the engine's focus, which may be on the text, does not take it back.
+    if (root.contains(document.activeElement)) ownFocus = document.activeElement;
+    app.act(id, shown.get(id).details.turnsPage);
+  }
+  // Goes back to the page once there is another to read in it. After the last one there is not, and the user goes on.
+  const readTurnedPage = () => {
+    if (turning === null) return;
+    const { id, words } = turning;
+    if (shown.has(id) && wordsOf(id) === words) return;
+    turning = null;
+    ownFocus = null;
+    goTo(id);
+  };
+  document.addEventListener('focusin', () => { turning = null; });
+  root.addEventListener('focusin', (ev) => {
+    const id = Number(ev.target.getAttribute('data-of'));
+    const { el, details } = shown.get(id) ?? {};
+    // A screen reader that went on from the text is done with it.
+    if (!el || ev.relatedTarget !== el || details.turnsPage === undefined || ev.target.getAttribute('data-action') !== String(details.turnsPage)) return;
+    setTimeout(() => {
+      if (document.activeElement === ev.target) turnPage(id);
+    }, 0);
   });
 
   // Tells the app where the focus is: on an element here, or on the field that is being edited.
@@ -601,8 +637,8 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
 
   const followFocus = (focused) => {
     const active = document.activeElement;
-    // The field being edited keeps the browser's focus: it is the engine's focused element.
-    if (textInput.owns(active)) return;
+    // The field being edited keeps the browser's focus: it is the engine's focused element. So does what the page itself says (page_notice.mjs).
+    if (textInput.owns(active) || Notice.has(active)) return;
     const entry = shown.get(focused);
     followingFocus = true;
     try {
@@ -625,6 +661,7 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       if (treeChanged) {
         [shownRevision, shownDetails] = [revision, detailsRevision];
         applyTree(readTree());
+        readTurnedPage();
         // The control that was pressed for it has the engine's focus since then, and does not take it back.
         if (sendFocus()) shownFocus = mod._neovaldi_focused_node();
       }

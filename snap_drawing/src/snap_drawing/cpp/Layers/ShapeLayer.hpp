@@ -39,10 +39,12 @@ public:
 
     void setFillLinearGradient(std::vector<Scalar>&& locations,
                                std::vector<Color>&& colors,
-                               LinearGradientOrientation orientation);
+                               LinearGradientOrientation orientation,
+                               GradientInterpolation interpolation = GradientInterpolation::Encoded);
     void setFillRadialGradient(std::vector<Scalar>&& locations,
                                std::vector<Color>&& colors,
-                               std::optional<Scalar> sweepStart = std::nullopt);
+                               std::optional<GradientSweep> sweep = std::nullopt,
+                               GradientInterpolation interpolation = GradientInterpolation::Encoded);
     void resetFillGradient();
 
     /** Fills what lies in an odd number of its contours only, instead of all that is wound around. */

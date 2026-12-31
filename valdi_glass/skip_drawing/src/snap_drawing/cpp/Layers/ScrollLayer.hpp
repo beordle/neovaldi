@@ -90,6 +90,15 @@ public:
     void setFadingEdgeStart(bool enabled);
     void setFadingEdgeEnd(bool enabled);
 
+    /**
+     The edges as the content stands: at its start or its end there is nothing to fade.
+     */
+    struct FadingEdges {
+        Scalar leading = 0;
+        Scalar trailing = 0;
+    };
+    FadingEdges getFadingEdges() const;
+
     void setPagingEnabled(bool pagingEnabled);
 
     bool getClipsToBoundsDefaultValue() const override;

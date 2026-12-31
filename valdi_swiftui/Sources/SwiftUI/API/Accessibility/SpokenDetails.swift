@@ -46,8 +46,8 @@ struct SpokenDetails {
     /// What else it is, which changes how the page goes about it.
     struct Marks: OptionSet {
         let rawValue: Int
-        /// Looks for what is typed; tells how things are, when the app comes; is not to be talked into once it was pressed.
-        static let searches = Marks(rawValue: 1), sumsUp = Marks(rawValue: 2), isHeard = Marks(rawValue: 4)
+        /// Looks for what is typed; tells how things are, when the app comes; is not to be talked into once it was pressed; goes on to the next page once it was read.
+        static let searches = Marks(rawValue: 1), sumsUp = Marks(rawValue: 2), isHeard = Marks(rawValue: 4), turnsPage = Marks(rawValue: 8)
     }
 
     var isEmpty: Bool {
@@ -127,6 +127,8 @@ struct SpokenDetails {
             ("zooms", zoom != nil), ("scrolls", scroll != nil), ("searches", marks.contains(.searches)), ("sumsUp", marks.contains(.sumsUp)), ("isHeard", marks.contains(.isHeard) || directTouch?.contains(.silentOnTouch) == true),
         ]
         for (name, isThere) in facts where isThere { parts[name] = true }
+        // The number of the action that does that.
+        if marks.contains(.turnsPage), let scroll { parts["turnsPage"] = actions.count + (zoom?.actions.count ?? 0) + scroll.actions.count - 1 }
         if let role { parts["role"] = role }
         if let shortcut { parts["shortcut"] = shortcut.keys.ariaName }
         if let status { parts["status"] = status.waits ? ["text": status.text, "waits": true] : ["text": status.text] as [String: Any] }

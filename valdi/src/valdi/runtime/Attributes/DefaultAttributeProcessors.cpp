@@ -171,6 +171,66 @@ static LinearGradientAngle angleRadToAngleEnum(double angleRad) {
     return static_cast<LinearGradientAngle>(angleEnum);
 }
 
+/** What the colors of a gradient are mixed in; GradientInterpolation of snap_drawing has the same numbers. */
+enum GradientColorSpace {
+    GradientColorSpaceSrgb,
+    GradientColorSpaceOklab,
+    GradientColorSpaceSrgbLinear,
+};
+
+static std::optional<GradientColorSpace> gradientColorSpaceFromName(std::string_view name) {
+    if (name == "srgb") {
+        return GradientColorSpaceSrgb;
+    } else if (name == "oklab") {
+        return GradientColorSpaceOklab;
+    } else if (name == "srgb-linear") {
+        return GradientColorSpaceSrgbLinear;
+    }
+    return std::nullopt;
+}
+
+/** Parses `word` where it is all of a word: a color may begin with the same letters. */
+static bool tryParseWord(AttributeParser& parser, std::string_view word) {
+    auto wordParser = parser;
+    if (!wordParser.tryParse(word) ||
+        (!wordParser.isAtEnd() && wordParser.peekPredicate([](auto c) { return isalnum(c) != 0; }))) {
+        return false;
+    }
+    wordParser.tryParseWhitespaces();
+    parser = wordParser;
+    return true;
+}
+
+/**
+ * Colors, locations, angle and whether it is radial. Then only as many as it takes: the start of one that goes
+ * around its center, in radians from the right; the color space, if it is another than sRGB; and whether the angles
+ * are those of an ellipse.
+ */
+static Value gradientValue(const Ref<ValueArray>& colors,
+                           const Ref<ValueArray>& locations,
+                           LinearGradientAngle angle,
+                           bool isRadial,
+                           std::optional<double> conicStart,
+                           GradientColorSpace colorSpace,
+                           bool isElliptical) {
+    ValueArrayBuilder out;
+    out.emplace(Value(colors));
+    out.emplace(Value(locations));
+    out.emplace(Value(angle));
+    out.emplace(Value(isRadial));
+    const auto hasColorSpace = colorSpace != GradientColorSpaceSrgb || isElliptical;
+    if (conicStart || hasColorSpace) {
+        out.emplace(conicStart ? Value(conicStart.value()) : Value::undefined());
+    }
+    if (hasColorSpace) {
+        out.emplace(Value(static_cast<int32_t>(colorSpace)));
+    }
+    if (isElliptical) {
+        out.emplace(Value(true));
+    }
+    return Value(out.build());
+}
+
 Result<Value> preprocessGradient(const Value& in) {
     auto stringBox = in.toStringBox();
 
@@ -184,7 +244,9 @@ Result<Value> preprocessGradient(const Value& in) {
     // Around the center, "conic-gradient(from 90deg, ...)", clockwise from the top as in CSS.
     auto isConicGradient = !isLinearGradient && parser.tryParse("conic-gradient(");
     auto isRadialGradient = isConicGradient || (!isLinearGradient && parser.tryParse("radial-gradient("));
-    auto conicStart = 0.0;
+    std::optional<double> conicStart;
+    auto colorSpace = GradientColorSpaceSrgb;
+    auto isElliptical = false;
 
     if (isLinearGradient || isRadialGradient) {
         ValueArrayBuilder colors;
@@ -194,30 +256,47 @@ Result<Value> preprocessGradient(const Value& in) {
 
         auto shouldParseColorComponents = true;
 
-        if (isConicGradient && parser.tryParse("from")) {
-            parser.tryParseWhitespaces();
-            auto angleResult = parser.parseAngle();
-            if (!angleResult) {
-                return parseError(parser, "gradient angle");
-            }
-            conicStart = angleResult.value();
-            parser.tryParseWhitespaces();
-            shouldParseColorComponents = parser.tryParse(',');
+        if (isConicGradient) {
+            // From the top, and as the angles are measured on the screen, unless it says otherwise.
+            conicStart = -M_PI_2;
         }
 
-        if (!isRadialGradient) {
-            auto angleParser = parser;
-            auto angleResult = angleParser.parseAngle();
-            if (angleResult) {
+        // What comes before the colors, in any order as in CSS: where it starts, and "in oklab". "ellipse", which CSS
+        // does not have for a conic one, takes the angles in a square that is stretched to the element.
+        auto hasPrelude = false;
+        while (!parser.isAtEnd()) {
+            if (tryParseWord(parser, "in")) {
+                auto name = parser.readWhile([](auto c) { return isalnum(c) != 0 || c == '-'; });
+                auto parsedColorSpace = gradientColorSpaceFromName(name);
+                if (!parsedColorSpace) {
+                    return Error(STRING_FORMAT("Unknown gradient color space '{}'", name));
+                }
+                colorSpace = parsedColorSpace.value();
+            } else if (isConicGradient && tryParseWord(parser, "ellipse")) {
+                isElliptical = true;
+            } else if (isConicGradient && parser.tryParse("from")) {
+                parser.tryParseWhitespaces();
+                auto angleResult = parser.parseAngle();
+                if (!angleResult) {
+                    return parseError(parser, "gradient angle");
+                }
+                conicStart = angleResult.value() - M_PI_2;
+            } else if (!isRadialGradient) {
+                auto angleParser = parser;
+                auto angleResult = angleParser.parseAngle();
+                if (!angleResult) {
+                    break;
+                }
                 parser = angleParser;
                 angleEnum = angleRadToAngleEnum(angleResult.value());
-
-                parser.tryParseWhitespaces();
-
-                if (!parser.tryParse(',')) {
-                    shouldParseColorComponents = false;
-                }
+            } else {
+                break;
             }
+            hasPrelude = true;
+            parser.tryParseWhitespaces();
+        }
+        if (hasPrelude) {
+            shouldParseColorComponents = parser.tryParse(',');
         }
 
         if (shouldParseColorComponents) {
@@ -280,19 +359,8 @@ Result<Value> preprocessGradient(const Value& in) {
         return parser.getError();
     }
 
-    if (isConicGradient) {
-        // Its start, in radians from the right.
-        return Value(ValueArray::make({Value(colorArray),
-                                       Value(locationArray),
-                                       Value(angleEnum),
-                                       Value(isRadialGradient),
-                                       Value(conicStart - M_PI_2)}));
-    }
-
-    const auto gradient =
-        ValueArray::make({Value(colorArray), Value(locationArray), Value(angleEnum), Value(isRadialGradient)});
-
-    return Value(gradient);
+    return gradientValue(
+        colorArray, locationArray, angleEnum, isRadialGradient, conicStart, colorSpace, isElliptical);
 }
 
 Result<Value> preprocessBorderRadius(const Value& in) {
@@ -451,9 +519,9 @@ static std::optional<LinearGradientAngle> flippedGradientAngle(LinearGradientAng
     return std::nullopt;
 }
 
-/** What preprocessGradient() makes: colors, locations, angle, whether it is radial, and of a conic one its start. */
+/** What gradientValue() makes. */
 static bool isGradientValue(const ValueArray& gradient) {
-    return gradient.size() == 4 || gradient.size() == 5;
+    return gradient.size() >= 4 && gradient.size() <= 7;
 }
 
 static Result<Value> postprocessGradient(bool isRightToLeft, Ref<ValueArray> background) {
@@ -542,7 +610,7 @@ Result<Value> postprocessGradient(bool isRightToLeft, const Value& in) {
     }
 
     const auto* background = in.getArray();
-    if (background->size() != 4) {
+    if (!isGradientValue(*background)) {
         return Error("Invalid background value");
     }
 

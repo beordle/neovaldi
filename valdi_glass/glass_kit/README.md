@@ -201,15 +201,24 @@ export class SaveBar extends Component<SaveBarViewModel> {
 <VariableBlur width="100%" height={46} varBlurMaxLod={2.2} />;
 ```
 
-### `GlassEdgeFadeScrim`、`GlassEdgeFadeScrimViewModel`、`GlassEdgeFadeEdge`
+### `GlassEdgeFadeScrim`、`GlassEdgeFadeScrimViewModel`、`GlassEdgeFadeEdge`、`GLASS_EDGE_BLUR`、`GlassScrolledEdges`
 
-滚动内容在视口上缘或下缘渐渐模糊、褪去的一条带子，放在滚动视图的后面、同一个父元素里；它不接触摸。必填 `edge`（`'top'` 或 `'bottom'`）和 `height`（带子多高，点）。可选：`offset`（离那条边多远，如安全区，默认 0）、`dark`（周围是否深色，决定默认的罩色）、`tintColor`（`"245, 247, 253"` 这样的 RGB，或完整的颜色）、`maxLod`（最深处的模糊级别，默认 2.6）。
+滚到栏后面的内容被模糊掉的那条带子，在视口上缘或下缘，放在滚动视图之后、栏之前，和滚动视图在同一个父元素里；它不接触摸，画在合成器的浮层上（在内容层上的模糊只看得到背景层，会把页面的字盖掉而不是模糊；页面里自己也在浮层上的东西，如 `GlassCoverFlow` 和 `GlassFluidShellWall` 的玻璃片，同样不在这份模糊里，滚到栏后面时是被它盖住）。必填 `edge`（`'top'` 或 `'bottom'`）和 `height`（带子多高，点：到栏的末端为止）。可选：`offset`（离那条边多远，如键盘的高度，默认 0）、`outset`（页面比父元素宽时，带子向两侧各多出多少，默认 0）、`tintColor`（页面的底色，`"245, 247, 253"` 这样的 RGB，按规律的不透明度盖上去；或完整的颜色，原样使用；默认是 `wallpaperVeil` 按主题的壁纸算出的）、`dark`（没给 `tintColor` 时用单纯的深色或浅色底，不取壁纸）、`maxLod`（最深处的模糊级别，默认 3）。
+
+页眉后面都是同一条规律，`GLASS_EDGE_BLUR`，在真的系统上、导航栏后面量得：模糊级别 `maxLod` 3，页面自己的底色以 `veil` 0.6 盖在上面，从边缘到高度的 `full` 0.7 都一样深，到末端完全消失。底部的标签栏、工具栏和搜索框后面，系统什么都没有，这也是量过的：滚过去的内容在栏的玻璃周围一直清楚到窗口末尾。所以组件库和展馆在底部的栏后面都不放它；应用自己要用，`edge="bottom"` 就是上缘的镜像。只有内容滚到栏后面至少 `start` 0.5 点时才有，停在开头（下缘是停在末尾）时什么都不画。`valdi_swiftui` 的 `EdgeBlur`（`Sources/SwiftUI/API/ScrollView.swift` 末尾）是同一条规律，Swift 和 TSX 没法共用常量，要改就两边一起改，规格 `GlassEdgeFade.spec.ts` 核对两边的数。
+
+`GlassScrolledEdges` 告诉你有没有内容在栏后面：把 `<scroll>` 说的转给它（`moved(offset)`、`sized({ content, viewport })`），读 `top`、`bottom`；只有它们变了才调用 `onChange`，不是滚动的每一帧。
 
 ```tsx
-<GlassEdgeFadeScrim edge="top" height={64} offset={safeTop} dark={!theme.isLight} />;
+// 类型要写出来：回调里用到它自己，运行时的编译器推不出。
+private readonly edges: GlassScrolledEdges = new GlassScrolledEdges(() => this.setState({ underBar: this.edges.top }));
+
+// onRender 里：
+<scroll onScroll={event => this.edges.moved(event.y)} onScrollEnd={event => this.edges.moved(event.y)}>…</scroll>;
+{this.state.underBar ? <GlassEdgeFadeScrim key="edge" edge="top" height={barEnd} /> : undefined}
 ```
 
-`resolveEdgeFadeScrim(viewModel)`（→ `ResolvedEdgeFadeScrim`）给出它交给 `VariableBlur` 的渐变方向、模糊级别与罩色；它在不含 JSX 的 `GlassEdgeFade.ts` 里，可单独测试。
+`resolveEdgeFadeScrim(viewModel)`（→ `ResolvedEdgeFadeScrim`）给出它交给 `VariableBlur` 的渐变方向、模糊级别与罩色；`wallpaperVeil(wallpaper, edge)` 给出壁纸上的罩色：那条边上三个颜色模糊成的一个颜色，三个颜色一样时不透明度就是 0.6，相差越大越淡，淡到壁纸的每个颜色只变到眼睛刚能分辨的程度（OKLab 里 0.02），因为罩色代表页面自己的底，后面没有内容时不该看得出来。它们都在不含 JSX 的 `GlassEdgeFade.ts` 里，可单独测试。
 
 ### `OpticalImage`
 

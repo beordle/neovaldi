@@ -7,7 +7,7 @@ import Foundation
     let drawTitle: (CGRect, inout RenderPass) -> Void
     let scrolled: ((CGFloat) -> Void)?
     var isTaken = false
-    /// The bar gets a background of its own, instead of what is under it fading out.
+    /// The bar gets a background of its own, instead of a blur of what is under it.
     var isHard = false
     init(title: CGFloat, drawTitle: @escaping (CGRect, inout RenderPass) -> Void, scrolled: ((CGFloat) -> Void)?) {
         (self.title, self.drawTitle, self.scrolled) = (title, drawTitle, scrolled)
@@ -206,7 +206,7 @@ import Foundation
         let side: CGFloat = 28, isAlone = !environment.isInTabs && environment.searchLead == 0
         if graph.isEditingText { return (row, margin, frame.maxY - (hasLowSearch ? 4 : 0)) }
         if traits.search?.isSearching == true { return (row, margin, frame.maxY - 4) }
-        return (48, isAlone ? side : margin, isAlone ? max(frame.maxY - 4, min((pass.safeArea?.outer.maxY ?? 0) - side, frame.maxY + side)) : frame.maxY - 4)
+        return (48, isAlone ? side : margin, isAlone ? max(frame.maxY - 4, min((pass.safeArea?.outer.maxY ?? 0) - graph.coveredBottom - side, frame.maxY + side)) : frame.maxY - 4)
     }
     var bottom: CGFloat {
         if hasLowSearch { return row + max(traits.search!.height - SearchTraits.height, 0) + 8 }
@@ -233,7 +233,11 @@ import Foundation
         let under = isOpen ? UnderBar(title: titleHeight, drawTitle: { drawTitleRoom(in: $0, &$1) }, scrolled: isLarge && !isOnlySearch ? collapse : nil) : nil
         func content(_ pass: inout RenderPass) {
             ground(&pass)
-            (pass.safeArea, pass.underBar) = (SafeArea(inner: room, outer: around?.outer ?? frame), under)
+            var blurs = around?.blurs ?? [.top: 0]
+            if top > 0 { blurs[.top] = isOpen ? 0 : nil }
+            // What goes on under what is low is seen as it is.
+            if bottom > 0 { blurs[.bottom] = traits.looks[.bottom]?.paint(in: lowEnvironment) == nil ? blurs[.bottom].map { $0 + bottom } : nil }
+            (pass.safeArea, pass.underBar) = (SafeArea(inner: room, outer: around?.outer ?? frame, blurs: blurs), under)
             page.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
             pass.underBar = nil
             traits.search?.suggestions?.render(room, offered, &pass)

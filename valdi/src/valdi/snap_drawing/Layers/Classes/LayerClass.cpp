@@ -353,7 +353,8 @@ Valdi::Result<Valdi::Void> LayerClass::apply_background(Layer& view,
     const auto* locations = (*array)[1].getArray();
     auto orientation = static_cast<snap::drawing::LinearGradientOrientation>((*array)[2].toInt());
     auto radial = (*array)[3].toBool();
-    auto sweepStart = gradientSweepStartFromValdiGradient(*array);
+    auto sweep = gradientSweepFromValdiGradient(*array);
+    auto interpolation = gradientInterpolationFromValdiGradient(*array);
 
     if (colors == nullptr || locations == nullptr) {
         return Valdi::Error("Expecting 2 arrays");
@@ -374,9 +375,9 @@ Valdi::Result<Valdi::Void> LayerClass::apply_background(Layer& view,
     }
 
     if (radial) {
-        view.setBackgroundRadialGradient(std::move(outLocations), std::move(outColors), sweepStart);
+        view.setBackgroundRadialGradient(std::move(outLocations), std::move(outColors), sweep, interpolation);
     } else {
-        view.setBackgroundLinearGradient(std::move(outLocations), std::move(outColors), orientation);
+        view.setBackgroundLinearGradient(std::move(outLocations), std::move(outColors), orientation, interpolation);
     }
 
     return Valdi::Void();
@@ -400,7 +401,8 @@ Valdi::Result<Valdi::Void> LayerClass::apply_maskImage(Layer& view,
     const auto* locations = (*array)[1].getArray();
     auto orientation = static_cast<snap::drawing::LinearGradientOrientation>((*array)[2].toInt());
     auto radial = (*array)[3].toBool();
-    auto sweepStart = gradientSweepStartFromValdiGradient(*array);
+    auto sweep = gradientSweepFromValdiGradient(*array);
+    auto interpolation = gradientInterpolationFromValdiGradient(*array);
 
     if (colors == nullptr || locations == nullptr) {
         return Valdi::Error("Expecting 2 arrays");
@@ -421,9 +423,9 @@ Valdi::Result<Valdi::Void> LayerClass::apply_maskImage(Layer& view,
     }
 
     if (radial) {
-        view.setMaskImageRadialGradient(std::move(outLocations), std::move(outColors), sweepStart);
+        view.setMaskImageRadialGradient(std::move(outLocations), std::move(outColors), sweep, interpolation);
     } else {
-        view.setMaskImageLinearGradient(std::move(outLocations), std::move(outColors), orientation);
+        view.setMaskImageLinearGradient(std::move(outLocations), std::move(outColors), orientation, interpolation);
     }
 
     return Valdi::Void();

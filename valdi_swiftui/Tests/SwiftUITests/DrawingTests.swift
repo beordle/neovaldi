@@ -12,13 +12,24 @@ import Testing
         (.bottom, .top, 180), (.bottomLeading, .topTrailing, 225), (.leading, .trailing, 270), (.topLeading, .bottomTrailing, 315),
     ])
     func gradientsRunFromStartToEnd(_ start: UnitPoint, _ end: UnitPoint, _ degrees: Double) {
-        #expect(css(LinearGradient(colors: [.red, .blue], startPoint: start, endPoint: end)).hasPrefix("linear-gradient(\(degrees)deg, "))
+        #expect(css(LinearGradient(colors: [.red, .blue], startPoint: start, endPoint: end)).hasPrefix("linear-gradient(\(degrees)deg in oklab, "))
     }
     @Test func angularGradientsStartAtTheRight() {
-        #expect(css(AngularGradient(colors: [.red, .blue], center: .center)).hasPrefix("conic-gradient(from 90.0deg, "))
+        #expect(css(AngularGradient(colors: [.red, .blue], center: .center)).hasPrefix("conic-gradient(ellipse from 90.0deg in oklab, "))
         // Half a turn: the other half is the end's color, and then the start's.
         let half = css(AngularGradient(colors: [.red, .blue], center: .center, startAngle: .degrees(0), endAngle: .degrees(180)))
         #expect(half.components(separatedBy: "%").count == 5 && half.contains(" 50.0%") && half.contains(" 75.0%"))
+    }
+    /// Mixed as the eye sees it, unless the numbers of the display were asked for; the engine does it, so the stops are those that were given.
+    @Test func gradientsMixInTheirSpace() {
+        let gradient = Gradient(colors: [.red, .blue])
+        for style in [AnyShapeStyle(gradient), AnyShapeStyle(AnyGradient(gradient)), AnyShapeStyle(gradient.colorSpace(.perceptual)), AnyShapeStyle(.radialGradient(gradient, center: .center, startRadius: 0, endRadius: 50)),
+                      AnyShapeStyle(.ellipticalGradient(gradient)), AnyShapeStyle(.conicGradient(gradient, center: .center)), AnyShapeStyle(Color.red.gradient), AnyShapeStyle(gradient.colorSpace(.device).colorSpace(.perceptual))] {
+            #expect(css(style).contains("in oklab, ") && css(style).components(separatedBy: "rgba").count <= 4)
+        }
+        #expect(css(gradient.colorSpace(.device)).hasPrefix("linear-gradient(0.0deg, rgba"))
+        #expect(css(.conicGradient(gradient.colorSpace(.device), center: .center)).hasPrefix("conic-gradient(ellipse from 90.0deg, rgba"))
+        #expect(css(.radialGradient(gradient.colorSpace(.device), endRadius: 50)).hasPrefix("radial-gradient(rgba"))
     }
     @Test func opacityOfAnyStyle() {
         #expect(css(Color.red.opacity(0.5)) == css(AnyShapeStyle(Color.red).opacity(0.5)))

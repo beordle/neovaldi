@@ -1,8 +1,8 @@
 // The page's script: puts the engine on the canvas and connects it to the browser.
 //
 //   start({ showFailure, screen, home, app }) -> Promise
-//     resolves once the engine runs, rejects with why it could not start. `showFailure(text)`
-//     is how the page says that it has stopped; index.html owns it, and calls start. `screen`
+//     resolves once the engine runs, rejects with why it could not start. `showFailure(text, reason)`
+//     is how the page says that it has stopped, and why; index.html owns it, and calls start. `screen`
 //     names what is shown (Showrooms.ts); the gallery unless given. `app` is the address of a
 //     module that builds what is shown itself (page_native_app.mjs), in place of a screen.
 //
@@ -18,6 +18,7 @@
 //   page_keyboard.mjs        keys for the engine's focus: Tab, Enter, Space, Escape, arrows
 //   page_network.mjs         HTTP requests and image decoding for the engine
 //   page_native_app.mjs      an app that is a Wasm module of its own
+//   page_languages.mjs       what that app's Foundation knows of the reader's languages
 //   page_image_picker.mjs    the browser's chooser, for an image of the visitor's own
 //   page_accessibility.mjs   the engine's accessibility tree as real elements over the canvas
 //   page_appearance.mjs      page background, theme color and top fade from the scene's edge colours
@@ -75,7 +76,10 @@ async function boot(showFailure, screen, home, app) {
   let nativeApp = null;
   if (app) {
     const { loadNativeApp } = await import('./page_native_app.mjs');
-    nativeApp = await loadNativeApp({ mod, rhi }, app, ...['files', 'extension'].map((name) => document.querySelector(`meta[name="neovaldi-app-${name}"]`).content));
+    const option = (name) => document.querySelector(`meta[name="neovaldi-${name}"]`).content;
+    nativeApp = await loadNativeApp({ mod, rhi }, app, {
+      files: option('app-files'), extension: option('app-extension'), id: option('app-id'), languages: option('app-languages'), map: option('map'),
+    });
     nativeApp.start(viewport);
   } else {
     followPlace(mod, home);
@@ -111,9 +115,9 @@ async function boot(showFailure, screen, home, app) {
     beforeStep: nativeApp ? () => nativeApp.beforeFrame(viewport) : undefined,
     // The engine is gone and the canvas keeps its last picture. The page says so, and input
     // no longer reaches the canvas, whose handlers would call the engine.
-    onEngineStopped() {
+    onEngineStopped(reason) {
       canvas.style.pointerEvents = 'none';
-      showFailure('NeoValdi 已停止运行，请重新加载页面');
+      showFailure(`${document.title} 已停止运行，请重新加载页面`, reason);
     },
   });
 }

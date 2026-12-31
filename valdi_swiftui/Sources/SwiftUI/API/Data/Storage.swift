@@ -175,12 +175,18 @@ extension AppStorage {
     public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == Int { self.init(key, store, nil, .optional(.raw)) }
 }
 
+enum SceneValues {
+    /// The app has one window. Its values are not among the app's defaults, for they go with the window: the host, which keeps them
+    /// with that, says by which name they are found.
+    nonisolated(unsafe) static let store = UserDefaults(suiteName: ProcessInfo.processInfo.environment["SCENE_STORAGE"] ?? "SceneStorage")
+}
+
 /// A value of the app's window that is there again when the app is started the next time.
 @propertyWrapper public struct SceneStorage<Value>: DynamicProperty {
     private var value: StoredValue<Value>
     private init(_ key: String, _ initial: Value, _ format: StoredFormat<Value>) {
-        // The app has one window, whose values stand beside its defaults.
-        value = StoredValue(key: "SceneStorage \(key)", store: nil, initial: initial, format: format)
+        // The prefix: what the app has registered for its defaults is found in any.
+        value = StoredValue(key: "SceneStorage \(key)", store: SceneValues.store, initial: initial, format: format)
     }
     public var wrappedValue: Value { get { value.read() } nonmutating set { value.write(newValue) } }
     public var projectedValue: Binding<Value> { Binding(get: { wrappedValue }, set: { wrappedValue = $0 }) }

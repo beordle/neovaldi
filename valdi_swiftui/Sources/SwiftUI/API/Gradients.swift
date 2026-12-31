@@ -10,9 +10,10 @@ public struct Gradient: ShapeStyle, Hashable {
             self.location = location
         }
     }
-    /// What lies between two colors.
+    /// What lies between two colors: as the eye sees it, where nothing says another way.
     public struct ColorSpace: Hashable, Sendable {
         private let isPerceptual: Bool
+        var mixing: GradientPaint.Mixing { isPerceptual ? .perceptual : .encoded }
         /// Partly the one and partly the other, in the numbers that a display is sent.
         public static let device = ColorSpace(isPerceptual: false)
         /// What the eye takes for the middle.
@@ -25,26 +26,24 @@ public struct Gradient: ShapeStyle, Hashable {
     }
     public func colorSpace(_ space: ColorSpace) -> AnyGradient { AnyGradient(self, space) }
 
-    func resolved(in environment: EnvironmentValues, _ space: ColorSpace = .device) -> [GradientPaint.Stop] {
-        let stops = stops.map { GradientPaint.Stop(color: $0.color.resolved(in: environment), location: $0.location) }
-        return space == .perceptual ? GradientPaint.along(stops) { $0.blended(with: $1, by: $2) } : stops
-    }
     public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle { AnyGradient(self)._resolve(in: environment) }
 }
 public struct AnyGradient: ShapeStyle, Hashable {
     let gradient: Gradient
     var space: Gradient.ColorSpace
     init(_ gradient: Gradient, _ space: Gradient.ColorSpace) { (self.gradient, self.space) = (gradient, space) }
-    public init(_ gradient: Gradient) { self.init(gradient, .device) }
+    public init(_ gradient: Gradient) { self.init(gradient, .perceptual) }
     public func colorSpace(_ space: Gradient.ColorSpace) -> AnyGradient { AnyGradient(gradient, space) }
-    func resolved(in environment: EnvironmentValues) -> [GradientPaint.Stop] { gradient.resolved(in: environment, space) }
+    func paint(_ kind: GradientPaint.Kind, in environment: EnvironmentValues) -> GradientPaint {
+        GradientPaint(stops: gradient.stops.map { .init(color: $0.color.resolved(in: environment), location: $0.location) }, kind: kind, mixing: space.mixing)
+    }
     public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle { LaidGradient(gradient: self, kind: .linear(.top, .bottom))._resolve(in: environment) }
 }
 /// Colors along a line, or around a point.
 struct LaidGradient: ShapeStyle {
     let gradient: AnyGradient
     let kind: GradientPaint.Kind
-    func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle { _ResolvedStyle(paint: .gradient(GradientPaint(stops: gradient.resolved(in: environment), kind: kind))) }
+    func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle { _ResolvedStyle(paint: .gradient(gradient.paint(kind, in: environment))) }
 }
 
 public struct LinearGradient: ShapeStyle, View {
@@ -86,6 +85,7 @@ public struct EllipticalGradient: ShapeStyle, View {
     }
     nonisolated public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle { LaidGradient(gradient: AnyGradient(gradient), kind: .elliptical(center, start, end))._resolve(in: environment) }
 }
+/// Around a point, by the angles that there are where what it fills is stretched to a square.
 public struct AngularGradient: ShapeStyle, View {
     let gradient: Gradient
     let center: UnitPoint

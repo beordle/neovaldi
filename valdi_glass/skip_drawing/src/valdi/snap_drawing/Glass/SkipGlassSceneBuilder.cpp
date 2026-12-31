@@ -106,6 +106,21 @@ const SkShader* gradientOf(const SkPaint& paint) {
     return isGradient ? shader : nullptr;
 }
 
+valdi_glass::GradientMixing mixingOf(const SkShader& shader) {
+    using ColorSpace = SkGradientInterpolation::ColorSpace;
+    switch (shader.interpolation().fColorSpace) {
+        case ColorSpace::kOKLab: return valdi_glass::GradientMixing::Oklab;
+        case ColorSpace::kSRGBLinear: return valdi_glass::GradientMixing::Light;
+        case ColorSpace::kDestination: break;
+    }
+    return valdi_glass::GradientMixing::Encoded;
+}
+
+valdi_glass::Vec4 colorOf(SkColor color) {
+    const auto c = SkColor4f::FromColor(color);
+    return {c.fR, c.fG, c.fB, c.fA};
+}
+
 // Rectangle `r` of `space` filled with a gradient. `toSpace` takes the coordinates the gradient
 // was made in to those of `space`.
 valdi_glass::GradientInstance makeGradient(const SkShader& shader,
@@ -113,11 +128,14 @@ valdi_glass::GradientInstance makeGradient(const SkShader& shader,
                                            const valdi_glass::LayerSpace& space,
                                            const valdi_glass::Rect& r,
                                            float opacity,
-                                           uint32_t clipId) {
+                                           uint32_t clipId,
+                                           valdi_glass::ColorModel colorModel) {
     valdi_glass::GradientInstance g{};
     valdi_glass::set_place(g, space.place(r));
     g.opacity = opacity;
     g.clip_id = clipId;
+    const auto mixing = mixingOf(shader);
+    g.flags = static_cast<uint32_t>(mixing) << valdi_glass::kGradientMixingShift;
 
     SkMatrix m = toSpace;
     m.preConcat(shader.localMatrix());
@@ -137,8 +155,16 @@ valdi_glass::GradientInstance makeGradient(const SkShader& shader,
         const auto start = space.in_box(r, mapPoint(m, {c.fX + 1.0f, c.fY}));
         g.line_x0 = center.x;
         g.line_y0 = center.y;
+        const auto quarter = space.in_box(r, mapPoint(m, {c.fX, c.fY + 1.0f}));
+        // Where the gradient's own axes lie in the box. An angle is that of a point as the gradient sees it:
+        // stretched back, and turned by its start. (No box is seen askew, so nothing says how much.)
+        const float ax = start.x - center.x, ay = start.y - center.y;
+        const float bx = quarter.x - center.x, by = quarter.y - center.y;
+        const float area = ax * by - ay * bx;
+        const float turned = std::atan2(area < 0.0f ? ay : -ay, area < 0.0f ? -by : by);
         // The shader counts from the left, in turns.
-        g.line_x1 = 0.5f - std::atan2(start.y - center.y, start.x - center.x) / (2.0f * std::numbers::pi_v<float>);
+        g.line_x1 = 0.5f + turned / (2.0f * std::numbers::pi_v<float>);
+        g.line_y1 = area / std::max(ay * ay + by * by, 1e-6f);
         g.flags |= valdi_glass::kGradientConicBit;
     } else {
         const auto from = space.in_box(r, mapPoint(m, shader.linearPoints()[0]));
@@ -153,18 +179,9 @@ valdi_glass::GradientInstance makeGradient(const SkShader& shader,
     const auto& positions = shader.positions();
     const size_t given = std::min(colors.size(), positions.size());
     const size_t count = std::min<size_t>(given, valdi_glass::kMaxGradientStops);
-    const auto setStop = [&g](size_t i, float position, SkColor a, SkColor b, float t) {
-        const auto mixed = [t](unsigned from, unsigned to) {
-            return (static_cast<float>(from) + (static_cast<float>(to) - static_cast<float>(from)) * t) / 255.0f;
-        };
-        g.positions[i / 4][i % 4] = position;
-        g.stops[i][0] = mixed(SkColorGetR(a), SkColorGetR(b));
-        g.stops[i][1] = mixed(SkColorGetG(a), SkColorGetG(b));
-        g.stops[i][2] = mixed(SkColorGetB(a), SkColorGetB(b));
-        g.stops[i][3] = mixed(SkColorGetA(a), SkColorGetA(b));
-    };
+    const auto stopOf = [&](size_t i) { return valdi_glass::gradient_stop(mixing, colorModel, colorOf(colors[i])); };
     if (given <= count) {
-        for (size_t i = 0; i < count; ++i) setStop(i, positions[i], colors[i], colors[i], 0.0f);
+        for (size_t i = 0; i < count; ++i) valdi_glass::set_gradient_stop(g, static_cast<uint32_t>(i), positions[i], stopOf(i));
     } else {
         // More stops than an instance holds: its colours at even steps between the ends.
         for (size_t i = 0; i < count; ++i) {
@@ -172,7 +189,10 @@ valdi_glass::GradientInstance makeGradient(const SkShader& shader,
             size_t next = 1;
             while (next + 1 < given && positions[next] < at) ++next;
             const float span = positions[next] - positions[next - 1];
-            setStop(i, at, colors[next - 1], colors[next], span > 0.0f ? std::clamp((at - positions[next - 1]) / span, 0.0f, 1.0f) : 1.0f);
+            const float t = span > 0.0f ? std::clamp((at - positions[next - 1]) / span, 0.0f, 1.0f) : 1.0f;
+            const auto a = stopOf(next - 1), b = stopOf(next);
+            valdi_glass::set_gradient_stop(g, static_cast<uint32_t>(i), at,
+                                           {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t});
         }
     }
     g.flags |= static_cast<uint32_t>(count) << valdi_glass::kGradientStopsShift;
@@ -189,10 +209,8 @@ valdi_glass::GradientInstance makeFlatPaint(SkColor color,
     valdi_glass::set_place(g, space.place(r));
     g.opacity = opacity;
     g.clip_id = clipId;
-    g.stops[0][0] = static_cast<float>(SkColorGetR(color)) / 255.0f;
-    g.stops[0][1] = static_cast<float>(SkColorGetG(color)) / 255.0f;
-    g.stops[0][2] = static_cast<float>(SkColorGetB(color)) / 255.0f;
-    g.stops[0][3] = static_cast<float>(SkColorGetA(color)) / 255.0f;
+    // Encoded, which is the same in any scene.
+    valdi_glass::set_gradient_stop(g, 0, 0.0f, valdi_glass::gradient_stop(valdi_glass::GradientMixing::Encoded, {}, colorOf(color)));
     g.flags = 1u << valdi_glass::kGradientStopsShift;
     return g;
 }
@@ -468,7 +486,8 @@ void pushTextBlob(const SkTextBlob& blob,
                                                 space,
                                                 box,
                                                 style.gradientOpacity,
-                                                style.clipId),
+                                                style.clipId,
+                                                scene.color_model),
                                    *ge,
                                    space);
                 continue;
@@ -841,7 +860,15 @@ struct DrawnLayer {
     // and paint over its parent, so it is a platter: its tint as a fill on the parent's surface,
     // with no backdrop and bend of its own, and over that the edge of liquid glass. The exception is
     // a clear lens (a selection droplet on a frosted track), which is meant to show the backdrop sharply.
-    bool drawsPlatter() const { return isGlass && mode == valdi_glass::GlassSurfaceMode::Platter; }
+    // So is a flat pane whose tint lets nothing through: that is all there is to see of it.
+    bool drawsPlatter() const { return isGlass && (mode == valdi_glass::GlassSurfaceMode::Platter || showsOnlyTint()); }
+    bool showsOnlyTint() const {
+        const bool lit = opt.rim_intensity > 0.0f || opt.inner_shadow_strength > 0.0f || opt.outer_stroke_alpha > 0.0f || opt.edr_specular_gain > 0.0f;
+        return mode != valdi_glass::GlassSurfaceMode::Lens && opt.glass_tint.a * glassOpacity >= 1.0f && !lit && opt.roughness <= 0.0f && opt.body_inset <= 0.0f && opt.glass_ripple <= 0.0f &&
+               !opt.glass_no_bleed && !opt.glass_conic_specular && !opt.glass_motion_blur && !opt.glass_bloom && !opt.glass_gloom && !opt.glass_noir &&
+               opt.glass_distort == 0 && opt.glass_mosaic == 0 && !opt.glass_zoom_blur && !opt.glass_chromatic_rim && !opt.glass_fluted && !opt.glass_thermal &&
+               opt.material_flags == static_cast<uint32_t>(valdi_glass::GlassProfile::Liquid) << valdi_glass::kGlassProfileShift;
+    }
     // An edge has no angle, so a platter that is turned has none.
     bool drawsPlatterEdge() const {
         constexpr uint32_t kProfile = valdi_glass::kGlassProfileMask << valdi_glass::kGlassProfileShift;
@@ -922,6 +949,7 @@ private:
 
     bool isOutsideClip(const DrawnLayer& d, uint32_t within) const;
     uint32_t clipToBox(Layer& layer, const Place& at);
+    uint32_t clipToFadingEdges(const ScrollLayer& layer, const Place& at, uint32_t box);
 
     // What a layer draws itself, in the order it is drawn; drawChildren comes after drawContent.
     void drawShadow(const DrawnLayer& d);
@@ -1029,6 +1057,8 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
 
     Place inside = at;
     if (clips) inside.clip = clipToBox(layer, at);
+    const uint32_t box = inside.clip;
+    if (scrollLayer != nullptr) inside.clip = clipToFadingEdges(*scrollLayer, at, inside.clip);
     if (d.isGlass || d.opt.kind == SkipOpticalKind::VariableBlur) ++inside.glassDepth;
     // A glass on an effect shows the effect, not what the glass the effect is on shows.
     if (d.opt.kind == SkipOpticalKind::Effect) inside.glassDepth = 0;
@@ -1048,7 +1078,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
             }
         }
     }
-    if (scrollLayer != nullptr) drawScrollIndicator(*scrollLayer, d, inside.clip);
+    if (scrollLayer != nullptr) drawScrollIndicator(*scrollLayer, d, box);
 }
 
 // Glasses that share a merge group and follow one another are drawn as one, so that the shader can
@@ -1138,6 +1168,18 @@ uint32_t SceneWriter::clipToBox(Layer& layer, const Place& at) {
     return _scene.push_child_clip(at.clip, placed.box, at.space.corners(cornersOf(layer), w, h), layer.optical().squircle_n, placed.rotation);
 }
 
+// What scrolls fades towards the edges of its layer that ask for it, inside `box`, the clip to the layer.
+uint32_t SceneWriter::clipToFadingEdges(const ScrollLayer& layer, const Place& at, uint32_t box) {
+    const auto edges = layer.getFadingEdges();
+    if (edges.leading <= 0.0f && edges.trailing <= 0.0f) return box;
+    const bool across = layer.isHorizontal();
+    const float w = static_cast<float>(layer.getFrame().width()), h = static_cast<float>(layer.getFrame().height());
+    const auto placed = at.space.place({0.0f, 0.0f, w, h});
+    const float leading = at.space.length(edges.leading), trailing = at.space.length(edges.trailing);
+    const auto fade = across ? valdi_glass::ClipFade{leading, 0.0f, trailing, 0.0f} : valdi_glass::ClipFade{0.0f, leading, 0.0f, trailing};
+    return _scene.push_child_clip(box, placed.box, {}, 4.0f, placed.rotation, fade);
+}
+
 void SceneWriter::drawShadow(const DrawnLayer& d) {
     const auto shadow = [&](valdi_glass::Vec4 color, valdi_glass::Vec2 offset, float blur) {
         valdi_glass::ShadowInstance s{};
@@ -1219,7 +1261,7 @@ void SceneWriter::drawBox(const DrawnLayer& d) {
         gradient.update(Rect::makeXYWH(0, 0, d.w, d.h));
         gradient.applyToPaint(paint);
         if (const SkShader* shader = gradientOf(paint.getSkValue())) {
-            auto g = makeGradient(*shader, SkMatrix::I(), d.at.space, d.bounds, d.at.opacity, d.at.clip);
+            auto g = makeGradient(*shader, SkMatrix::I(), d.at.space, d.bounds, d.at.opacity, d.at.clip, _scene.color_model);
             valdi_glass::set_corners(g, d.corners);
             g.squircle_n = d.opt.squircle_n;
             _scene.push_gradient(g);
@@ -1644,7 +1686,8 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
                                                     textSpace,
                                                     {ve.bounds.x() * invScale, ve.bounds.y() * invScale, ptsRect.width(), ptsRect.height()},
                                                     opacity,
-                                                    clipId));
+                                                    clipId,
+                                                    _scene.color_model));
                 continue;
             }
             valdi_glass::QuadInstance q{};
@@ -1754,7 +1797,7 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
         // A stroke is flat paint. The border of a quad is a lit rim, so a stroke is not one.
         if (gradient != nullptr || isStroke) {
             auto g = gradient != nullptr
-                ? makeGradient(*gradient, paintToSpace, at, box, paint.getAlphaf() * state.alpha, state.clip)
+                ? makeGradient(*gradient, paintToSpace, at, box, paint.getAlphaf() * state.alpha, state.clip, _scene.color_model)
                 : makeFlatPaint(paint.getColor(), at, box, state.alpha, state.clip);
             if (isStroke) g.stroke_width = at.length(paint.getStrokeWidth());
             valdi_glass::set_corners(g, placed);
@@ -1831,7 +1874,13 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
                 const valdi_glass::Rect box{localB.fLeft, localB.fTop, localB.width(), localB.height()};
                 if (const SkShader* gradient = gradientOf(cmd.paint)) {
                     pushMaskedGradient(_scene,
-                                       makeGradient(*gradient, state.mat, space, box, cmd.paint.getAlphaf() * state.alpha, state.clip),
+                                       makeGradient(*gradient,
+                                                    state.mat,
+                                                    space,
+                                                    box,
+                                                    cmd.paint.getAlphaf() * state.alpha,
+                                                    state.clip,
+                                                    _scene.color_model),
                                        *mask,
                                        space);
                     break;

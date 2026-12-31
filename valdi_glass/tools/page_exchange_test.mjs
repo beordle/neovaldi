@@ -7,7 +7,8 @@ import { chooseFiles, pickerPlace } from '../web/page_chooser.mjs';
 import { EDGE, Edges } from '../web/page_edges.mjs';
 import { FileExchange } from '../web/page_exchange.mjs';
 
-const text = (value) => new TextEncoder().encode(value);
+/** The files of an app, each with the same content; `out` is how many of them are lent. */
+const files = (content) => ({ out: 0, lend() { this.out += 1; return { blob: new Blob([content]), giveBack: () => { this.out -= 1; } }; } });
 const refusal = (name) => () => { throw new DOMException('no', name); };
 afterEach(() => { for (const name of ['showSaveFilePicker', 'showOpenFilePicker', 'showDirectoryPicker', 'document']) delete globalThis[name]; });
 
@@ -17,17 +18,18 @@ test('a file is saved where the user says, from where the dialog is told to begi
     asked.push(options);
     return { createWritable: async () => ({ write: async (file) => written.push(await file.text()), close: async () => {} }) };
   };
-  const exchange = new FileExchange({ read: () => text('content') });
+  const lender = files('content'), exchange = new FileExchange(lender);
   assert.equal(await exchange.move({ paths: ['/tmp/a/notes.txt'], id: 'notes', startIn: 'documents' }), true);
   assert.deepEqual(asked, [{ suggestedName: 'notes.txt', id: 'notes', startIn: 'documents' }]);
   assert.deepEqual(written, ['content']);
+  assert.equal(lender.out, 0);
 });
 
 test('without a place it is a download, and a change of mind is told', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const links = [];
   globalThis.document = { createElement: () => { const link = { click() { links.push(link.download); } }; return link; } };
-  const exchange = new FileExchange({ read: () => text('x') });
+  const lender = files('x'), exchange = new FileExchange(lender);
   assert.equal(await exchange.move({ paths: ['/a.txt', '/b.txt'] }), true);
   assert.deepEqual(links, ['a.txt', 'b.txt']);
   globalThis.showSaveFilePicker = refusal('AbortError');
@@ -38,6 +40,8 @@ test('without a place it is a download, and a change of mind is told', async (t)
   assert.deepEqual(links, ['a.txt', 'b.txt', 'c.txt']);
   globalThis.showSaveFilePicker = refusal('NoModificationAllowedError');
   await assert.rejects(exchange.move({ paths: ['/a.txt'] }), { name: 'NoModificationAllowedError' });
+  // Nobody says when a download was read: those three are not given back.
+  assert.equal(lender.out, 3);
 });
 
 test('any text names a dialog', () => {

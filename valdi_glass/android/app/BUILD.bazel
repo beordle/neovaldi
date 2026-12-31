@@ -1,0 +1,7 @@
+load("//valdi_glass/android:neovaldi_android_library.bzl", "neovaldi_android_library")
+
+# The gallery for Android: libvaldi_glass_android.so. build_official_valdi_apk.sh packs it.
+neovaldi_android_library(
+    modules = ["//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded"],
+    visibility = ["//visibility:public"],
+)

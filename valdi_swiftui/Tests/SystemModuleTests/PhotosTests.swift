@@ -135,6 +135,9 @@ extension SystemModules {
             }
             #expect(offered(nil) == [true, true, true] && offered(.images) == [true, false, true] && offered(.not(.images)) == [false, true, true])
             #expect(offered(.all(of: [.images, .not(.livePhotos)])) == [true, false, true])
+            // Which of the pictures are screenshots is for the user to see: neither they nor the others are kept back.
+            #expect(offered(.screenshots) == [true, false, true] && offered(.all(of: [.images, .not(.screenshots)])) == [true, false, true])
+            #expect(offered(.not(.images)) == offered(.all(of: [.videos, .not(.screenshots)])) && offered(.all(of: [.screenshots, .not(.images)])) == nil)
             // No photo that moves is given to a page.
             #expect(offered(.livePhotos) == nil && offered(.all(of: [.images, .videos])) == nil)
         }

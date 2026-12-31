@@ -3,14 +3,16 @@
 
 /// What of the photo library a picker shows.
 ///
-/// A page learns of a file that it is a picture or a video. Photos that move are given to it as pictures that do not, so there are none of them. That something is a
-/// screenshot, a panorama or a burst is known to the library alone: a filter by that would let everything through or nothing, so there is none.
+/// A page learns of a file that it is a picture or a video. Photos that move are given to it as pictures that do not, so there are none of them. Which pictures are
+/// screenshots is known to the library alone: who is asked for one is shown every picture, and chooses. There is no filter by a panorama or a burst, of which that could not be told.
 public struct PHPickerFilter: Hashable, Sendable {
-    enum Kind: Hashable, CaseIterable { case image, video }
+    enum Kind: Hashable, CaseIterable { case picture, screenshot, video }
     private let kinds: Set<Kind>
-    func admits(_ kind: Kind) -> Bool { kinds.contains(kind) }
+    /// Of pictures and of videos, whether there may be one that is wanted.
+    var admitsPictures: Bool { !kinds.isDisjoint(with: [.picture, .screenshot]) }
+    var admitsVideos: Bool { kinds.contains(.video) }
 
-    public static let images = PHPickerFilter(kinds: [.image]), videos = PHPickerFilter(kinds: [.video]), livePhotos = PHPickerFilter(kinds: [])
+    public static let images = PHPickerFilter(kinds: [.picture, .screenshot]), videos = PHPickerFilter(kinds: [.video]), livePhotos = PHPickerFilter(kinds: []), screenshots = PHPickerFilter(kinds: [.screenshot])
     public static func any(of subfilters: [PHPickerFilter]) -> PHPickerFilter { PHPickerFilter(kinds: subfilters.reduce(into: []) { $0.formUnion($1.kinds) }) }
     public static func all(of subfilters: [PHPickerFilter]) -> PHPickerFilter { PHPickerFilter(kinds: subfilters.reduce(into: Set(Kind.allCases)) { $0.formIntersection($1.kinds) }) }
     public static func not(_ filter: PHPickerFilter) -> PHPickerFilter { PHPickerFilter(kinds: Set(Kind.allCases).subtracting(filter.kinds)) }

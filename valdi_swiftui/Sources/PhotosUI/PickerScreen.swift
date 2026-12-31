@@ -8,7 +8,7 @@ struct PickerScreen: View {
     @Environment(\.pickerBar) private var bar
     @Environment(\.disabledPickerCapabilities) private var disabled
     private var isChinese: Bool { locale.language.languageCode?.identifier == "zh" }
-    private var canChoose: Bool { picking.request.admits(.image) || picking.request.admits(.video) }
+    private var canChoose: Bool { picking.request.admitsPictures || picking.request.admitsVideos }
 
     var body: some View {
         NavigationStack {

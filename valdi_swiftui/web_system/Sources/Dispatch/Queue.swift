@@ -1,6 +1,7 @@
 // Dispatch on the one thread that a Wasm module has. What a queue is given runs there in a turn of its own, in the order
-// it came in: that is what a serial queue promises, and all that a concurrent one can do here. Nothing can wait
-// for what is still to run, since that would never get its turn: such a wait stops the app with a word on why.
+// it came in: that is what a serial queue promises, and all that a concurrent one can do here. Who waits for a queue (`sync`)
+// has what came before run there and then. Nothing else can wait for what is still to run, since that would never get its turn: such
+// a wait stops the app with a word on why.
 
 public struct DispatchQoS: Equatable, Sendable {
     public enum QoSClass: Sendable { case background, utility, `default`, userInitiated, userInteractive, unspecified }
@@ -41,7 +42,8 @@ public class DispatchWorkItem: @unchecked Sendable {
     private var waiting: [() -> Void] = []
     private var isDone = false
     public private(set) var isCancelled = false
-    public init(qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], block: @escaping () -> Void) { work = block }
+    let isBarrier: Bool
+    public init(qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], block: @escaping () -> Void) { (work, isBarrier) = (block, flags.contains(.barrier)) }
     public func perform() {
         guard !isCancelled else { return finish() }
         work()
@@ -77,45 +79,63 @@ public class DispatchQueue: DispatchObject, @unchecked Sendable {
 
     public let label: String, qos: DispatchQoS
     private let target: DispatchQueue?
+    private let isConcurrent: Bool
     private var specifics: [ObjectIdentifier: Any] = [:]
-    /// What came in while it was suspended.
-    private var held: [() -> Void] = []
-    private var suspensions: Int
+    /// What it was given and has not begun, and how many of `Turns` are its own. Those that found their work done already are more.
+    private var line = Line<(work: () -> Void, isBarrier: Bool)>(), turns = 0
+    private var suspensions: Int, isBusy = false
 
     public init(label: String, qos: DispatchQoS = .unspecified, attributes: Attributes = [],
                 autoreleaseFrequency: AutoreleaseFrequency = .inherit, target: DispatchQueue? = nil) {
         (self.label, self.qos, self.target) = (label, qos, target)
         suspensions = attributes.contains(.initiallyInactive) ? 1 : 0
+        isConcurrent = attributes.contains(.concurrent)
     }
 
     override public func suspend() { suspensions += 1 }
     override public func resume() {
         suspensions -= 1
         guard suspensions == 0 else { return }
-        let held = held
-        self.held = []
-        held.forEach(submit)
+        while turns < line.count { takeTurn() }
     }
     override public func activate() { if suspensions > 0 { resume() } }
 
     private func run<T>(_ work: () throws -> T) rethrows -> T {
-        let before = Self.current
-        Self.current = self
-        defer { Self.current = before }
+        let before = (Self.current, isBusy)
+        (Self.current, isBusy) = (self, true)
+        defer { (Self.current, isBusy) = before }
         return try work()
     }
-    private func submit(_ work: @escaping () -> Void) {
-        guard suspensions == 0 else { return held.append(work) }
-        Turns.waiting.append { self.run(work) }
-        Task { @MainActor in Turns.next() }
+    private func submit(isBarrier: Bool = false, _ work: @escaping () -> Void) {
+        line.append((work, isBarrier && self !== Self.shared))
+        if suspensions == 0 { takeTurn() }
+    }
+    private func takeTurn() {
+        turns += 1
+        Turns.waiting.append(self)
+        Task { @MainActor in Turns.waiting.next().turn() }
+    }
+    private func turn() {
+        let isDone = turns > line.count
+        turns -= 1
+        if !isDone, suspensions == 0 { run(line.next().work) }
+    }
+    /// Runs what came before work that is waited for, and then that. A concurrent queue only promises that of a barrier, and one of the
+    /// system's not even then. Work that waits for its own queue would wait forever on a device, and runs at once here.
+    private func wait<T>(isBarrier: Bool = false, for work: () throws -> T) rethrows -> T {
+        precondition(suspensions == 0, "A wait for the queue \(label), which is suspended, never ends on one thread")
+        if !isBusy, !isCurrent() {
+            for _ in 0..<(isConcurrent && (!isBarrier || self === Self.shared) ? (line.lastIndex { $0.isBarrier }.map { $0 + 1 } ?? 0) : line.count) { run(line.next().work) }
+        }
+        return try run(work)
     }
 
     public func async(group: DispatchGroup? = nil, qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [],
                       execute work: @escaping () -> Void) {
         group?.enter()
-        submit { work(); group?.leave() }
+        submit(isBarrier: flags.contains(.barrier)) { work(); group?.leave() }
     }
-    public func async(execute item: DispatchWorkItem) { submit(item.perform) }
+    public func async(execute item: DispatchWorkItem) { submit(isBarrier: item.isBarrier, item.perform) }
     public func async(group: DispatchGroup, execute item: DispatchWorkItem) { async(group: group) { item.perform() } }
 
     public func asyncAfter(deadline: DispatchTime, qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [],
@@ -124,18 +144,18 @@ public class DispatchQueue: DispatchObject, @unchecked Sendable {
         let work = Unchecked(work), now = DispatchTime.now()
         Task { @MainActor in
             if deadline > now { try? await Task.sleep(nanoseconds: deadline.rawValue - now.rawValue) }
-            self.submit(work.value)
+            self.async(flags: flags, execute: work.value)
         }
     }
     public func asyncAfter(wallDeadline: DispatchWallTime, qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [],
                            execute work: @escaping () -> Void) { asyncAfter(deadline: wallDeadline.uptime, execute: work) }
-    public func asyncAfter(deadline: DispatchTime, execute item: DispatchWorkItem) { asyncAfter(deadline: deadline) { item.perform() } }
+    public func asyncAfter(deadline: DispatchTime, execute item: DispatchWorkItem) { asyncAfter(deadline: deadline, flags: item.isBarrier ? .barrier : []) { item.perform() } }
     public func asyncAfter(wallDeadline: DispatchWallTime, execute item: DispatchWorkItem) { asyncAfter(deadline: wallDeadline.uptime, execute: item) }
 
-    /// Nothing else is running, so the work can run at once. It does not wait for what the queue was given before.
-    public func sync<T>(execute work: () throws -> T) rethrows -> T { try run(work) }
-    public func sync<T>(flags: DispatchWorkItemFlags, execute work: () throws -> T) rethrows -> T { try run(work) }
-    public func sync(execute item: DispatchWorkItem) { run(item.perform) }
+    /// What the queue was given before runs first, here and now, for there is no other thread to do it.
+    public func sync<T>(execute work: () throws -> T) rethrows -> T { try wait(for: work) }
+    public func sync<T>(flags: DispatchWorkItemFlags, execute work: () throws -> T) rethrows -> T { try wait(isBarrier: flags.contains(.barrier), for: work) }
+    public func sync(execute item: DispatchWorkItem) { wait(isBarrier: item.isBarrier, for: item.perform) }
 
     public class func concurrentPerform(iterations: Int, execute work: (Int) -> Void) { for i in 0..<iterations { work(i) } }
 
@@ -149,18 +169,25 @@ public class DispatchQueue: DispatchObject, @unchecked Sendable {
     }
 }
 
-/// The order that work came in. Tasks need not run in the order that they were made, so each takes whatever is first here.
-private enum Turns {
-    nonisolated(unsafe) static var waiting: [() -> Void] = []
-    nonisolated(unsafe) private static var done = 0
-    static func next() {
-        let work = waiting[done]
-        waiting[done] = {}
-        done += 1
-        // Now and then, so that a long line costs no more for each.
-        if done == waiting.count || done > 500 { waiting.removeFirst(done); done = 0 }
-        work()
+/// The order that queues were given work in. Tasks need not run in the order that they were made, so each takes whatever is first here.
+private enum Turns { nonisolated(unsafe) static var waiting = Line<DispatchQueue>() }
+
+/// First come, first served.
+private struct Line<Element> {
+    private var all: [Element?] = [], done = 0
+    var count: Int { all.count - done }
+    mutating func append(_ element: Element) { all.append(element) }
+    /// There must be one.
+    mutating func next() -> Element {
+        defer {
+            all[done] = nil
+            done += 1
+            // Now and then, so that a long line costs no more for each.
+            if done == all.count || done > 500 { all.removeFirst(done); done = 0 }
+        }
+        return all[done]!
     }
+    func lastIndex(where fits: (Element) -> Bool) -> Int? { all.lastIndex { $0.map(fits) == true }.map { $0 - done } }
 }
 
 /// There is one thread, which nothing is sent away from.

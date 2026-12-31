@@ -59,6 +59,11 @@ struct DrawingGallery: View {
         HStack {
             tile("radial") { Rectangle().fill(.radialGradient(colors: [.yellow, .red], center: .topLeading, startRadius: 4, endRadius: 70)) }
             tile("elliptical") { Ellipse().fill(.ellipticalGradient(colors: [.white, .blue])) }
+            tile("conic, wide") { Rectangle().fill(.conicGradient(colors: [.red, .yellow, .green, .blue, .purple, .red], center: .center)).frame(height: 36) }
+            tile("the eye's, the device's") {
+                let colors = Gradient(colors: [.blue, .yellow])
+                VStack(spacing: 2) { ForEach([Gradient.ColorSpace.perceptual, .device], id: \.self) { Rectangle().fill(.linearGradient(colors.colorSpace($0), startPoint: .leading, endPoint: .trailing)) } }
+            }
             tile("conic") { Circle().fill(.conicGradient(colors: [.red, .yellow, .green, .blue, .purple, .red], center: .center)) }
             tile("mesh") {
                 MeshGradient(width: 3, height: 3, points: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [0.7, 0.3], [1, 0.5], [0, 1], [0.5, 1], [1, 1]],

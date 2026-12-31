@@ -50,11 +50,6 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
             let a = Oklab(self), b = Oklab(other)
             return Oklab(values: a.values + (b.values - a.values) * part).color(opacity: opacity + (other.opacity - opacity) * part)
         }
-        /// Partly another color, as their light mixes.
-        func lit(with other: RGBA, by part: Double) -> RGBA {
-            func mix(_ a: Double, _ b: Double) -> Double { let a = _DisplayP3.light(a); return _DisplayP3.encoded(a + (_DisplayP3.light(b) - a) * part) }
-            return RGBA(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue), opacity: opacity + (other.opacity - opacity) * part)
-        }
         /// Partly another color.
         func mixed(with other: RGBA, by part: Double) -> RGBA {
             func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * part }
@@ -72,12 +67,37 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
             return "rgba(\(byte(color.x)), \(byte(color.y)), \(byte(color.z)), \((opacity * 1000).rounded() / 1000))"
         }
     }
-    private let light, dark: RGBA
-    /// Where the user asked for more contrast, if it is others then.
-    private var contrasted: Contrasted?
+    private struct Shades: Hashable, Sendable {
+        var light, dark: RGBA
+        /// Where the user asked for more contrast, if it is others then.
+        var contrasted: Contrasted?
+        /// The tint loses its color behind a sheet.
+        var isTint = false
+    }
     private struct Contrasted: Hashable, Sendable { var light, dark: RGBA }
-    /// The tint loses its color behind a sheet.
-    private var isTint = false
+    private final class Kept: Sendable {
+        let shades: Shades
+        init(_ shades: Shades) { self.shades = shades }
+    }
+    /// Views have many colors in them, and are on the stack once for each modifier around them. So a color takes no more room than a reference.
+    private var kept: Kept
+    private var light: RGBA { kept.shades.light }
+    private var dark: RGBA { kept.shades.dark }
+    private var contrasted: Contrasted? {
+        get { kept.shades.contrasted }
+        set { change { $0.contrasted = newValue } }
+    }
+    private var isTint: Bool {
+        get { kept.shades.isTint }
+        set { change { $0.isTint = newValue } }
+    }
+    private mutating func change(_ change: (inout Shades) -> Void) {
+        var shades = kept.shades
+        change(&shades)
+        kept = Kept(shades)
+    }
+    public static func == (a: Color, b: Color) -> Bool { a.kept === b.kept || a.kept.shades == b.kept.shades }
+    public func hash(into hasher: inout Hasher) { hasher.combine(kept.shades) }
     /// Hue, saturation and brightness, each from 0 to 1.
     nonisolated func components(in environment: EnvironmentValues) -> (hue: Double, saturation: Double, brightness: Double, opacity: Double) {
         let color = resolved(in: environment), high = max(color.red, color.green, color.blue), range = high - min(color.red, color.green, color.blue)
@@ -93,8 +113,7 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
     }
 
     nonisolated private init(_ light: RGBA, _ dark: RGBA) {
-        self.light = light
-        self.dark = dark
+        kept = Kept(Shades(light: light, dark: dark))
     }
     nonisolated private init(_ light: UInt32, _ dark: UInt32, _ opacity: (Double, Double) = (1, 1)) {
         func color(_ hex: UInt32, _ opacity: Double) -> RGBA {

@@ -104,6 +104,14 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
     open var isUserInteractionEnabled = true
 
     public private(set) weak var superview: UIView?
+    /// Where the window has the corner of a view that is in no other: what shows it says so.
+    public var _windowPlace: () -> CGPoint = { .zero }
+    /// Where the window has the corner of the view.
+    public var _windowCorner: CGPoint {
+        guard let superview else { return _windowPlace() }
+        let above = superview._windowCorner
+        return CGPoint(x: above.x + frame.minX - superview.bounds.minX, y: above.y + frame.minY - superview.bounds.minY)
+    }
     public private(set) var subviews: [UIView] = []
     open func addSubview(_ view: UIView) { insertSubview(view, at: view.superview === self ? subviews.count - 1 : subviews.count) }
     open func insertSubview(_ view: UIView, at index: Int) {
@@ -185,12 +193,10 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
         tell(self)
     }
 
-    /// Where the topmost view stands in the window. Told by what shows it.
-    public var _originInWindow = CGPoint.zero
+    /// Where the window has the zero of its coordinates.
     private var origin: CGPoint {
-        guard let superview else { return CGPoint(x: _originInWindow.x - bounds.minX, y: _originInWindow.y - bounds.minY) }
-        let around = superview.origin
-        return CGPoint(x: around.x + frame.minX - bounds.minX, y: around.y + frame.minY - bounds.minY)
+        let corner = _windowCorner
+        return CGPoint(x: corner.x - bounds.minX, y: corner.y - bounds.minY)
     }
     /// With nil, from the coordinates of the window or to them.
     open func convert(_ point: CGPoint, to view: UIView?) -> CGPoint {

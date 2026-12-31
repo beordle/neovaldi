@@ -16,8 +16,8 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
-# What a session mounts. Separate so that a root's own contract (GalleryRoot.hpp) can name it
-# without depending on the engine.
+# What a session mounts. Separate so that what makes one (AppRoot.hpp) can name it without
+# depending on the engine.
 cc_library(
     name = "root_spec",
     hdrs = [
@@ -28,6 +28,22 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":host_types",
+        "//valdi_core:valdi_core_cc",
+    ],
+)
+
+# An app's root component, its properties and its events, as what a session mounts. The hosts take
+# the app through this and know nothing else of it.
+cc_library(
+    name = "app_root",
+    srcs = ["src/AppRoot.cpp"],
+    hdrs = ["include/valdi_glass_host/AppRoot.hpp"],
+    copts = ["-std=c++20", "-O2", "-fexceptions"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":host_types",
+        ":root_spec",
         "//valdi_core:valdi_core_cc",
     ],
 )
@@ -112,6 +128,18 @@ cc_test(
     copts = ["-std=c++20"],
     deps = [
         ":native_tree",
+        "//libs/utils:utils_oss_cc",
+        "@gtest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "app_root_test",
+    size = "small",
+    srcs = ["tests/app_root_test.cpp"],
+    copts = ["-std=c++20"],
+    deps = [
+        ":app_root",
         "//libs/utils:utils_oss_cc",
         "@gtest//:gtest_main",
     ],
