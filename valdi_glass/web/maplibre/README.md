@@ -1,0 +1,3 @@
+`maplibre-gl.mjs` and `maplibre-gl-worker.mjs` are MapLibre GL JS 6.23.1 (https://github.com/maplibre/maplibre-gl-js), unchanged, as published. Their license, BSD-3-Clause, with those of the code that they contain, is `LICENSE.txt`.
+
+`page_map.mjs` loads them, and only when an app shows a map. What a map then shows comes from OpenFreeMap (https://openfreemap.org) unless the page names another source: vector tiles in the schema of OpenMapTiles (https://openmaptiles.org) with data from OpenStreetMap (https://www.openstreetmap.org/copyright). None of it is here; its attribution is shown on every map.

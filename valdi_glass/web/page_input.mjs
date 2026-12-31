@@ -180,6 +180,8 @@ export function createPointerInput({ mod, canvas, viewport }) {
     if (pendingWheel === null) return;
     const wheel = pendingWheel;
     pendingWheel = null;
+    // A map, say, has its own use for it.
+    if (mod.nativeApp?.wheel(wheel.x, wheel.y, wheel.dx, wheel.dy)) return;
     mod._neovaldi_wheel_event(wheel.x, wheel.y, wheel.dx, wheel.dy, wheel.time);
   };
   canvas.addEventListener('wheel', (ev) => {
