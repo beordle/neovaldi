@@ -3134,7 +3134,9 @@ public:
     }
 
     const Picture& run(const GlassScene& scene, const std::vector<FramePlanStep>& steps) {
-        for (const FramePlanStep& s : steps) {
+        for (size_t i = 0; i < steps.size(); ++i) {
+            const FramePlanStep& s = steps[i];
+            const bool pass_goes_on = i > 0 && goes_on_with_pass(steps[i - 1], s);
             Picture& dst = _targets[s.dst];
             Picture& src = _targets[s.src];
             const int x0 = static_cast<int>(s.x0), y0 = static_cast<int>(s.y0), x1 = static_cast<int>(s.x1), y1 = static_cast<int>(s.y1);
@@ -3151,12 +3153,12 @@ public:
                     const bool down = static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown;
                     const Picture from = src;
                     if (s.blur_offset == FramePlanner::GroupBlur::kDownOffset) {
-                        std::fill(dst.px.begin(), dst.px.end(), kNothing);
+                        if (!pass_goes_on) std::fill(dst.px.begin(), dst.px.end(), kNothing);
                         for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) dst.ref(x, y) = halved(from, x, y);
                         break;
                     }
                     const bool level = from.w == dst.w; // Smoothed at its own size.
-                    std::fill(dst.px.begin(), dst.px.end(), 7u);
+                    if (!pass_goes_on) std::fill(dst.px.begin(), dst.px.end(), 7u);
                     const int reach = down ? (s.blur_offset > 2.4f ? 3 : 2) : 4;
                     for (int y = y0; y < y1; ++y) {
                         for (int x = x0; x < x1; ++x) {
@@ -3494,6 +3496,181 @@ TEST(FramePlanPicture, WhatIsKeptIsWhatWouldBeDrawnFromNothing) {
     EXPECT_GT(through, 5u);
     EXPECT_GT(whole, 10u);
     EXPECT_GT(recaptured, 20u);
+}
+
+// What lies under something opaque is not drawn, and what reads it is not captured for. The truth is the plan of a scene
+// whose opaque things do not say that they are: the pictures are made of the same instances.
+TEST(FramePlanPicture, WhatIsHiddenIsNotMissed) {
+    size_t fewer = 0, inPart = 0, together = 0;
+    for (uint32_t seed = 1; seed <= 24; ++seed) {
+        const int kW = seed % 4 == 0 ? 400 : 200, kH = seed % 4 == 0 ? 900 : 400;
+        std::mt19937 random(seed);
+        const auto upTo = [&random](int n) { return static_cast<int>(random() % static_cast<uint32_t>(n)); };
+        struct Thing { int kind; float x, y, w, h, fill; };
+        const auto thing = [&]() {
+            const int kind = upTo(8);
+            const bool cover = kind == 0;
+            const float w = cover ? kW * (0.4f + 0.1f * upTo(7)) : 4.0f + upTo(50), h = cover ? kH * (0.4f + 0.1f * upTo(7)) : 4.0f + upTo(50);
+            return Thing{kind, static_cast<float>(upTo(kW)) - w * 0.3f, static_cast<float>(upTo(kH)) - h * 0.3f, w, h, 0.1f + 0.001f * upTo(800)};
+        };
+        std::vector<Thing> under, content, bars;
+        for (int i = 0; i < 4; ++i) under.push_back(thing());
+        for (int i = 0; i < 9; ++i) content.push_back(thing());
+        if (seed % 2 == 0) bars.push_back(thing());
+        const auto build = [&](bool says) {
+            GlassScene s = emptyScene();
+            s.viewport_w = kW;
+            s.viewport_h = kH;
+            s.scale_factor = 1.0f;
+            s.color_model = seed % 3 == 0 ? ColorModel::Light : ColorModel::Display;
+            const auto push = [&](const Thing& t, bool glasses) {
+                if (glasses && t.kind >= 6) {
+                    GlassInstance g = glassAt(t.x, t.y, t.w + 20, t.h + 20);
+                    if (seed % 5 == 0 && t.w > 30) g.blur_lod = 4.0f;
+                    pushGlassCard(s, g);
+                    return;
+                }
+                QuadInstance q = quadAt(t.x, t.y, t.w, t.h);
+                q.fill_r = q.fill2_r = t.fill;
+                q.fill_a = q.fill2_a = t.kind <= 1 ? 1.0f : 0.5f;
+                if (!says) q.edge_width = 1e-3f;
+                s.push_quad(q);
+            };
+            pushOpaqueWallpaper(s, 0.5f);
+            for (const Thing& t : under) push(t, false);
+            s.active_layer = CompositorLayer::Content;
+            for (const Thing& t : content) push(t, true);
+            s.active_layer = CompositorLayer::Overlay;
+            for (const Thing& t : bars) push(t, true);
+            return s;
+        };
+        const auto draws = [](const std::vector<FramePlanStep>& steps) {
+            return std::count_if(steps.begin(), steps.end(), [](const FramePlanStep& s) { return s.kind == static_cast<uint32_t>(FrameStepKind::DrawBatch); });
+        };
+        FramePlanner planner;
+        PlanRunner kept(kW, kH);
+        for (int frame = 0; frame < 16; ++frame) {
+            auto& list = upTo(5) == 0 ? under : content;
+            Thing& one = list[upTo(static_cast<int>(list.size()))];
+            switch (upTo(5)) {
+                case 0: one = thing(); break;
+                case 1: for (Thing& t : content) t.y += 7; break;
+                case 2: one.fill = 0.1f + 0.001f * upTo(800); break;
+                default: one.x += 5; one.y -= 9; break;
+            }
+            const GlassScene scene = build(true), silent = build(false);
+            ASSERT_EQ(scene.batches.size(), silent.batches.size());
+            const auto& steps = planner.plan(scene, keeping(frame == 0 ? 7u : 0u, seed % 7 == 0));
+            inPart += steps.front().kind != static_cast<uint32_t>(FrameStepKind::ClearScene);
+            const Picture got = kept.run(scene, steps);
+            FramePlanInputs plain = keeping(7u, seed % 7 == 0);
+            plain.retained_layers = false;
+            FramePlanner all, fresh;
+            PlanRunner once(kW, kH), again(kW, kH);
+            const auto& everything = all.plan(silent, plain);
+            const auto& seen = fresh.plan(scene, plain);
+            ++together;
+            fewer += draws(seen) < draws(everything);
+            const Picture want = once.run(scene, everything), whole = again.run(scene, seen);
+            size_t wrong = 0, wrongWhole = 0;
+            for (size_t i = 0; i < want.px.size(); ++i) {
+                wrong += got.px[i] != want.px[i];
+                wrongWhole += whole.px[i] != want.px[i];
+            }
+            ASSERT_EQ(wrongWhole, 0u) << "seed " << seed << " frame " << frame;
+            ASSERT_EQ(wrong, 0u) << "seed " << seed << " frame " << frame;
+        }
+    }
+    EXPECT_GT(fewer, together / 4);
+    EXPECT_GT(inPart, together / 4);
+}
+
+// A page with glass at its top and at its bottom, and maybe a sheet over nearly all of it.
+GlassScene pageWithBars(float sheetRadius, float sheetAlpha, bool hasSheet = true) {
+    GlassScene s = emptyScene();
+    pushOpaqueWallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    pushGlassCard(s, glassAt(20, 60, 60, 44));
+    pushGlassCard(s, glassAt(40, 700, 320, 62));
+    if (!hasSheet) return s;
+    s.push_quad(quadAt(0, 0, 400, 800)); // The page is dimmed.
+    s.quads.back().fill_a = s.quads.back().fill2_a = 0.4f;
+    QuadInstance sheet = quadAt(0, 10, 400, 840);
+    sheet.radius = sheetRadius;
+    sheet.squircle_n = 4.0f;
+    sheet.fill_a = sheet.fill2_a = sheetAlpha;
+    s.push_quad(sheet);
+    return s;
+}
+
+TEST(FramePlan, ThePageBehindASheetIsNotDrawn) {
+    const GlassScene open = pageWithBars(38.0f, 0.99f), covered = pageWithBars(38.0f, 1.0f);
+    ASSERT_EQ(open.batches.size(), covered.batches.size());
+    const auto all = planOf(open), seen = planOf(covered);
+    const auto glass = [](const Lines& lines) {
+        return std::count_if(lines.begin(), lines.end(), [](const std::string& l) { return l.find("Glass") != std::string::npos || l.find("Bg") != std::string::npos; });
+    };
+    EXPECT_LT(seen.size(), all.size());
+    EXPECT_LT(glass(seen), glass(all));
+    // Where a corner of the sheet leaves the glass in sight, it is drawn.
+    EXPECT_EQ(planOf(pageWithBars(200.0f, 1.0f)).size(), all.size());
+}
+
+// What lies under the side of a cover that fades is seen through it.
+TEST(FramePlan, ACoverHidesNothingWhereItFades) {
+    const auto draws = [](float fade) {
+        GlassScene s = emptyScene();
+        s.active_layer = CompositorLayer::Content;
+        s.push_quad(quadAt(20, 120, 100, 30));
+        s.push_shadow({}); // Another batch, or one step would draw both.
+        QuadInstance cover = quadAt(0, 0, s.viewport_w, s.viewport_h);
+        cover.fill_a = cover.fill2_a = 1.0f;
+        cover.clip_id = s.push_child_clip(0, {0, 100, s.viewport_w, s.viewport_h - 100}, {}, 4.0f, 0.0f, {0, fade, 0, 0});
+        s.push_quad(cover);
+        FramePlanner planner;
+        const auto& steps = planner.plan(s, {});
+        return std::count_if(steps.begin(), steps.end(), [&s](const FramePlanStep& step) {
+            return step.kind == static_cast<uint32_t>(FrameStepKind::DrawBatch) && s.batches[step.batch].kind == BatchKind::Quad;
+        });
+    };
+    EXPECT_EQ(draws(0), 1);
+    EXPECT_EQ(draws(10), 1);
+    EXPECT_EQ(draws(40), 2);
+}
+
+// Glass at the top and at the bottom do not make what is between them be captured.
+TEST(FramePlan, GlassFarApartIsCapturedForApart) {
+    const auto captured = [](const GlassScene& s, FramePlanner& planner) {
+        uint64_t area = 0;
+        for (const FramePlanStep& step : planner.plan(s, keeping())) {
+            if (step.kind == static_cast<uint32_t>(FrameStepKind::CopyToPyramid) && step.level == 0) area += static_cast<uint64_t>(step.x1 - step.x0) * (step.y1 - step.y0);
+        }
+        return area;
+    };
+    FramePlanner planner;
+    GlassScene page = pageWithBars(0, 0, false);
+    EXPECT_EQ(captured(page, planner), 400u * 800u); // Kept whole, in case it stays.
+    // It scrolls: only what the two read.
+    for (int frame = 1; frame < 4; ++frame) {
+        page.quads[0].fill_r += 0.01f;
+        const uint64_t area = captured(page, planner);
+        EXPECT_GT(area, 60u * 44u + 320u * 62u);
+        EXPECT_LT(area, 400u * 800u / 3u);
+    }
+}
+
+// A glass that moves far from another does not make what the other reads be captured again.
+TEST(FramePlanRetained, AGlassThatMovesIsCapturedForAlone) {
+    const auto scene = [](float lensY) {
+        GlassScene s = pageUnderBar(); // Its bar is at the bottom.
+        s.push_glass_bg(glassAt(160, lensY, 80, 80));
+        return s;
+    };
+    FramePlanner planner;
+    planOf(planner, scene(60), keeping());
+    const Lines plan = planOf(planner, scene(220), keeping());
+    EXPECT_EQ(countOf(plan, "copy Content>Local.0"), 1u);
+    EXPECT_EQ(countOf(plan, "down Content>Half"), 1u);
 }
 
 } // namespace valdi_glass

@@ -144,7 +144,7 @@ public func swiftuiPrepare() {
 
 /// Everything that is around the app is said here, where it may ask for it while it starts. `preferences` are those of `swiftui_set_preferences`.
 @_expose(wasm, "swiftui_start") @_cdecl("swiftui_start")
-public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float, _ dark: Int32, _ preferences: UInt32) -> Int32 {
+public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float, _ coveredBottom: Float, _ dark: Int32, _ preferences: UInt32) -> Int32 {
     MainActor.assumeIsolated {
         guard let root = AppRoot.current else { return 0 }
         UIDisplay._request = { Host.backend.requestUpdate() }
@@ -152,7 +152,7 @@ public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ top:
         UIDisplay._makeVideoDecoder = { NeoValdiVideoDecoder($0, $1, $2) }
         UIFeedbackGenerator._vibrate = { neovaldi_app_vibrate($0.map(Int32.init), Int32($0.count)) }
         UIWindow._endEditing = { neovaldi_app_end_editing() }
-        let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), displayScale: CGFloat(scale),
+        let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), coveredBottom: CGFloat(coveredBottom), displayScale: CGFloat(scale),
                                      colorScheme: dark != 0 ? .dark : .light, preferences: wishes(preferences), backend: Host.backend) { root.view }
         Host.session = session
         session.update()
@@ -181,11 +181,11 @@ public func swiftuiRendererWasReset() { MainActor.assumeIsolated { UIDisplay._re
 public func swiftuiRedraw() { MainActor.assumeIsolated { UIDisplay._redraw() } }
 
 @_expose(wasm, "swiftui_resize") @_cdecl("swiftui_resize")
-public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float) {
+public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float, _ coveredBottom: Float) {
     MainActor.assumeIsolated {
         Host.backend.forgetMeasures()
         UIDisplay._redraw()
-        Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), displayScale: CGFloat(scale))
+        Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), coveredBottom: CGFloat(coveredBottom), displayScale: CGFloat(scale))
     }
 }
 

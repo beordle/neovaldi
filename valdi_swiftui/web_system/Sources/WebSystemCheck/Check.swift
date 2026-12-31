@@ -23,7 +23,22 @@ nonisolated(unsafe) var log: [String] = []
     }
 }
 
+/// With the packs of `tools/web_system_host.mjs`.
+@MainActor func checkLanguages() {
+    let date = Date(timeIntervalSince1970: 1_800_000_000)
+    func month(_ language: String) -> String { date.formatted(Date.FormatStyle(locale: Locale(identifier: language), timeZone: .gmt).month(.wide)) }
+    log = ["en_US", "fr_FR", "nb_NO", "zh_CN", "de_DE"].map(month)
+    expect("languages come in packs", ["January", "janvier", "januar", "一月", "January"])
+    log = ["李", "王", "陈"].sorted { $0.compare($1, locale: Locale(identifier: "zh_CN")) == .orderedAscending }
+    expect("an order of a language", ["陈", "李", "王"])
+    let big5 = String.Encoding(rawValue: 0x8000_0A03) // As `CFStringConvertEncodingToNSStringEncoding` has it.
+    log = ["汉字".applyingTransform(.toLatin, reverse: false) ?? "none", String(data: Data([0xA4, 0xA4]), encoding: big5) ?? "none"]
+    expect("scripts and encodings", ["hàn zì", "中"])
+}
+
 @MainActor func check() async {
+    checkLanguages()
+
     let serial = DispatchQueue(label: "serial")
     serial.async { log.append("1") }
     serial.async { log.append("2"); DispatchQueue.main.async { log.append("4") } }

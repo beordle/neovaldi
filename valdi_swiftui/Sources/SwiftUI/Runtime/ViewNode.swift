@@ -314,6 +314,8 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     var presented: [PresentedItem] = []
     /// Whether a page that was just laid out has its search field where the tab bar would be.
     var hasLowSearch = false
+    /// How much of the window lies under what is not the app's, at its bottom.
+    var coveredBottom: CGFloat = 0
     /// The element that was tapped last, and where it was: what is presented comes from there.
     var lastTouch: (element: UInt32, place: CGRect)?
     var isWindowCovered: Bool {

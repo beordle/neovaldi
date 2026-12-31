@@ -20,11 +20,13 @@ import Foundation
     private let makeRoot: () -> any View
 
     /// `now` counts seconds that only go forward; the views move by it. `root` is first asked for when `UIScreen` knows what is around it.
-    public init<V: View>(size: CGSize, safeArea: EdgeInsets = EdgeInsets(), displayScale: CGFloat = 1, colorScheme: ColorScheme = .light, preferences: HostPreferences = HostPreferences(),
+    /// For `coveredBottom` see `resize`.
+    public init<V: View>(size: CGSize, safeArea: EdgeInsets = EdgeInsets(), coveredBottom: CGFloat = 0, displayScale: CGFloat = 1, colorScheme: ColorScheme = .light, preferences: HostPreferences = HostPreferences(),
                          backend: any ElementBackend, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, @ViewBuilder root: @escaping () -> V) {
         self.backend = backend
         (self.size, self.safeArea, self.displayScale, self.colorScheme, self.preferences) = (size, safeArea, displayScale, colorScheme, preferences)
         graph = ViewGraph(backend: backend, now: now)
+        graph.coveredBottom = coveredBottom
         rootElement = graph.makeElementID()
         makeRoot = { root().modifier(PageScope()) }
         (shownSizeClass, shownVerticalClass, wasTall) = (sizeClass, verticalSizeClass, isTall)
@@ -39,11 +41,14 @@ import Foundation
         PastValues.isShown(in: graph)
     }
 
-    public func resize(_ size: CGSize, safeArea: EdgeInsets = EdgeInsets(), displayScale: CGFloat? = nil) {
+    /// `coveredBottom` is how much of the window lies under what is not the app's, such as a browser's bars. It is part of the safe
+    /// area, but unlike the rest of that, where a bar of the app lies partly, nothing there can be seen well or touched.
+    public func resize(_ size: CGSize, safeArea: EdgeInsets = EdgeInsets(), coveredBottom: CGFloat = 0, displayScale: CGFloat? = nil) {
         let displayScale = displayScale ?? self.displayScale
-        guard size != self.size || safeArea != self.safeArea || displayScale != self.displayScale else { return }
+        guard size != self.size || safeArea != self.safeArea || coveredBottom != graph.coveredBottom || displayScale != self.displayScale else { return }
         self.size = size
         self.safeArea = safeArea
+        graph.coveredBottom = coveredBottom
         tellScreen(scale: displayScale)
         if sizeClass != shownSizeClass || verticalSizeClass != shownVerticalClass || isTall != wasTall || displayScale != self.displayScale {
             self.displayScale = displayScale

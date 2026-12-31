@@ -2,14 +2,17 @@
 // module of its own, such as a SwiftUI app (valdi_swiftui). The two modules have a memory each;
 // what goes between them is copied here.
 //
-//   loadNativeApp({ mod, rhi }, url, list, extension, id) -> Promise<app>    `mod` is the engine, not yet initialised, and `rhi`
-//                          the compositor; `list` names the app's files, empty for none.
+//   loadNativeApp({ mod, rhi }, url, options) -> Promise<app>    `mod` is the engine, not yet initialised, and `rhi`
+//                          the compositor. The options are what the page's meta elements say, each empty or left out for none:
+//                          `files` is the address of a list of what the app is delivered with.
 //                          `extension` is a module of the app's own for what its program imports beyond the engine and
 //                          the system, empty for none. Its default export gets { files, text, give, exports }: the app's
 //                          files, a text at an address of the program, `give(text, use)` to lend it one, and what it
 //                          exports; and returns { module: { name: function } }.
 //                          `id` is what the app's files are kept under among those of other apps of this origin (page_kept_files.mjs);
 //                          if empty, that is the folder that the page is in.
+//                          `languages` names what the app writes in whoever reads it, with spaces between (page_languages.mjs).
+//                          `map` is where its maps come from (page_map.mjs), empty for the usual place.
 //   app.start(viewport)    initialises the engine for the app and shows it; throws when it cannot
 //   app.beforeFrame(viewport)  tells the app of a new size and has it bring its elements up to date
 
@@ -21,6 +24,7 @@ import { Documents } from './page_documents.mjs';
 import { FileExchange } from './page_exchange.mjs';
 import { MemoryFiles } from './page_files.mjs';
 import { keepFiles } from './page_kept_files.mjs';
+import { addLanguagePacks, fetchLanguagePacks } from './page_languages.mjs';
 import { Locations } from './page_location.mjs';
 import { Maps } from './page_map.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
@@ -256,17 +260,24 @@ async function compile(url) {
   return WebAssembly.compileStreaming(response);
 }
 
+/** The module, and what the reader needs of Foundation's own data, of which it has nothing. One that was linked with all of it asks for none. */
+async function program(url, languages) {
+  const module = await compile(url);
+  const needsLanguages = WebAssembly.Module.exports(module).some(({ name }) => name === 'language_data_add');
+  return { module, packs: needsLanguages ? await fetchLanguagePacks(new URL('./languages/', new URL(url, document.baseURI)), languages.split(' ').filter(Boolean)) : [] };
+}
+
 /** What an app has in its user defaults comes into their files this many milliseconds after it did something. */
 const SETTLES_AFTER = 500;
 
-export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
+export async function loadNativeApp({ mod, rhi }, url, { files: list = '', extension = '', id = '', languages = '', map = '' } = {}) {
   let app;
   const files = new MemoryFiles();
   files.write(PROGRAM, new Uint8Array(0));
   for (const name of timeZoneNames()) files.provide(`/usr/share/zoneinfo/${name}`, () => timeZoneFile(name));
   const name = id || new URL('.', document.baseURI).pathname;
   const scene = new SceneValues(files, name);
-  const coming = Promise.all([compile(url), list && deliver(list, files), restore(files, name)]);
+  const coming = Promise.all([program(url, languages), list && deliver(list, files), restore(files, name)]);
   // A test starts the app with options and with files of its own, and can take over what the app keeps.
   if (window.__neovaldiHooks) window.__neovaldiHooks.appKept = () => [HOME, SCENE].flatMap((folder) => files.list(folder)).map((path) => [path, files.read(path)]);
   const { options = [], contents = {} } = window.__neovaldiHooks?.appLaunch ?? {};
@@ -290,7 +301,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
     give(said, (at, size) => give(content ?? '', (from, length) => app.swiftui_service_answer(call, kind, at, size, from, length, picture, ...pictures.size(picture))));
   }, pictures, {
     camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), files: exchange,
-    location: new Locations(motions), map: new Maps(pictures, document.querySelector('meta[name="neovaldi-map"]')?.content), motion: new Motion(motions), notifications: new Notifications(files, sound), photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
+    location: new Locations(motions), map: new Maps(pictures, map), motion: new Motion(motions), notifications: new Notifications(files, sound), photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
     player: new Players(files, pictures, sound), recorder: new Recorders(files, access), site: new Site(), sound, speech: new Speech(sound), video: new Videos(pictures),
   });
   // A picture as the app hands it over; the numbers are those of `CNeoValdi.h`.
@@ -389,7 +400,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
 
   const wasi = wasiImports(() => app.memory, files, options, ENVIRONMENT);
   // The browser takes a moment to say what it knows. It has that while the app comes, which mostly takes longer.
-  const [[module]] = await Promise.all([coming, services.prepare()]);
+  const [[{ module, packs }]] = await Promise.all([coming, services.prepare()]);
   writePreferences(files);
   for (const [path, content] of Object.entries(contents)) files.place(path, Uint8Array.from(atob(content), (letter) => letter.charCodeAt(0)));
   const imports = { neovaldi: engine, web_system: system, wasi_snapshot_preview1: {} };
@@ -402,6 +413,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
   }
   app = (await WebAssembly.instantiate(module, imports)).exports;
   app._initialize?.();
+  addLanguagePacks(app, packs);
   app.web_tasks_install?.();
 
   function give(lent, use) {
@@ -467,7 +479,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
   /** The window as the app is told of it, or nothing if it is as it was. */
   function changed(viewport) {
     const safe = viewport.readSafeArea();
-    const next = [viewport.w, viewport.h, viewport.dpr, safe.top, safe.right, safe.bottom, safe.left];
+    const next = [viewport.w, viewport.h, viewport.dpr, safe.top, safe.right, safe.bottom, safe.left, safe.coveredBottom];
     if (`${next}` === shown) return undefined;
     shown = `${next}`;
     density = viewport.dpr;

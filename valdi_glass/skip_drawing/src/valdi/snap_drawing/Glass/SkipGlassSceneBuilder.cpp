@@ -841,7 +841,15 @@ struct DrawnLayer {
     // and paint over its parent, so it is a platter: its tint as a fill on the parent's surface,
     // with no backdrop and bend of its own, and over that the edge of liquid glass. The exception is
     // a clear lens (a selection droplet on a frosted track), which is meant to show the backdrop sharply.
-    bool drawsPlatter() const { return isGlass && mode == valdi_glass::GlassSurfaceMode::Platter; }
+    // So is a flat pane whose tint lets nothing through: that is all there is to see of it.
+    bool drawsPlatter() const { return isGlass && (mode == valdi_glass::GlassSurfaceMode::Platter || showsOnlyTint()); }
+    bool showsOnlyTint() const {
+        const bool lit = opt.rim_intensity > 0.0f || opt.inner_shadow_strength > 0.0f || opt.outer_stroke_alpha > 0.0f || opt.edr_specular_gain > 0.0f;
+        return mode != valdi_glass::GlassSurfaceMode::Lens && opt.glass_tint.a * glassOpacity >= 1.0f && !lit && opt.roughness <= 0.0f && opt.body_inset <= 0.0f && opt.glass_ripple <= 0.0f &&
+               !opt.glass_no_bleed && !opt.glass_conic_specular && !opt.glass_motion_blur && !opt.glass_bloom && !opt.glass_gloom && !opt.glass_noir &&
+               opt.glass_distort == 0 && opt.glass_mosaic == 0 && !opt.glass_zoom_blur && !opt.glass_chromatic_rim && !opt.glass_fluted && !opt.glass_thermal &&
+               opt.material_flags == static_cast<uint32_t>(valdi_glass::GlassProfile::Liquid) << valdi_glass::kGlassProfileShift;
+    }
     // An edge has no angle, so a platter that is turned has none.
     bool drawsPlatterEdge() const {
         constexpr uint32_t kProfile = valdi_glass::kGlassProfileMask << valdi_glass::kGlassProfileShift;
@@ -922,6 +930,7 @@ private:
 
     bool isOutsideClip(const DrawnLayer& d, uint32_t within) const;
     uint32_t clipToBox(Layer& layer, const Place& at);
+    uint32_t clipToFadingEdges(const ScrollLayer& layer, const Place& at, uint32_t box);
 
     // What a layer draws itself, in the order it is drawn; drawChildren comes after drawContent.
     void drawShadow(const DrawnLayer& d);
@@ -1029,6 +1038,8 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
 
     Place inside = at;
     if (clips) inside.clip = clipToBox(layer, at);
+    const uint32_t box = inside.clip;
+    if (scrollLayer != nullptr) inside.clip = clipToFadingEdges(*scrollLayer, at, inside.clip);
     if (d.isGlass || d.opt.kind == SkipOpticalKind::VariableBlur) ++inside.glassDepth;
     // A glass on an effect shows the effect, not what the glass the effect is on shows.
     if (d.opt.kind == SkipOpticalKind::Effect) inside.glassDepth = 0;
@@ -1048,7 +1059,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
             }
         }
     }
-    if (scrollLayer != nullptr) drawScrollIndicator(*scrollLayer, d, inside.clip);
+    if (scrollLayer != nullptr) drawScrollIndicator(*scrollLayer, d, box);
 }
 
 // Glasses that share a merge group and follow one another are drawn as one, so that the shader can
@@ -1136,6 +1147,18 @@ uint32_t SceneWriter::clipToBox(Layer& layer, const Place& at) {
     const float h = static_cast<float>(layer.getFrame().height());
     const auto placed = at.space.place({0.0f, 0.0f, w, h});
     return _scene.push_child_clip(at.clip, placed.box, at.space.corners(cornersOf(layer), w, h), layer.optical().squircle_n, placed.rotation);
+}
+
+// What scrolls fades towards the edges of its layer that ask for it, inside `box`, the clip to the layer.
+uint32_t SceneWriter::clipToFadingEdges(const ScrollLayer& layer, const Place& at, uint32_t box) {
+    const auto edges = layer.getFadingEdges();
+    if (edges.leading <= 0.0f && edges.trailing <= 0.0f) return box;
+    const bool across = layer.isHorizontal();
+    const float w = static_cast<float>(layer.getFrame().width()), h = static_cast<float>(layer.getFrame().height());
+    const auto placed = at.space.place({0.0f, 0.0f, w, h});
+    const float leading = at.space.length(edges.leading), trailing = at.space.length(edges.trailing);
+    const auto fade = across ? valdi_glass::ClipFade{leading, 0.0f, trailing, 0.0f} : valdi_glass::ClipFade{0.0f, leading, 0.0f, trailing};
+    return _scene.push_child_clip(box, placed.box, {}, 4.0f, placed.rotation, fade);
 }
 
 void SceneWriter::drawShadow(const DrawnLayer& d) {

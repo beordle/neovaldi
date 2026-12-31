@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build, package, sign, and deploy the OFFICIAL Snapchat Valdi + Real TSX + C++ Yoga + Vulkan 1.1 Android APK!
+# Builds, packages and signs the gallery's APK, and installs it when a device is attached. Runs on a
+# Mac and on Linux. Needs the Android SDK, a JDK, node and naga (naga-cli); Bazel brings the NDK.
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ROOT_DIR="$REPO_ROOT/valdi_glass"
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-NDK="${ANDROID_NDK_HOME:-$SDK/ndk/27.1.12297006}"
 BUILD_TOOLS="${ANDROID_BUILD_TOOLS:-$SDK/build-tools/36.0.0}"
 PLATFORM="${ANDROID_PLATFORM:-$SDK/platforms/android-36}"
 ADB="$SDK/platform-tools/adb"
@@ -22,15 +22,9 @@ APK_STAGE="$OUT_DIR/apk_stage"
 mkdir -p "$OUT_DIR" "$APK_STAGE"
 
 echo "[1/5] Bazel cross-compiling Official Snapchat Valdi + QuickJS + Yoga + TahoeGlassApp.tsx + Vulkan 1.1 (arm64-v8a)..."
-(cd "$REPO_ROOT" && ANDROID_HOME="$SDK" ANDROID_NDK_HOME="$NDK" \
-    "$BAZEL" build --config=android --platforms=@snap_platforms//os:android_arm64 \
-    --compilation_mode=opt \
-    --valdi_js_engine=quickjs \
-    --valdi_drawing_backend=glass \
-    --linkopt="-L$NDK/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/aarch64-linux-android/29" \
-    //valdi_glass/valdi_backend:libvaldi_glass_android.so)
+(cd "$REPO_ROOT" && "$BAZEL" build --config=glass_android //valdi_glass/android/app:libvaldi_glass_android.so)
 
-SO_PATH="$REPO_ROOT/bazel-bin/valdi_glass/valdi_backend/libvaldi_glass_android.so"
+SO_PATH="$REPO_ROOT/bazel-bin/valdi_glass/android/app/libvaldi_glass_android.so"
 echo "    Built: $SO_PATH ($(du -h "$SO_PATH" | awk '{print $1}'))"
 
 echo "[2/5] Compiling Java sources -> classes.dex (javac + d8)..."
@@ -40,7 +34,7 @@ mkdir -p "$APK_STAGE/classes" "$APK_STAGE/dex" "$APK_STAGE/assets/spv" "$APK_STA
 javac --release 11 -classpath "$PLATFORM/android.jar" \
     -d "$APK_STAGE/classes" \
     "$ROOT_DIR/android/app/java/com/valdiglass/MainActivity.java" \
-    "$ROOT_DIR/android/app/java/com/valdiglass/ValdiGlassSurfaceView.java"
+    "$ROOT_DIR/android/host/java/com/valdiglass/ValdiGlassSurfaceView.java"
 
 "$BUILD_TOOLS/d8" --min-api 29 --lib "$PLATFORM/android.jar" \
     --output "$APK_STAGE/dex" \
@@ -49,10 +43,11 @@ javac --release 11 -classpath "$PLATFORM/android.jar" \
 echo "[3/5] Compiling SSOT WGSL shaders (naga -> 23 SPIR-V) & staging native libs..."
 node "$ROOT_DIR/tools/compile_shaders.mjs"
 cp "$SO_PATH" "$APK_STAGE/lib/arm64-v8a/libvaldi_glass_android.so"
-cp "$NDK/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
-    "$APK_STAGE/lib/arm64-v8a/" 2>/dev/null || true
+# The C++ runtime of the NDK that Bazel compiled with.
+NDK_REPO="$(cd "$REPO_ROOT" && dirname "$("$BAZEL" query --output=location @androidndk//:BUILD.bazel | cut -d: -f1)")"
+cp "$NDK_REPO"/ndk/toolchains/llvm/prebuilt/*/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so \
+    "$APK_STAGE/lib/arm64-v8a/"
 cp "$ROOT_DIR/build/spv/"*.spv "$APK_STAGE/assets/spv/"
-echo "// Embedded inside libvaldi_glass_android.so via Valdi StaticResourceRegistry" > "$APK_STAGE/assets/valdi_gallery_jscore.js"
 
 echo "[4/5] Packaging & signing valdi-glass-official-android.apk..."
 "$BUILD_TOOLS/aapt2" link \

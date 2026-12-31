@@ -4,6 +4,8 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { WASI } from 'node:wasi';
+import { gunzipSync } from 'node:zlib';
+import { addLanguagePacks, packNames } from '../../valdi_glass/web/page_languages.mjs';
 import { transfers } from '../../valdi_glass/web/page_native_app.mjs';
 
 const server = createServer(async (request, response) => {
@@ -48,5 +50,10 @@ const { instance } = await WebAssembly.instantiate(await readFile(process.argv[2
 app = instance.exports;
 wasi.initialize({ exports: { memory: app.memory } });
 app._initialize();
+// As for a reader of French and Norwegian, in an app that writes Chinese. German is then written in English.
+const [, , , languages] = process.argv;
+const names = packNames(JSON.parse(await readFile(`${languages}/index.json`)), ['zh', 'encodings', 'transforms'], ['fr-CA', 'nb-NO', 'en']);
+if (`${names}` !== 'base,zh,encodings,transforms,fr,no') throw new Error(`Packs: ${names}`);
+addLanguagePacks(app, await Promise.all(names.map(async (name) => gunzipSync(await readFile(`${languages}/${name}.pack`)))));
 app.web_tasks_install();
 app.__main_argc_argv(0, 0);

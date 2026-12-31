@@ -7,6 +7,8 @@
 #   APP_FILES       a folder with what the app finds in its bundle
 #   APP_ID          what the files that the app keeps are found by, such as its bundle identifier; if not given, the page's folder
 #   MAP_SOURCE      where the app's maps come from, as the page's `neovaldi-map` has it; OpenFreeMap if not given
+#   APP_LANGUAGES   languages that the app writes in whoever reads it, and other packs, as the page's `neovaldi-app-languages` has it
+#   WASM_OPT        Binaryen's wasm-opt, that of the path if not given. With it the module comes out about a quarter smaller
 set -euo pipefail
 out=${1:?directory}
 product=${2:-Demo}
@@ -25,7 +27,17 @@ mkdir -p "$out"
 cp -RL "$here/../valdi_glass/web/." "$out/"
 mkdir -p "$out/licenses"
 cp -RL "$here/licenses/." "$out/licenses/"
-cp "$(find -L "$scratch" -path '*elease*' -name "$product.wasm" -print -quit)" "$out/app.wasm"
+built=$(find -L "$scratch" -path '*elease*' -name "$product.wasm" -print -quit)
+if optimizer=$(command -v "${WASM_OPT:-wasm-opt}"); then
+    # What Swift's Wasm SDK compiles for, and nothing that a browser of today might lack.
+    "$optimizer" -O1 -s 2 --enable-bulk-memory --enable-bulk-memory-opt --enable-sign-ext --enable-mutable-globals \
+        --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue --enable-simd "$built" -o "$out/app.wasm"
+else
+    echo "No wasm-opt here (Binaryen): the module stays about a quarter larger than it could be" >&2
+    cp "$built" "$out/app.wasm"
+fi
+# What Foundation knows of languages, which the page brings to the module (valdi_glass/web/page_languages.mjs).
+"$here/tools/sdk_language_packs.sh" "$sdk" "$out/app.wasm" "$out/languages"
 fill() { # <name of the meta element> <content>
     sed -i.orig "s|<meta name=\"$1\" content=\"\" />|<meta name=\"$1\" content=\"${2//&/\\&}\" />|" "$out/index.html"
     rm "$out/index.html.orig"
@@ -33,9 +45,10 @@ fill() { # <name of the meta element> <content>
 }
 fill neovaldi-app ./app.wasm
 [ -z "${APP_ID:-}" ] || fill neovaldi-app-id "$APP_ID"
+[ -z "${APP_LANGUAGES:-}" ] || fill neovaldi-app-languages "$APP_LANGUAGES"
 if [ -n "${MAP_SOURCE:-}" ]; then fill neovaldi-map "$MAP_SOURCE"; fi
 # The renderer of maps, for an app that has some: it says how their buildings are to look.
-if grep -aq 'hasHighBuildings' "$out/app.wasm"; then cat "$out/maplibre/LICENSE.txt" "$out/maplibre/THIRD_PARTY.txt" > "$out/licenses/MapLibre.txt"; else rm -rf "${out:?}/maplibre"; fi
+if grep -aq 'hasHighBuildings' "$built"; then cat "$out/maplibre/LICENSE.txt" "$out/maplibre/THIRD_PARTY.txt" > "$out/licenses/MapLibre.txt"; else rm -rf "${out:?}/maplibre"; fi
 rm -rf "${out:?}/app-files"
 if [ -n "${APP_FILES:-}" ]; then
     cp -RL "$APP_FILES" "$out/app-files"

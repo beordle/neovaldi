@@ -35,6 +35,42 @@ import Testing
         #expect(screen.text("first").minX == low.minX + 16 && screen.text("words").maxX == low.maxX - 16)
         #expect(screen.text("alone at the top").minX == top.minX + 16 && screen.text("alone at the top").maxX == top.maxX - 16 && top.maxX == 384)
     }
+    /// What scrolls under a bar is blurred behind the words of the bar, which lie over the blur. A painted bar hides it by itself.
+    @Test func whatScrollsUnderABarIsNotSeenBehindItsTitle() {
+        struct Page: View {
+            let mode: NavigationBarItem.TitleDisplayMode, painted: Visibility
+            var body: some View {
+                NavigationStack { ScrollView { Color.red.frame(height: 2000) }.navigationTitle("Title").navigationBarTitleDisplayMode(mode).toolbarBackground(painted, for: .navigationBar) }
+            }
+        }
+        for mode in [NavigationBarItem.TitleDisplayMode.inline, .large] {
+            let screen = Screen(CGSize(width: 400, height: 800)) { Page(mode: mode, painted: .automatic) }
+            func blur() -> Int? { screen.all.firstIndex { $0.name == "ValdiVariableBlurView" } }
+            #expect(blur() == nil)
+            screen.scroll(to: CGPoint(x: 0, y: 120))
+            screen.session.update()
+            // A large title is in the bar by now, beside the one that scrolled away.
+            guard let at = blur(), let words = screen.all.lastIndex(where: { $0.attributes["value"] as? String == "Title" }) else { Issue.record("No title over a blur in \(mode)"); continue }
+            let title = screen.all[words].place, edge = screen.all[at]
+            #expect(at < words && at > screen.all.firstIndex { $0.name == "scroll" }!)
+            // It is whole down to where it begins to go, below the words.
+            #expect(edge.place == CGRect(x: 0, y: 0, width: 400, height: 54) && title.minY >= 0 && title.maxY <= 54 * (edge.attributes["varBlurGradY0"] as? Double ?? 0))
+        }
+        let painted = Screen(CGSize(width: 400, height: 800)) { Page(mode: .inline, painted: .visible) }
+        painted.scroll(to: CGPoint(x: 0, y: 120))
+        #expect(!painted.all.contains { $0.name == "ValdiVariableBlurView" })
+    }
+    @Test func aBarAtTheEndStandsAboveWhatCoversTheWindow() {
+        let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { Color.red.toolbar { ToolbarItem(placement: .bottomBar) { Button("low") {} } } } }
+        func end(_ bottom: CGFloat, covered: CGFloat) -> CGFloat {
+            screen.session.resize(CGSize(width: 400, height: 800), safeArea: EdgeInsets(top: 50, leading: 0, bottom: bottom, trailing: 0), coveredBottom: covered)
+            screen.session.update()
+            return screen.panes.map(\.maxY).max()!
+        }
+        // As far from the end of the window as from its sides, partly beside the safe area; but not under a browser's bars.
+        #expect(end(34, covered: 0) == 772)
+        #expect(end(174, covered: 160) == 622)
+    }
     @Test func aLargeTitleHasALineOfItsOwn() {
         let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { Color.red.navigationTitle("Title") } }
         #expect(screen.boxes(.red)[0].minY == 106)

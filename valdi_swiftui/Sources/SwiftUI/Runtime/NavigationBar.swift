@@ -204,7 +204,7 @@ import Foundation
         let side: CGFloat = 28, isAlone = !environment.isInTabs && environment.searchLead == 0
         if graph.isEditingText { return (row, margin, frame.maxY - (hasLowSearch ? 4 : 0)) }
         if traits.search?.isSearching == true { return (row, margin, frame.maxY - 4) }
-        return (48, isAlone ? side : margin, isAlone ? max(frame.maxY - 4, min((pass.safeArea?.outer.maxY ?? 0) - side, frame.maxY + side)) : frame.maxY - 4)
+        return (48, isAlone ? side : margin, isAlone ? max(frame.maxY - 4, min((pass.safeArea?.outer.maxY ?? 0) - graph.coveredBottom - side, frame.maxY + side)) : frame.maxY - 4)
     }
     var bottom: CGFloat {
         if hasLowSearch { return row + max(traits.search!.height - SearchTraits.height, 0) + 8 }

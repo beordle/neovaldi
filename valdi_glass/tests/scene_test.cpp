@@ -845,6 +845,18 @@ TEST(LayerSpaceTest, WhatCannotTurnIsUprightAndExactAtQuarterTurns) {
     expectRect(childSpace({}, {0, 0, 100, 100}, {1, 1}, kPi / 4).bounds({0, 0, 100, 100}), -20.7107f, -20.7107f, 141.4214f, 141.4214f);
 }
 
+// A clip that fades keeps a link of its own: where it fades is measured from its own sides.
+TEST(GlassSceneClips, AClipThatFadesIsNotFoldedIntoTheRectanglesAroundIt) {
+    GlassScene scene = emptyScene();
+    const uint32_t outer = scene.push_clip({0, 0, 200, 200});
+    const uint32_t faded = scene.push_child_clip(outer, {0, 30, 200, 170}, {}, 4.0f, 0.0f, {0, 20, 0, 0});
+    const uint32_t inner = scene.push_child_clip(faded, {0, 0, 100, 400});
+    EXPECT_FLOAT_EQ(scene.clips[faded].fade_top, 20.0f);
+    EXPECT_FLOAT_EQ(scene.clips[inner].fade_top, 0.0f);
+    EXPECT_EQ(scene.clips[inner].parent, faded);
+    expectRect(scene.clip_bounds(inner), 0, 30, 100, 170);
+}
+
 // A turned clip keeps a link of its own, like a rounded one: it is no part of a rectangle.
 TEST(GlassSceneClips, ATurnedClipIsNotFoldedIntoTheRectanglesAroundIt) {
     GlassScene scene = emptyScene();

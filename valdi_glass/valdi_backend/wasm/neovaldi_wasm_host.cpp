@@ -12,16 +12,15 @@
 #include "valdi_core/HTTPResponse.hpp"
 #include "valdi_core/cpp/Threading/ThreadedDispatchQueue.hpp"
 #include "valdi_core/cpp/Utils/StringCache.hpp"
-#include "valdi_core/cpp/Utils/ValueFunctionWithCallable.hpp"
 #include "valdi_core/cpp/Utils/ValueMap.hpp"
 #include "valdi_core/cpp/Utils/ValueUtils.hpp"
 
 #include "valdi_glass/frame_plan.hpp"
 #include "valdi_glass/scene.hpp"
 #include "valdi_glass/text_atlas.hpp"
+#include "valdi_glass_host/AppRoot.hpp"
 #include "valdi_glass_host/EngineSession.hpp"
 #include "valdi_glass_host/EngineThreadQueue.hpp"
-#include "valdi_glass_host/GalleryRoot.hpp"
 
 #ifdef __EMSCRIPTEN__
 #include <cstddef>
@@ -36,6 +35,7 @@
 #include <cstdio>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -95,8 +95,8 @@ EM_JS(void, neovaldi_js_set_text_input, (const char* utf8_text, int selection_st
 EM_JS(void, neovaldi_js_end_text_input, (), {
     if (Module.textInput) Module.textInput.end();
 });
-EM_JS(void, neovaldi_js_on_workbench_event, (const char* type, const char* value), {
-    if (Module.onWorkbenchEvent) Module.onWorkbenchEvent(UTF8ToString(type), UTF8ToString(value));
+EM_JS(void, neovaldi_js_on_root_event, (const char* type, const char* value), {
+    if (Module.onRootEvent) Module.onRootEvent(UTF8ToString(type), UTF8ToString(value));
 });
 
 // The page's side of a native tree: an app that builds the element tree itself (NativeTree.hpp) is
@@ -376,16 +376,37 @@ private:
 // See neovaldi_set_retained_layers.
 bool g_retained_layers = true;
 
+// valdi_tsx_app, the app this module is built with.
+constexpr std::string_view kGalleryRootComponent = "Showroom@valdi_tsx_app/src/showroom/Showroom";
+
+// What the page starts the gallery with, as ShowroomViewModel has it.
+struct GalleryProperties {
+    // The screen to begin with, by its name in Showrooms.ts; empty is the gallery.
+    std::string screen;
+    // The page's choice of layout: phone (1), desktop (0), or the gallery's own by width (negative).
+    int compact_mode = -1;
+
+    Valdi::Ref<Valdi::ValueMap> toMap() const {
+        auto map = Valdi::makeShared<Valdi::ValueMap>();
+        (*map)[STRING_LITERAL("title")] = Valdi::Value(STRING_LITERAL("NeoValdi · Zero-Skia Wasm + WebGPU"));
+        (*map)[STRING_LITERAL("screen")] = Valdi::Value(Valdi::StringCache::getGlobal().makeString(screen));
+        if (compact_mode >= 0) {
+            (*map)[STRING_LITERAL("compact")] = Valdi::Value(compact_mode != 0);
+        }
+        return map;
+    }
+};
+
 struct WasmHost {
     std::unique_ptr<host::EngineSession> session;
     std::vector<WasmBatchDesc> exported_batches;
     std::vector<WasmImageTexture> exported_image_textures;
     WasmSceneHeader header{};
     uint32_t frame_seq = 0;
-    // The page's choice of layout: phone (1), desktop (0), or by width (negative).
-    int compact_mode = -1;
-    // Arbitrary root component JSON viewModel payload (for custom non-gallery app hosts).
-    std::shared_ptr<std::string> root_json;
+    // The app that is mounted; none when the page builds the element tree itself.
+    std::optional<host::AppRoot> app;
+    // The gallery, when that is the app.
+    std::optional<GalleryProperties> gallery;
     // The accessibility tree as the page reads it, and the revision of the tree it was written from.
     std::string accessibility_json;
     uint32_t accessibility_json_revision = 0;
@@ -570,9 +591,23 @@ void writeAccessibilityJson(const std::vector<host::AccessibilityNode>& nodes, s
     out.push_back(']');
 }
 
-bool wantsCompact(const host::SurfaceMetrics& metrics) {
-    const int mode = g_host != nullptr ? g_host->compact_mode : -1;
-    return mode >= 0 ? mode != 0 : host::isCompactWidth(metrics.widthPts);
+// Starts a new host with `app` mounted, once the running one is torn down, in order.
+int startApp(float width_pts, float height_pts, float scale_factor, host::AppRoot app) {
+    g_host.reset();
+    g_host = std::make_unique<WasmHost>();
+    g_host->app.emplace(std::move(app));
+
+    host::SurfaceMetrics metrics;
+    metrics.widthPts = width_pts;
+    metrics.heightPts = height_pts;
+    metrics.density = scale_factor;
+    g_host->session =
+        host::EngineSession::create(std::make_shared<WasmPlatform>(), g_host->app->spec(), metrics);
+    return g_host->session != nullptr ? 1 : 0;
+}
+
+void onRootEvent(const std::string& type, const std::string& value) {
+    neovaldi_js_on_root_event(type.c_str(), value.c_str());
 }
 
 } // namespace
@@ -624,138 +659,28 @@ void neovaldi_register_web_system_font(const char* family_name, int is_text_font
 EMSCRIPTEN_KEEPALIVE
 int neovaldi_init(
     float width_pts, float height_pts, float scale_factor, int compact_mode, const char* screen) {
-    g_host.reset();
-    g_host = std::make_unique<WasmHost>();
-    g_host->compact_mode = compact_mode;
-
-    host::SurfaceMetrics metrics;
-    metrics.widthPts = width_pts;
-    metrics.heightPts = height_pts;
-    metrics.density = scale_factor;
-    g_host->session = host::EngineSession::create(
-        std::make_shared<WasmPlatform>(),
-        host::galleryRootSpec("NeoValdi · Zero-Skia Wasm + WebGPU", wantsCompact, screen != nullptr ? screen : ""),
-        metrics);
-    return g_host->session != nullptr ? 1 : 0;
+    const GalleryProperties gallery{screen != nullptr ? screen : "", compact_mode};
+    host::AppRoot app(kGalleryRootComponent, onRootEvent);
+    app.setProperties(gallery.toMap());
+    const int started = startApp(width_pts, height_pts, scale_factor, std::move(app));
+    g_host->gallery = gallery;
+    return started;
 }
 
-// Mounts an arbitrary Valdi root component (e.g. "MyAppRoot@my_app/src/MyAppRoot")
-// with a JSON viewModel payload and forwards `onEvent(type, value)` back to `Module.onWorkbenchEvent`.
+// Mounts an app's own root component (e.g. "MyAppRoot@my_app/src/MyAppRoot"), whose module is
+// linked with this host. What it is given is in AppRoot.hpp; its `onEvent(type, value)` goes to
+// `Module.onRootEvent`. Returns 0 when the properties are not a JSON object.
 EMSCRIPTEN_KEEPALIVE
 int neovaldi_init_root(float width_pts,
                        float height_pts,
                        float scale_factor,
                        const char* root_component_path,
                        const char* initial_root_json) {
-    g_host.reset();
-    g_host = std::make_unique<WasmHost>();
-    g_host->root_json = std::make_shared<std::string>(initial_root_json != nullptr ? initial_root_json : "{}");
-
-    host::SurfaceMetrics metrics;
-    metrics.widthPts = width_pts;
-    metrics.heightPts = height_pts;
-    metrics.density = scale_factor;
-
-    auto rootJsonPtr = g_host->root_json;
-    auto toPlainString = [](const Valdi::Value& v) -> std::string {
-        if (v.isString()) return v.toStringBox().slowToString();
-        if (v.isNullOrUndefined()) return "";
-        return v.toString();
-    };
-    auto onEventFn = Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
-        [toPlainString](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
-            std::string type = callContext.getParametersSize() > 0 ? toPlainString(callContext.getParameter(0)) : "";
-            std::string val = callContext.getParametersSize() > 1 ? toPlainString(callContext.getParameter(1)) : "";
-            neovaldi_js_on_workbench_event(type.c_str(), val.c_str());
-            return Valdi::Value::undefined();
-        });
-    auto onCommandFn = Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
-        [toPlainString](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
-            std::string val = callContext.getParametersSize() > 0 ? toPlainString(callContext.getParameter(0)) : "";
-            neovaldi_js_on_workbench_event("command", val.c_str());
-            return Valdi::Value::undefined();
-        });
-
-    struct CachedRootVm {
-        std::string lastJson;
-        bool hasLastJson = false;
-        Valdi::Ref<Valdi::ValueMap> parsedMap;
-        host::SafeArea lastSafeArea{};
-        float lastKeyboardInset = -1.0f;
-        float lastEditingFieldBottom = -1.0f;
-        Valdi::Shared<Valdi::ValueConvertible> cachedVm;
-    };
-    auto vmCache = std::make_shared<CachedRootVm>();
-    const double initialWidthPts = static_cast<double>(metrics.widthPts);
-    const double initialHeightPts = static_cast<double>(metrics.heightPts);
-
-    host::RootSpec spec{
-        Valdi::StringCache::getGlobal().makeString(std::string_view(root_component_path != nullptr ? root_component_path : "")),
-        [rootJsonPtr, vmCache, initialWidthPts, initialHeightPts, onEventFn, onCommandFn](const host::SurfaceMetrics& m) -> Valdi::Shared<Valdi::ValueConvertible> {
-            struct VM : public Valdi::ValueConvertible {
-                Valdi::Value value;
-                explicit VM(Valdi::Value v) : value(std::move(v)) {}
-                Valdi::Value toValue() override { return value; }
-            };
-            const std::string& curJson = rootJsonPtr ? *rootJsonPtr : vmCache->lastJson;
-            const bool jsonChanged = !vmCache->hasLastJson || curJson != vmCache->lastJson;
-            const bool insetsChanged =
-                m.safeArea.top != vmCache->lastSafeArea.top ||
-                m.safeArea.right != vmCache->lastSafeArea.right ||
-                m.safeArea.bottom != vmCache->lastSafeArea.bottom ||
-                m.safeArea.left != vmCache->lastSafeArea.left ||
-                m.keyboardInset != vmCache->lastKeyboardInset ||
-                m.editingFieldBottom != vmCache->lastEditingFieldBottom;
-            if (!jsonChanged && !insetsChanged && vmCache->cachedVm != nullptr) {
-                return vmCache->cachedVm;
-            }
-            if (jsonChanged) {
-                vmCache->lastJson = curJson;
-                vmCache->hasLastJson = true;
-                vmCache->parsedMap = nullptr;
-                if (!curJson.empty()) {
-                    auto parsed = Valdi::jsonToValue(std::string_view(curJson));
-                    if (parsed && parsed.value().isMap()) {
-                        vmCache->parsedMap = parsed.value().getMapRef();
-                    }
-                }
-            }
-            auto map = Valdi::makeShared<Valdi::ValueMap>();
-            if (vmCache->parsedMap != nullptr) {
-                for (const auto& entry : *vmCache->parsedMap) {
-                    (*map)[entry.first] = entry.second;
-                }
-            }
-            if (map->find(STRING_LITERAL("platform")) == map->end()) {
-                (*map)[STRING_LITERAL("platform")] = Valdi::Value(STRING_LITERAL("web"));
-            }
-            if (map->find(STRING_LITERAL("initialViewportWidth")) == map->end()) {
-                (*map)[STRING_LITERAL("initialViewportWidth")] = Valdi::Value(initialWidthPts);
-            }
-            if (map->find(STRING_LITERAL("viewportHeight")) == map->end()) {
-                (*map)[STRING_LITERAL("viewportHeight")] = Valdi::Value(initialHeightPts);
-            }
-            if (m.safeArea.top > 0.0f) (*map)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(m.safeArea.top));
-            if (m.safeArea.right > 0.0f) (*map)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(m.safeArea.right));
-            if (m.safeArea.bottom > 0.0f) (*map)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(m.safeArea.bottom));
-            if (m.safeArea.left > 0.0f) (*map)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(m.safeArea.left));
-            if (m.keyboardInset > 0.0f) {
-                (*map)[STRING_LITERAL("keyboardInset")] = Valdi::Value(static_cast<double>(m.keyboardInset));
-                (*map)[STRING_LITERAL("keyboardVisible")] = Valdi::Value(true);
-            }
-            (*map)[STRING_LITERAL("editingFieldBottom")] = Valdi::Value(static_cast<double>(m.editingFieldBottom));
-            (*map)[STRING_LITERAL("onEvent")] = Valdi::Value(onEventFn);
-            (*map)[STRING_LITERAL("onCommand")] = Valdi::Value(onCommandFn);
-            vmCache->lastSafeArea = m.safeArea;
-            vmCache->lastKeyboardInset = m.keyboardInset;
-            vmCache->lastEditingFieldBottom = m.editingFieldBottom;
-            vmCache->cachedVm = Valdi::makeShared<VM>(Valdi::Value(map));
-            return vmCache->cachedVm;
-        },
-    };
-
-    g_host->session = host::EngineSession::create(std::make_shared<WasmPlatform>(), std::move(spec), metrics);
-    return g_host->session != nullptr ? 1 : 0;
+    host::AppRoot app(root_component_path != nullptr ? root_component_path : "", onRootEvent);
+    if (!app.setPropertiesJson(initial_root_json != nullptr ? initial_root_json : "")) {
+        return 0;
+    }
+    return startApp(width_pts, height_pts, scale_factor, std::move(app));
 }
 
 // Starts a session without a component: the app builds the element tree with
@@ -812,19 +737,24 @@ void neovaldi_native_measure_text(const char* text,
     out_size[2] = size.baselinePts;
 }
 
+// Replaces the properties of the app that neovaldi_init_root mounted. Returns 0 for a text that is
+// not a JSON object, which changes nothing.
 EMSCRIPTEN_KEEPALIVE
-void neovaldi_set_root_json(const char* root_json) {
+int neovaldi_set_root_json(const char* root_json) {
     auto* s = disturb();
-    if (!s || !g_host->root_json) return;
-    *g_host->root_json = root_json != nullptr ? root_json : "{}";
+    if (!s || !g_host->app || !g_host->app->setPropertiesJson(root_json != nullptr ? root_json : "")) return 0;
     s->apply(s->metrics());
+    return 1;
 }
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_set_viewport(float width_pts, float height_pts, float scale_factor, int compact_mode) {
     auto* s = disturb();
     if (!s) return;
-    g_host->compact_mode = compact_mode;
+    if (g_host->gallery && g_host->gallery->compact_mode != compact_mode) {
+        g_host->gallery->compact_mode = compact_mode;
+        g_host->app->setProperties(g_host->gallery->toMap());
+    }
     auto metrics = s->metrics();
     metrics.widthPts = width_pts;
     metrics.heightPts = height_pts;

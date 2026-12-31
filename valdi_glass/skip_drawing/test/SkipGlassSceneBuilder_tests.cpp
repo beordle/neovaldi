@@ -676,6 +676,51 @@ TEST_F(SkipGlassSceneBuilderTests, AFrostedGlassOnAnotherIsItsTintAndAnEdge) {
     EXPECT_EQ(0u, edges());
 }
 
+// A flat pane that lets nothing through, as a sheet that fills the window is, is a rectangle of its colour: nothing
+// behind it is blurred for it. What is on it stays as it is on glass.
+TEST_F(SkipGlassSceneBuilderTests, AFlatPaneThatLetsNothingThroughIsAFill) {
+    auto sheet = glass(_content, 0, 0, 300, 300);
+    glass(sheet, 20, 20, 80, 40);
+    auto& pane = sheet->optical();
+    pane.rim_intensity = pane.inner_shadow_strength = pane.edr_specular_gain = 0.0f;
+    const auto bodies = [&] {
+        const auto scene = build();
+        return std::count_if(scene.batches.begin(), scene.batches.end(), [](const auto& batch) { return batch.kind == valdi_glass::BatchKind::GlassBg; });
+    };
+    pane.glass_tint = {0.2f, 0.2f, 0.2f, 0.99f};
+    EXPECT_EQ(1, bodies());
+    pane.glass_tint.a = 1.0f;
+    EXPECT_EQ(0, bodies());
+    // A lit edge is still that of a glass.
+    pane.rim_intensity = 1.0f;
+    EXPECT_EQ(1, bodies());
+}
+
+// What scrolls turns transparent at the edges that ask for it, but not at the start of the content.
+TEST_F(SkipGlassSceneBuilderTests, WhatScrollsFadesTowardsTheEdgeThatAsksForIt) {
+    auto scroll = makeLayer<ScrollLayer>(_resources);
+    scroll->setFrame(Rect::makeXYWH(10, 100, 300, 400));
+    scroll->setContentSize(Size::make(300, 2000));
+    _content->addChild(scroll);
+    box(scroll->getContentLayer(), 0, 0, 300, 2000);
+    scroll->setFadingEdgeLength(20);
+    scroll->setFadingEdgeEnd(false);
+    const auto clip = [&](float offset) {
+        scroll->setContentOffset(Point::make(0, offset), Vector::make(0, 0), false);
+        const auto scene = build();
+        return scene.clips[scene.quads.at(0).clip_id];
+    };
+    const auto start = clip(0);
+    EXPECT_FLOAT_EQ(100.0f, start.y);
+    EXPECT_FLOAT_EQ(0.0f, start.fade_top);
+    EXPECT_FLOAT_EQ(10.0f, clip(10).fade_top);
+    const auto on = clip(500);
+    EXPECT_FLOAT_EQ(100.0f, on.y);
+    EXPECT_FLOAT_EQ(400.0f, on.h);
+    EXPECT_FLOAT_EQ(20.0f, on.fade_top);
+    EXPECT_FLOAT_EQ(0.0f, on.fade_bottom);
+}
+
 // A mask is a group in the group of the layer that it is a child of, and says where there is nothing too: with
 // nothing in it, or invisible, it leaves nothing.
 TEST_F(SkipGlassSceneBuilderTests, AMaskIsAPictureInTheOneItTakesFrom) {
