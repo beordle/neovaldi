@@ -32,7 +32,7 @@ import { Photos } from './page_photos.mjs';
 import { Pictures, PictureWork } from './page_pictures.mjs';
 import { Players } from './page_player.mjs';
 import { Recorders } from './page_recorder.mjs';
-import { SCENE, SceneValues, SCENE_VALUES } from './page_scene_values.mjs';
+import { SceneValues, SCENE_VALUES } from './page_scene_values.mjs';
 import { Services } from './page_services.mjs';
 import { Sound } from './page_sound.mjs';
 import { Speech } from './page_speech.mjs';
@@ -267,8 +267,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
   const name = id || new URL('.', document.baseURI).pathname;
   const scene = new SceneValues(files, name);
   const coming = Promise.all([compile(url), list && deliver(list, files), restore(files, name)]);
-  // A test starts the app with options and with files of its own, and can take over what the app keeps.
-  if (window.__neovaldiHooks) window.__neovaldiHooks.appKept = () => [HOME, SCENE].flatMap((folder) => files.list(folder)).map((path) => [path, files.read(path)]);
+  // A test starts the app with options and with files of its own.
   const { options = [], contents = {} } = window.__neovaldiHooks?.appLaunch ?? {};
   const bytes = (at, size) => new Uint8Array(app.memory.buffer, at, size);
   const text = (at, size) => new TextDecoder().decode(bytes(at, size));

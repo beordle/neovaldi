@@ -106,7 +106,7 @@ python3 valdi_swiftui/tools/compile_assets.py <App 文件夹> <目录.xcassets>.
 UI_TEST_PAGE=http://localhost:8794 swift test --filter MyUITests/testOne   # 一次一条：Linux 的 XCTest 失败后停不下一条测试，这里失败就结束进程
 ```
 
-- 启动参数、环境变量和测试给的本地文件会带进网页；App 退出时的文件留给下一次启动，和设备上一样。
+- 启动参数、环境变量和测试给的本地文件会带进网页；App 退出时浏览器里存下的文件留给下一次启动，和设备上一样：每条测试有一个自己的浏览器，`terminate()` 就是突然关掉网页。
 - 每次操作前后都等画面停下来：滚动中的列表停下时才报新的位置。
 - 画面只在截图时真画，所以测试不受软件渲染的速度拖累。
 
