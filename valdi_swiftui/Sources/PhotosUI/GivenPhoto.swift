@@ -50,7 +50,8 @@ struct PickerRequest: Equatable {
     var isCompatible = false
     var knowsLibrary = false
 
-    func admits(_ kind: PHPickerFilter.Kind) -> Bool { filter?.admits(kind) ?? true }
+    var admitsPictures: Bool { filter?.admitsPictures ?? true }
+    var admitsVideos: Bool { filter?.admitsVideos ?? true }
 }
 
 /// The user's way through a picker. The browser has a chooser, which knows neither how many there may be nor in what order they were touched; where that
@@ -74,18 +75,18 @@ struct PickerRequest: Equatable {
     func start(_ request: PickerRequest, changed: @escaping ([GivenPhoto]) -> Void = { _ in }, end: @escaping ([GivenPhoto]?) -> Void) {
         (self.request, self.changed, self.end) = (request, changed, end)
         (given, selected) = ([], [])
-        if request.admits(.image) || request.admits(.video) { choose() } else { showsScreen = true }
+        if request.admitsPictures || request.admitsVideos { choose() } else { showsScreen = true }
     }
     /// It is there without being asked for, and waits to be touched. What was selected stays so, as far as it is still allowed.
     func stand(_ request: PickerRequest, changed: @escaping ([GivenPhoto]) -> Void) {
         (self.request, self.changed, stands) = (request, changed, true)
-        given.removeAll { !request.admits($0.isVideo ? .video : .image) }
+        given.removeAll { !($0.isVideo ? request.admitsVideos : request.admitsPictures) }
         selected = Array(selected.filter { id in given.contains { $0.id == id } }.prefix(request.counts.upperBound))
     }
     func choose() {
         guard !isAsking else { return }
         isAsking = true
-        HostServices.call("photos.choose", ["images": request.admits(.image), "videos": request.admits(.video), "multiple": request.allowsMultiple, "isCompatible": request.isCompatible]) { [weak self] result in
+        HostServices.call("photos.choose", ["images": request.admitsPictures, "videos": request.admitsVideos, "multiple": request.allowsMultiple, "isCompatible": request.isCompatible]) { [weak self] result in
             // Read also if nobody wants them any more: the page keeps each until its photo here is gone.
             let given = result.flatMap { answer in Result { try GivenPhoto.all(in: answer) }.mapError { HostFailure(name: "DataError", message: "\($0)") } }
             guard let self else { return }

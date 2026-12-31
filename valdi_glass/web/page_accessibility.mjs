@@ -254,6 +254,8 @@ function makeExtras(el, details) {
   const extras = (details.actions ?? []).map((name, index) => makeButton(name, 'data-action', index));
   // They are counted on from one group to the next.
   let count = extras.length;
+  // The next page follows what is read of this one.
+  if (details.turnsPage !== undefined) extras.unshift(...extras.splice(details.turnsPage, 1));
   for (const { name, isRotor, actions } of details.groups ?? []) {
     const group = document.createElement('div');
     group.setAttribute('role', isRotor ? 'navigation' : 'group');
@@ -404,7 +406,22 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
     ev.preventDefault();
     app?.noticeClick(ev);
     if (action === null) activate(id);
+    else if (shown.get(id)?.details.turnsPage === Number(action)) turnPage(id);
     else app.act(id, Number(action));
+  });
+  // Goes on to the next page, which is read from there on.
+  function turnPage(id) {
+    app.act(id, shown.get(id).details.turnsPage);
+    goTo(id);
+  }
+  root.addEventListener('focusin', (ev) => {
+    const id = Number(ev.target.getAttribute('data-of'));
+    const { el, details } = shown.get(id) ?? {};
+    // A screen reader that went on from the text is done with it.
+    if (!el || ev.relatedTarget !== el || details.turnsPage === undefined || ev.target.getAttribute('data-action') !== String(details.turnsPage)) return;
+    setTimeout(() => {
+      if (document.activeElement === ev.target) turnPage(id);
+    }, 0);
   });
 
   // Tells the app where the focus is: on an element here, or on the field that is being edited.

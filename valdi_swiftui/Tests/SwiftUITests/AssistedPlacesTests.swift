@@ -96,6 +96,17 @@ import Testing
 
     // MARK: Gestures
 
+    /// Who has read a page goes on to the next.
+    @Test func aPageThatWasReadIsTurned() {
+        let log = Log()
+        let screen = english { VStack {
+            Text(verbatim: "page").accessibilityAddTraits(.causesPageTurn).accessibilityScrollAction { log("\($0)") }
+            // There is no other page of it.
+            Text(verbatim: "leaf").accessibilityAddTraits(.causesPageTurn)
+        } }
+        #expect(said(screen, "page") == #"{"actions":["Scroll Up","Scroll Back","Scroll Down","Scroll Forward"],"scrolls":true,"turnsPage":3}"# && !said(screen, "leaf").contains("turnsPage"))
+        #expect(act(screen, "page", 3) && log.lines == ["trailing"])
+    }
     @Test func zoomAndScrollAreActions() {
         let log = Log()
         let screen = english { Color.blue.frame(width: 100, height: 50).accessibilityLabel("map")
