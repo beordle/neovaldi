@@ -33,7 +33,7 @@ fill() { # <name of the meta element> <content>
 fill neovaldi-app ./app.wasm
 if [ -n "${MAP_SOURCE:-}" ]; then fill neovaldi-map "$MAP_SOURCE"; fi
 # The renderer of maps, for an app that has some: it says how their buildings are to look.
-if grep -aq 'hasHighBuildings' "$out/app.wasm"; then cp "$out/maplibre/LICENSE.txt" "$out/licenses/MapLibre.txt"; else rm -rf "${out:?}/maplibre"; fi
+if grep -aq 'hasHighBuildings' "$out/app.wasm"; then cat "$out/maplibre/LICENSE.txt" "$out/maplibre/THIRD_PARTY.txt" > "$out/licenses/MapLibre.txt"; else rm -rf "${out:?}/maplibre"; fi
 rm -rf "${out:?}/app-files"
 if [ -n "${APP_FILES:-}" ]; then
     cp -RL "$APP_FILES" "$out/app-files"
