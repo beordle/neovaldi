@@ -1,0 +1,13 @@
+name: Set up the checks of the page
+description: The Playwright that valdi_glass/package-lock.json pins, and its Chromium.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - shell: bash
+      working-directory: valdi_glass
+      run: |
+        npm ci
+        npx playwright install --with-deps chromium

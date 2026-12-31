@@ -1,0 +1,66 @@
+name: SwiftUI checks
+
+on:
+  pull_request:
+    paths: &swiftui
+      - "valdi_swiftui/**"
+      # The page that its apps run on, engine included, and the driver of the checks.
+      - "valdi_glass/web/**"
+      - "valdi_glass/shaders/**"
+      - "valdi_glass/tools/visual/smoke_lib.mjs"
+      - "valdi_glass/package-lock.json"
+      - "tools/ci/swiftui_*"
+      - ".github/actions/page-checks-setup/**"
+      - ".github/workflows/swiftui-checks.yml"
+  push:
+    branches: [main]
+    paths: *swiftui
+
+concurrency:
+  group: swiftui-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: SwiftUI tests
+    runs-on: ubuntu-24.04
+    container: swift:6.4.1-noble
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the tests
+        run: swift test --package-path valdi_swiftui
+
+  web:
+    name: SwiftUI on the web
+    runs-on: ubuntu-24.04
+    container: swift:6.4.1-noble
+    timeout-minutes: 60
+    env:
+      # The SDK must be of the compiler's own version.
+      SWIFT_WASM_SDK: swift-6.4.1-RELEASE_wasm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Swift's Wasm SDK
+        run: >
+          swift sdk install
+          https://download.swift.org/swift-6.4.1-release/wasm-sdk/swift-6.4.1-RELEASE/swift-6.4.1-RELEASE_wasm.artifactbundle.tar.gz
+          --checksum 783e6128d174d9f975b4eda68be02a5960681b723ef372e6876a7c2543a365d8
+      - name: Install what the checks run on
+        run: apt-get update && apt-get install -y curl python3
+      - uses: ./.github/actions/page-checks-setup
+      - name: Build for the web, and use the demo
+        run: tools/ci/swiftui_web_checks.sh "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: swiftui-web-shots
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
