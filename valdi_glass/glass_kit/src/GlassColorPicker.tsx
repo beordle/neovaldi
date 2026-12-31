@@ -33,6 +33,8 @@ const { height, radius, spacing, type } = GLASS_METRICS;
 const BODY_HEIGHT = GLASS_METRICS.space(50);
 const SQUARE_HEIGHT = BODY_HEIGHT - GRADIENT_SLIDER_HEIGHT - spacing.cardGap;
 const VALUE_WIDTH = GLASS_METRICS.space(10);
+/** How far a cell of the grid reaches under the next, in points. */
+const CELL_OVERLAP = 1;
 const CHANNEL_HEIGHT = type.label.height + spacing.rowGap + GRADIENT_SLIDER_HEIGHT;
 const SWATCH_SIZE = height.pill;
 const SWATCHES_IN_ROW = 7;
@@ -379,23 +381,17 @@ export class GlassColorPicker extends StatefulComponent<GlassColorPickerViewMode
 
 /**
  * The cells of the grid. A component of its own with nothing to follow, so they are rendered once.
- * Each reaches on under the ones after it: cells that only met would show what is behind them
+ * Each reaches a point in under the next ones: cells that only met would show what is behind them
  * along an edge that falls between two pixels.
  */
 class GlassColorGrid extends Component {
   onRender(): void {
     COLOR_GRID.forEach((row, index) => {
-      <layout key={`row${index}`} position="absolute" left={0} right={0} top={`${(index * 100) / COLOR_GRID_ROWS}%`} bottom={0}>
+      <layout key={`row${index}`} flexDirection="row" width="100%" flexGrow={1} flexShrink={1} flexBasis={0}>
         {row.forEach((color, column) => {
-          <view
-            key={`${column}`}
-            position="absolute"
-            left={`${(column * 100) / COLOR_GRID_COLUMNS}%`}
-            right={0}
-            top={0}
-            bottom={0}
-            backgroundColor={color}
-          />;
+          <layout key={`${column}`} height="100%" flexGrow={1} flexShrink={1} flexBasis={0}>
+            <view position="absolute" left={0} top={0} right={-CELL_OVERLAP} bottom={-CELL_OVERLAP} backgroundColor={color} />
+          </layout>;
         })}
       </layout>;
     });

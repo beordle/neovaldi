@@ -85,6 +85,7 @@ cc_test(
     size = "small",
     srcs = [
         "test/ImageScaling_tests.cpp",
+        "test/ScrollLayer_tests.cpp",
         "test/SkipGlassSceneBuilder_tests.cpp",
         "test/SpringAnimation_tests.cpp",
     ],

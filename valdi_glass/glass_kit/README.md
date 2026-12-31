@@ -1089,7 +1089,7 @@ this.places.launch({ id: message.id, from: composerRect, payload: message });
 </GlassRefreshScroll>;
 ```
 
-拉动时只有箭头重新渲染，内容不动。鼠标滚轮和键盘到顶就停，桌面上要另给一个刷新按钮。
+拉动时只有箭头重新渲染，内容不动。放在另一个会滚动的页面里时，页面自己到顶之后拖动才轮到它，所以它适合做页面本身的滚动，不适合做页面里的一小块。鼠标滚轮和键盘到顶就停，桌面上要另给一个刷新按钮。
 
 ### `GlassDisclosure`、`GlassDisclosureViewModel`
 
