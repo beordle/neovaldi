@@ -84,11 +84,13 @@ private final class ControllerCarrier<V: UIViewControllerRepresentable>: Carrier
     init(_ view: V, _ environment: EnvironmentValues) {
         context = V.Context(coordinator: view.makeCoordinator(), transaction: .current, environment: environment)
         made = view.makeUIViewController(context: context)
+        made._dismiss = { environment.dismiss() }
         made.loadViewIfNeeded()
     }
     var shown: UIView { made.view }
     func update(_ view: V, _ environment: EnvironmentValues) {
         (context.environment, context.transaction) = (environment, .current)
+        made._dismiss = { environment.dismiss() }
         view.updateUIViewController(made, context: context)
     }
     func size(_ view: V, _ proposal: ProposedViewSize) -> CGSize? {
@@ -178,13 +180,43 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where 
         var attributes: [String: AttributeValue] = ["opacity": .number(Double(view.alpha))]
         if let color = view.backgroundColor { attributes["background"] = .string(Color(uiColor: color).resolved(in: node.environment).css) }
         if view.layer.cornerRadius > 0 { attributes["borderRadius"] = .number(Double(view.layer.cornerRadius)) }
+        if view.layer.masksToBounds { attributes["slowClipping"] = .bool(true) }
         pass.add(elementID("view \(ObjectIdentifier(view))"), "view", frame, attributes, handlers: handlers) { inside in
             if let picture = view._picture {
                 inside.add(elementID("picture \(picture)"), "ExternalTextureView", CGRect(origin: .zero, size: frame.size),
                            ["externalTextureId": .number(Double(picture)), "touchEnabled": .bool(false)])
             }
+            show(view._layerPicture, frame.size, &inside)
+            for layer in view._sublayers { show(layer, &inside) }
             if let hosting = view as? HostingView { hosting.render(in: node, frame.size, &inside) }
             for child in view.subviews { show(child, child.frame, &inside) }
+        }
+    }
+
+    private func show(_ layer: CALayer, _ pass: inout RenderPass) {
+        guard !layer.isHidden else { return }
+        // A finger goes through it to the view.
+        var attributes: [String: AttributeValue] = ["opacity": .number(Double(layer.opacity)), "touchEnabled": .bool(false)]
+        if let color = layer.backgroundColor { attributes["background"] = .string(Color(cgColor: color).resolved(in: node.environment).css) }
+        if layer.cornerRadius > 0 { attributes["borderRadius"] = .number(Double(layer.cornerRadius)) }
+        if layer.masksToBounds { attributes["slowClipping"] = .bool(true) }
+        pass.add(elementID("layer \(ObjectIdentifier(layer))"), "view", layer.frame, attributes) { inside in
+            show(layer._picture, layer.frame.size, &inside)
+            for layer in layer.sublayers ?? [] { show(layer, &inside) }
+        }
+    }
+    /// What a layer shows ends where the layer does, whatever is in the layer.
+    private func show(_ picture: (id: UInt32, frame: CGRect, isMirrored: Bool)?, _ size: CGSize, _ pass: inout RenderPass) {
+        guard let picture else { return }
+        var attributes: [String: AttributeValue] = ["externalTextureId": .number(Double(picture.id)), "touchEnabled": .bool(false)]
+        if picture.isMirrored { attributes["scaleX"] = .number(-1) }
+        let place = CGRect(origin: .zero, size: size)
+        if place.insetBy(dx: -0.5, dy: -0.5).contains(picture.frame) {
+            pass.add(elementID("picture \(picture.id)"), "ExternalTextureView", picture.frame, attributes)
+        } else {
+            pass.add(elementID("contents \(picture.id)"), "view", place, ["slowClipping": .bool(true), "touchEnabled": .bool(false)]) {
+                $0.add(elementID("picture \(picture.id)"), "ExternalTextureView", picture.frame, attributes)
+            }
         }
     }
 }

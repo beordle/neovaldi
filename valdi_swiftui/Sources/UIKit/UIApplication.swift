@@ -1,4 +1,8 @@
 import Foundation
+import HostServices
+#if os(WASI)
+import RunLoops
+#endif
 
 /// The app as the system sees it: whether it is in front, and the way out of it.
 @preconcurrency @MainActor open class UIApplication: UIResponder {
@@ -37,12 +41,24 @@ import Foundation
         completion?(canOpen)
     }
 
-    /// Foundation has only notifications by type on a web page: nobody can hear one by its name there.
-    private func post(_ name: NSNotification.Name) {
-        #if !os(WASI)
-        NotificationCenter.default.post(name: name, object: self)
-        #endif
+    private var awake: HostCall?
+    /// Keeps the screen on while the app is in front, in browsers that do so.
+    open var isIdleTimerDisabled: Bool {
+        get { awake != nil }
+        set { if newValue != isIdleTimerDisabled { awake = newValue ? HostServices.call("device.stayAwake") { _ in } : nil } }
     }
+    /// The number on the app's icon, which only a page has that the user installed as an app.
+    @available(*, deprecated, message: "Use -[UNUserNotificationCenter setBadgeCount:withCompletionHandler:] instead.")
+    open var applicationIconBadgeNumber: Int {
+        get { badge }
+        set {
+            badge = max(0, newValue)
+            HostServices.tell("notifications.badge", ["count": badge])
+        }
+    }
+    private var badge = 0
+
+    private func post(_ name: NSNotification.Name) { NotificationCenter.default.post(name: name, object: self) }
     public func _launch() {
         applicationState = .inactive
         _ = delegate?.application(self, willFinishLaunchingWithOptions: nil)

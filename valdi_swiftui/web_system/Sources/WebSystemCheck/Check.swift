@@ -32,6 +32,18 @@ nonisolated(unsafe) var log: [String] = []
     await pause(20)
     expect("work runs in order", ["at once", "1", "2", "3", "4"])
 
+    let name = Notification.Name("happened"), one = NSObject()
+    let listeners = [NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { log.append("any \($0.userInfo?["n"] ?? "none")") },
+                     NotificationCenter.default.addObserver(forName: name, object: one, queue: nil) { _ in log.append("one") },
+                     NotificationCenter.default.addObserver(forName: nil, object: nil, queue: .main) { _ in log.append("queue") }]
+    NotificationCenter.default.post(name: name, object: one, userInfo: ["n": 1])
+    NotificationCenter.default.post(name: name, object: NSObject())
+    NotificationCenter.default.post(name: Notification.Name("other"), object: one)
+    await wait(for: 6)
+    listeners.forEach(NotificationCenter.default.removeObserver)
+    NotificationCenter.default.post(name: name, object: one)
+    expect("notifications go to who listens", ["any 1", "one", "any none", "queue", "queue", "queue"])
+
     serial.asyncAfter(deadline: .now() + .milliseconds(60)) { log.append("later") }
     serial.asyncAfter(deadline: .now() + 0.02) { log.append("sooner") }
     let given = DispatchWorkItem { log.append("cancelled") }

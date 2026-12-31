@@ -29,36 +29,17 @@ NEOVALDI_ABSENT void neovaldi_app_vibrate(const int32_t* milliseconds, int32_t c
     (void)milliseconds, (void)count;
     abort();
 }
-NEOVALDI_ABSENT void neovaldi_app_copy(const char* text, int32_t size) {
-    (void)text, (void)size;
-    abort();
-}
-NEOVALDI_ABSENT void neovaldi_app_choose_files(int32_t request, const char* extensions, int32_t size, int32_t allows_multiple) {
-    (void)request, (void)extensions, (void)size, (void)allows_multiple;
-    abort();
-}
 NEOVALDI_ABSENT void neovaldi_app_describe(uint32_t element, const char* details, int32_t size) {
     (void)element, (void)details, (void)size;
     abort();
 }
-NEOVALDI_ABSENT void neovaldi_app_hand_over_file(const char* path, int32_t size, int32_t shares) {
-    (void)path, (void)size, (void)shares;
+NEOVALDI_ABSENT void neovaldi_app_call_service(int32_t call, const char* function, int32_t function_size, const void* values, int32_t values_size,
+                                               const void* content, int32_t content_size) {
+    (void)call, (void)function, (void)function_size, (void)values, (void)values_size, (void)content, (void)content_size;
     abort();
 }
-NEOVALDI_ABSENT void neovaldi_app_start_video(int32_t decoder, const char* codec, int32_t codec_size, const void* description, int32_t description_size) {
-    (void)decoder, (void)codec, (void)codec_size, (void)description, (void)description_size;
-    abort();
-}
-NEOVALDI_ABSENT void neovaldi_app_decode_video(int32_t decoder, const void* picture, int32_t size, int32_t is_key) {
-    (void)decoder, (void)picture, (void)size, (void)is_key;
-    abort();
-}
-NEOVALDI_ABSENT void neovaldi_app_stop_video(int32_t decoder) {
-    (void)decoder;
-    abort();
-}
-NEOVALDI_ABSENT void neovaldi_app_release_picture(uint32_t picture) {
-    (void)picture;
+NEOVALDI_ABSENT void neovaldi_app_cancel_service(int32_t call) {
+    (void)call;
     abort();
 }
 // Without an engine there is nothing that draws meshes, so the others are not called.

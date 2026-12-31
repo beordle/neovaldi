@@ -44,7 +44,7 @@ const PREMULTIPLY = `
 }`;
 
 /** Carries out the steps that `CGImage` describes. */
-function paint({ width, height, steps }) {
+export function paint({ width, height, steps }) {
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d');
   for (const [kind, color, ...rest] of steps) {
@@ -117,7 +117,7 @@ function make(content, use, fit = null, most = 8192) {
   else use(content.steps ? paint(content) : content);
 }
 /** Whether nothing shines through it, as far as its kind says it. */
-const isOpaque = (content) => (content instanceof Uint8Array ? content[0] === 0xff && content[1] === 0xd8 : !content.steps);
+const isOpaque = (content) => (content instanceof Uint8Array ? content[0] === 0xff && content[1] === 0xd8 : !content.steps && !(content instanceof ImageBitmap));
 const sizeOf = (source) => [source.displayWidth ?? source.width, source.displayHeight ?? source.height];
 
 export class MeshRenderer {

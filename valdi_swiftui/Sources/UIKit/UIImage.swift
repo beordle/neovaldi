@@ -17,7 +17,7 @@ open class UIImage: NSObject, @unchecked Sendable {
     public convenience override init() { self.init(_content: .nothing) }
     public convenience init(cgImage: CGImage) { self.init(_content: .picture(cgImage, scale: 1)) }
     /// The picture in a PNG, JPEG, GIF or WebP file.
-    public convenience init?(data: Data) { self.init(data: data, scale: 1) }
+    public required convenience init?(data: Data) { self.init(data: data, scale: 1) }
     public convenience init?(data: Data, scale: CGFloat) {
         guard let image = CGImage(_file: data) else { return nil }
         self.init(_content: .picture(image, scale: scale > 0 ? scale : 1))

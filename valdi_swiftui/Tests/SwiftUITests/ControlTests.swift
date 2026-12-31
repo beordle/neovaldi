@@ -13,6 +13,11 @@ import Testing
     func namesOfSymbols(_ name: String, _ icon: String, _ filled: Bool, _ plate: SymbolDrawing.Plate?, _ slashed: Bool) {
         #expect(SymbolDrawing(systemName: name) == SymbolDrawing(icon: icon, isFilled: filled, plate: plate, isSlashed: slashed))
     }
+    @Test func aLabelOfAButtonHasTheLinesThatItIsGiven() {
+        let screen = Screen { Button("a label of more than one line") {}.buttonStyle(.bordered).lineLimit(1) }
+        #expect(screen.text("a label of more than one line").height == 17)
+    }
+
     @Test func unknownSymbolsAreNone() {
         #expect(SymbolDrawing(systemName: "no.such.symbol") == nil)
         #expect(SymbolDrawing(systemName: "") == nil)

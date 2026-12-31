@@ -56,6 +56,18 @@ import CoreGraphics
     open func willMove(toParent parent: UIViewController?) {}
     open func didMove(toParent parent: UIViewController?) {}
 
+    /// Takes away what it was presented in. Set by what shows it.
+    public var _dismiss: (() -> Void)?
+    /// What the controller, or one that it is in, was presented in goes away; nothing happens where it was not.
+    open func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
+        guard let _dismiss else {
+            parent?.dismiss(animated: flag, completion: completion)
+            return
+        }
+        _dismiss()
+        completion?()
+    }
+
     private var isShown = false
     /// Its view came to the screen or went, and with it those of its children.
     public func _setShown(_ isShown: Bool) {

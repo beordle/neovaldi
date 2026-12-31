@@ -8,6 +8,8 @@
 //     asked once, from a tap on such an effect: a question about motion comes when something that
 //     moves was touched, and never out of nowhere.
 
+import { gravityIn } from './page_motion.mjs';
+
 // What neovaldi_wants_gravity returns.
 const WANTED = 1, WANTED_AND_TOUCHED = 2;
 const RADIANS = Math.PI / 180;
@@ -20,9 +22,9 @@ const TAP_MS = 1000;
  * (screen.orientation.angle), all in degrees.
  */
 export function gravityOf(beta, gamma, angle) {
-  const b = beta * RADIANS, g = gamma * RADIANS, a = angle * RADIANS;
+  const a = angle * RADIANS;
   // In the axes of the device: x right, y up, z out of the screen.
-  const x = Math.cos(b) * Math.sin(g), y = -Math.sin(b), z = -Math.cos(b) * Math.cos(g);
+  const [x, y, z] = gravityIn([0, beta, gamma]);
   const right = x * Math.cos(a) - y * Math.sin(a), up = x * Math.sin(a) + y * Math.cos(a);
   return [right, -up, -z];
 }

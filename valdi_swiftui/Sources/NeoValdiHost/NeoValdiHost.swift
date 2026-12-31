@@ -1,5 +1,7 @@
 import CNeoValdi
+import HostServices
 import SwiftUI
+import SystemScreens
 
 /// The engine behind the C functions.
 @MainActor private final class NeoValdiBackend: ElementBackend {
@@ -38,19 +40,12 @@ import SwiftUI
         purpose.withUTF8 { neovaldi_app_describe_field($0.baseAddress, Int32($0.count)) }
     }
 
-    private var requests: [Int32: ([URL]) -> Void] = [:]
-    private var lastRequest: Int32 = 0
     func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) {
-        lastRequest += 1
-        requests[lastRequest] = completion
-        var list = extensions.map { "." + $0 }.joined(separator: ",")
-        list.withUTF8 { neovaldi_app_choose_files(lastRequest, $0.baseAddress, Int32($0.count), allowsMultiple ? 1 : 0) }
+        HostServices.call("files.choose", ["accept": extensions.map { "." + $0 }.joined(separator: ","), "multiple": allowsMultiple]) { result in
+            completion(((try? result.get().read([String].self)) ?? []).map { URL(fileURLWithPath: $0) })
+        }
     }
-    func filesWereChosen(_ request: Int32, _ paths: [String]) { requests.removeValue(forKey: request)?(paths.map { URL(fileURLWithPath: $0) }) }
-    func handOver(_ file: URL, shares: Bool) {
-        var path = file.path
-        path.withUTF8 { neovaldi_app_hand_over_file($0.baseAddress, Int32($0.count), shares ? 1 : 0) }
-    }
+    func handOver(_ file: URL, shares: Bool) { HostServices.tell("files.handOver", ["path": file.path, "shares": shares]) }
     func describe(_ element: UInt32, _ details: String?) {
         var details = details ?? ""
         details.withUTF8 { neovaldi_app_describe(element, $0.baseAddress, Int32($0.count)) }
@@ -93,40 +88,59 @@ import SwiftUI
 
 /// The host's decoder of a video.
 @MainActor private final class NeoValdiVideoDecoder: _VideoDecoder {
-    static var running: [Int32: (CGImage?) -> Void] = [:]
-    private static var last: Int32 = 0
-    private let number: Int32
+    private var decoding: HostCall?
     init(_ codec: String, _ description: Data, _ show: @escaping (CGImage?) -> Void) {
-        Self.last += 1
-        number = Self.last
-        Self.running[number] = show
-        var codec = codec
-        codec.withUTF8 { codec in description.withUnsafeBytes { description in
-            neovaldi_app_start_video(number, codec.baseAddress, Int32(codec.count), description.baseAddress, Int32(description.count))
-        } }
+        decoding = HostServices.call("video.start", ["codec": codec], content: description) { event in
+            if case .came(let answer) = event { show(answer.picture) } else { show(nil) }
+        }
     }
     func decode(_ picture: Data, isKey: Bool) {
-        picture.withUnsafeBytes { neovaldi_app_decode_video(number, $0.baseAddress, Int32($0.count), isKey ? 1 : 0) }
+        if let decoding { HostServices.tell("video.decode", ["decoder": decoding.number, "isKey": isKey], content: picture) }
     }
-    func stop() {
-        guard Self.running.removeValue(forKey: number) != nil else { return }
-        neovaldi_app_stop_video(number)
-    }
+    func stop() { decoding = nil }
 }
 
-/// A decoded picture, which the app gives back with `neovaldi_app_release_picture`; 0 when the decoder can decode no more.
-@_expose(wasm, "swiftui_video_picture") @_cdecl("swiftui_video_picture")
-public func swiftuiVideoPicture(_ decoder: Int32, _ picture: UInt32, _ width: Int32, _ height: Int32) {
-    let image = picture == 0 ? nil : CGImage(_held: _HeldPicture(picture) { neovaldi_app_release_picture($0) }, width: Int(width), height: Int(height))
-    MainActor.assumeIsolated { NeoValdiVideoDecoder.running[decoder]?(image) }
+/// The services of the page behind the C functions.
+@MainActor private final class NeoValdiServices: HostServiceProvider {
+    func call(_ call: Int32, _ function: String, _ values: Data, _ content: Data) {
+        var function = function
+        function.withUTF8 { function in values.withUnsafeBytes { values in content.withUnsafeBytes { content in
+            neovaldi_app_call_service(call, function.baseAddress, Int32(function.count), values.baseAddress, Int32(values.count), content.baseAddress, Int32(content.count))
+        } } }
+    }
+    func cancel(_ call: Int32) { neovaldi_app_cancel_service(call) }
+}
+
+/// An answer to a call: one of several 0, the last 1, or 2 why there is none (`HostFailure`). `picture` is the number of one that the host holds
+/// until the app gives it back with `pictures.release`, 0 for none.
+@_expose(wasm, "swiftui_service_answer") @_cdecl("swiftui_service_answer")
+public func swiftuiServiceAnswer(_ call: Int32, _ kind: Int32, _ values: UnsafePointer<UInt8>, _ valuesSize: Int32, _ content: UnsafePointer<UInt8>, _ contentSize: Int32,
+                                 _ picture: UInt32, _ width: Int32, _ height: Int32) {
+    let values = Data(bytes: values, count: Int(valuesSize))
+    let event: HostEvent
+    if kind == 2 { event = .failed((try? JSONDecoder().decode(HostFailure.self, from: values)) ?? HostFailure(name: "Error", message: String(decoding: values, as: UTF8.self))) } else {
+        let answer = HostAnswer(values: values, content: Data(bytes: content, count: Int(contentSize)), picture: picture == 0 ? nil : .init(_heldByHost: picture, width: Int(width), height: Int(height)))
+        event = kind == 0 ? .came(answer) : .ended(answer)
+    }
+    MainActor.assumeIsolated { HostServices.answer(call, event) }
 }
 
 @MainActor private enum Host {
+    static let services = NeoValdiServices()
     static let backend = NeoValdiBackend()
     static var session: HostingSession?
 }
 
 // What the engine's host calls, all on the one thread that the app has.
+
+/// Before the app does anything: it may ask for the camera or the photos while it is made.
+@_expose(wasm, "swiftui_prepare") @_cdecl("swiftui_prepare")
+public func swiftuiPrepare() {
+    MainActor.assumeIsolated {
+        HostServices.provider = Host.services
+        SystemScreens.install()
+    }
+}
 
 /// Everything that is around the app is said here, where it may ask for it while it starts. `preferences` are those of `swiftui_set_preferences`.
 @_expose(wasm, "swiftui_start") @_cdecl("swiftui_start")
@@ -138,10 +152,6 @@ public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ top:
         UIDisplay._makeVideoDecoder = { NeoValdiVideoDecoder($0, $1, $2) }
         UIFeedbackGenerator._vibrate = { neovaldi_app_vibrate($0.map(Int32.init), Int32($0.count)) }
         UIWindow._endEditing = { neovaldi_app_end_editing() }
-        UIPasteboard._copy = { text in
-            var text = text
-            text.withUTF8 { neovaldi_app_copy($0.baseAddress, Int32($0.count)) }
-        }
         let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), safeArea: insets(top, right, bottom, left), displayScale: CGFloat(scale),
                                      colorScheme: dark != 0 ? .dark : .light, preferences: wishes(preferences), backend: Host.backend) { root.view }
         Host.session = session
@@ -198,9 +208,6 @@ private func wishes(_ preferences: UInt32) -> HostPreferences {
 @_expose(wasm, "swiftui_set_active") @_cdecl("swiftui_set_active")
 public func swiftuiSetActive(_ active: Int32) { MainActor.assumeIsolated { Host.session?.setActive(active != 0) } }
 
-/// Something else than what the app copied may be on the clipboard.
-@_expose(wasm, "swiftui_clipboard_was_left") @_cdecl("swiftui_clipboard_was_left")
-public func swiftuiClipboardWasLeft() { MainActor.assumeIsolated { UIPasteboard.general._wasLeft() } }
 
 @_expose(wasm, "swiftui_event") @_cdecl("swiftui_event")
 public func swiftuiEvent(_ element: UInt32, _ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ arguments: UnsafePointer<UInt8>, _ argumentsSize: Int32) {
@@ -234,13 +241,6 @@ public func swiftuiKey(_ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ typed:
 }
 
 private func text(_ start: UnsafePointer<UInt8>, _ size: Int32) -> String { String(decoding: UnsafeBufferPointer(start: start, count: Int(size)), as: UTF8.self) }
-
-/// The paths as a JSON array; empty when the user chose none.
-@_expose(wasm, "swiftui_files_chosen") @_cdecl("swiftui_files_chosen")
-public func swiftuiFilesChosen(_ request: Int32, _ paths: UnsafePointer<UInt8>, _ size: Int32) {
-    let paths = (try? JSONDecoder().decode([String].self, from: Data(text(paths, size).utf8))) ?? []
-    MainActor.assumeIsolated { Host.backend.filesWereChosen(request, paths) }
-}
 
 /// A file that the app is to open, by its `onOpenURL`.
 @_expose(wasm, "swiftui_open_file") @_cdecl("swiftui_open_file")

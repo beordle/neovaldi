@@ -120,6 +120,32 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// A notification of a page (page_notifications.mjs) was touched, or put away by the user: its page is told, and comes to the
+// front if it was touched, but for a button that is to be quiet. Where the page is gone, the app is opened anew: only a page does
+// what a button is for.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(tellPages(event, 'opened'));
+});
+self.addEventListener('notificationclose', (event) => event.waitUntil(tellPages(event, 'dismissed')));
+async function tellPages({ notification, action }, what) {
+  const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  // Only the page that the notification is of answers.
+  const own = pages.map((page) => new Promise((found) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      found(page);
+    };
+    page.postMessage({ what, action, notification: notification.data }, [port2]);
+  }));
+  if (what !== 'opened') return;
+  const page = await Promise.race([...own, new Promise((none) => { setTimeout(none, 500); })]);
+  if (page) {
+    if (!notification.data?.quiet?.includes(action)) await page.focus();
+  } else await self.clients.openWindow('./');
+}
+
 if (IS_STAGED) {
   self.addEventListener('fetch', (event) => {
     const request = event.request;

@@ -44,17 +44,21 @@ void neovaldi_app_end_editing(void);
 NEOVALDI_IMPORT("vibrate")
 void neovaldi_app_vibrate(const int32_t* milliseconds, int32_t count);
 
-/// Puts a text on the clipboard. The host calls `swiftui_clipboard_was_left` when something else may be there.
-NEOVALDI_IMPORT("copy")
-void neovaldi_app_copy(const char* text, int32_t size);
 
-/// Lets the user choose files with one of the extensions (".a,.b"; none for any). They come with `swiftui_files_chosen`.
-NEOVALDI_IMPORT("choose_files")
-void neovaldi_app_choose_files(int32_t request, const char* extensions, int32_t size, int32_t allows_multiple);
+/// Has a function of one of the page's services ("camera.open") do something, as `HostServices` has it. `values` is a JSON object, and
+/// `content` whatever bytes belong to it. The answers come with `swiftui_service_answer`; for the call 0 there are none.
+NEOVALDI_IMPORT("call_service")
+void neovaldi_app_call_service(int32_t call,
+                               const char* function,
+                               int32_t function_size,
+                               const void* values,
+                               int32_t values_size,
+                               const void* content,
+                               int32_t content_size);
 
-/// Gives the user a file of the app's: to share it, or to keep.
-NEOVALDI_IMPORT("hand_over_file")
-void neovaldi_app_hand_over_file(const char* path, int32_t size, int32_t shares);
+/// Nobody waits for the call any more.
+NEOVALDI_IMPORT("cancel_service")
+void neovaldi_app_cancel_service(int32_t call);
 
 /// What a screen reader is told of an element beside the engine's own tree, as JSON (`SpokenDetails.json`); empty for nothing.
 NEOVALDI_IMPORT("describe")
@@ -97,19 +101,3 @@ void neovaldi_app_draw_meshes(uint32_t id,
                               int32_t count,
                               const void* uniforms,
                               int32_t uniforms_size);
-
-// Videos, as valdi_swiftui's `_VideoDecoder` has them. The pictures come with `swiftui_video_picture`.
-
-NEOVALDI_IMPORT("start_video")
-void neovaldi_app_start_video(
-    int32_t decoder, const char* codec, int32_t codec_size, const void* description, int32_t description_size);
-
-NEOVALDI_IMPORT("decode_video")
-void neovaldi_app_decode_video(int32_t decoder, const void* picture, int32_t size, int32_t is_key);
-
-NEOVALDI_IMPORT("stop_video")
-void neovaldi_app_stop_video(int32_t decoder);
-
-/// Nothing in the app refers to a picture that the host holds any more.
-NEOVALDI_IMPORT("release_picture")
-void neovaldi_app_release_picture(uint32_t picture);

@@ -32,7 +32,8 @@ const STALLED_MS = 300000;
 /** A line the page logs when something went wrong that it survived. */
 export const BAD_LOG = /Failed to render|destroyed component|Uncaught JS error/;
 
-export const launchBrowser = () => chromium.launch({ args: CHROMIUM_ARGS });
+/** `channel` 'chromium' is the browser that has a window, without it: it also shows notifications. */
+export const launchBrowser = (more = [], channel) => chromium.launch({ channel, args: [...CHROMIUM_ARGS, ...more] });
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
