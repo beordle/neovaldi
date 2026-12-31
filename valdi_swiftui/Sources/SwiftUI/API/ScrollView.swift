@@ -510,8 +510,9 @@ public struct ScrollViewReader<Content: View>: View {
 }
 
 /// The engine's blur, with a veil of the color of the page, over what goes on behind a bar and behind the header that stays below it.
-/// The numbers were measured on the genuine system under a navigation bar; the other edges, and the status bar alone, have the same ones,
-/// mirrored, and were not measured. The engine's own components have them too, in `GLASS_EDGE_BLUR`
+/// The numbers were measured on the genuine system under a navigation bar. Under a tab bar, a toolbar and a search field at the bottom there
+/// is nothing, measured too (`SafeArea.blurs`). The status bar alone, and a `safeAreaBar` at any edge, of which Apple says that it extends the
+/// effect, have the same numbers, mirrored, and were not measured. The engine's own components have them too, in `GLASS_EDGE_BLUR`
 /// (valdi_glass/glass_kit/src/GlassEdgeFade.ts), as Swift and TSX cannot share them: change both, `GlassEdgeFade.spec.ts` there compares them.
 enum EdgeBlur {
     /// How far something has to be scrolled before anything is there.

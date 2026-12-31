@@ -245,7 +245,7 @@ interface GlassEdgeFadeScrimSpecimenState {
   under: readonly boolean[];
 }
 
-/** The band over the top and over the bottom of a list, there while something is scrolled under it. */
+/** The band over the top of a list, and the one an app may have over the bottom, there while something is scrolled under it. */
 export class GlassEdgeFadeScrimSpecimen extends StatefulComponent<{}, GlassEdgeFadeScrimSpecimenState> {
   state: GlassEdgeFadeScrimSpecimenState = { under: [false, false] };
 

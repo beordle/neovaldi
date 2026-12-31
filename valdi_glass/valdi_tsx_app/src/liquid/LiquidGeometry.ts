@@ -48,9 +48,6 @@ export function motherRect(stage: LiquidStage): Rect {
   };
 }
 
-/** How high what floats at the bottom of `stage` is, from what covers the bottom to a margin over `top`, where it starts. */
-export const dockHeightOf = (stage: LiquidStage, top: number): number => stage.height - stage.keyboardInset - top + MARGIN;
-
 export const rectAt = (x: number, y: number, width: number, height: number): Rect => ({
   left: x - width / 2,
   top: y - height / 2,

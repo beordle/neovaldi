@@ -265,7 +265,7 @@ export { DEFAULT_DISCLOSURE_SPRING, GlassDisclosure } from './GlassDisclosure';
 export { transitionDisclosureOnToggle } from './GlassDisclosurePhase';
 export type { GlassDisclosurePhase, GlassDisclosureTransition } from './GlassDisclosurePhase';
 export type { GlassDisclosureViewModel } from './GlassDisclosure';
-export { GLASS_EDGE_BLUR, GlassScrolledEdges, resolveEdgeFadeScrim, wallpaperEdgeColor } from './GlassEdgeFade';
+export { GLASS_EDGE_BLUR, GlassScrolledEdges, resolveEdgeFadeScrim, wallpaperVeil } from './GlassEdgeFade';
 export type {
   GlassEdgeFadeEdge,
   GlassEdgeFadeScrimViewModel,

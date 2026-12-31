@@ -1,8 +1,5 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { ElementFrame } from 'valdi_tsx/src/Geometry';
-import { ContentSizeChangeEvent, ScrollEvent } from 'valdi_tsx/src/GestureEvents';
-import { GlassScrolledEdges } from './GlassEdgeFade';
-import { GlassEdgeFadeScrim } from './GlassEdgeFadeScrim';
+import { ScrollEvent } from 'valdi_tsx/src/GestureEvents';
 import { GlassScrollActivity } from './GlassInteraction';
 import {
   GlassPagePrebuild,
@@ -39,13 +36,6 @@ export interface GlassPagerViewModel {
   paddingRight?: number;
   paddingBottom?: number;
   paddingLeft?: number;
-  /**
-   * How much of the pager's bottom a bar floats over, such as a tab bar. What scrolls under it is
-   * blurred, by a `GlassEdgeFadeScrim` that is there while something does. Without it there is none.
-   */
-  bottomBarHeight?: number;
-  /** How far that blur goes on beyond the pager on either side, where the bar's page is wider. */
-  bottomBarOutset?: number;
   /** Called with how far `page` is scrolled, in points, as that changes. */
   onScroll?: (page: string, y: number) => void;
   children?: unknown;
@@ -55,16 +45,11 @@ interface PageScrollHandlers {
   activity: GlassScrollActivity;
   onScroll: (event: ScrollEvent) => void;
   onScrollEnd: (event: ScrollEvent) => void;
-  edges: GlassScrolledEdges;
-  onLayout: (frame: ElementFrame) => void;
-  onContentSizeChange: (size: ContentSizeChangeEvent) => void;
 }
 
 interface GlassPagerState {
   /** The pages that are built. A page is kept from when it is built. */
   built: readonly string[];
-  /** Something of the page showing is under the bar at the bottom. */
-  underBar: boolean;
 }
 
 /**
@@ -94,7 +79,7 @@ interface GlassPagerState {
  *     </GlassPager>
  */
 export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPagerState> {
-  state: GlassPagerState = { built: [], underBar: false };
+  state: GlassPagerState = { built: [] };
 
   private presence!: GlassPagePresence;
 
@@ -111,7 +96,7 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
   onCreate(): void {
     const { activePage } = this.viewModel;
     this.presence = new GlassPagePresence(activePage);
-    this.state = { built: [activePage], underBar: false };
+    this.state = { built: [activePage] };
   }
 
   onViewModelUpdate(): void {
@@ -119,7 +104,7 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
     if (activePage !== this.presence.current) {
       this.presence.show(activePage);
       // The page is built with the change that shows it, if it was not built ahead.
-      this.setState({ built: pagesBuiltWith(this.state.built, activePage), underBar: this.scrollHandlersOf(activePage).edges.bottom });
+      this.setState({ built: pagesBuiltWith(this.state.built, activePage) });
     }
     this.prebuild.schedule();
   }
@@ -130,24 +115,14 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
     if (handlers === undefined) {
       // The scroll says when it is dragged, moves and settles, so that building waits for it.
       const activity = new GlassScrollActivity(this);
-      const edges = new GlassScrolledEdges(() => {
-        if (page === this.viewModel.activePage && edges.bottom !== this.state.underBar) {
-          this.setState({ underBar: edges.bottom });
-        }
-      });
       handlers = {
         activity,
-        edges,
-        onLayout: ({ height }) => edges.sized({ viewport: height }),
-        onContentSizeChange: ({ height }) => edges.sized({ content: height }),
         onScroll: event => {
           activity.onScroll();
-          edges.moved(event.y);
           this.viewModel.onScroll?.(page, event.y);
         },
         onScrollEnd: event => {
           activity.onScrollEnd();
-          edges.moved(event.y);
           this.viewModel.onScroll?.(page, event.y);
         },
       };
@@ -157,17 +132,14 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
   }
 
   onRender(): void {
-    const { pages, activePage, bottomBarHeight, bottomBarOutset } = this.viewModel;
-    const { built, underBar } = this.state;
+    const { pages, activePage } = this.viewModel;
+    const { built } = this.state;
     const activeIndex = pages.indexOf(activePage);
     pages.forEach((page, index) => {
       if (built.indexOf(page) >= 0) {
         this.renderPage(page, index - activeIndex);
       }
     });
-    if (underBar && bottomBarHeight !== undefined) {
-      <GlassEdgeFadeScrim key="under bar" edge="bottom" height={bottomBarHeight} outset={bottomBarOutset} />;
-    }
   }
 
   /**
@@ -194,10 +166,8 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
         cancelsTouchesOnScroll={true}
         accessibilityNavigation={offset === 0 ? undefined : 'ignored'}
         onDragStart={handlers.activity.onDragStart}
-        onScroll={vm.onScroll === undefined && vm.bottomBarHeight === undefined ? undefined : handlers.onScroll}
+        onScroll={vm.onScroll === undefined ? undefined : handlers.onScroll}
         onScrollEnd={handlers.onScrollEnd}
-        onLayout={vm.bottomBarHeight === undefined ? undefined : handlers.onLayout}
-        onContentSizeChange={vm.bottomBarHeight === undefined ? undefined : handlers.onContentSizeChange}
       >
         <slot name={page} />
       </scroll>

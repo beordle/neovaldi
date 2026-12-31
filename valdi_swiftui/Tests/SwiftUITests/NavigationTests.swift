@@ -60,7 +60,8 @@ import Testing
         painted.scroll(to: CGPoint(x: 0, y: 120))
         #expect(!painted.all.contains { $0.name == "ValdiVariableBlurView" })
     }
-    /// The same blur wherever something of the window lies over what scrolls, as far as that reaches, and only while something is under it.
+    /// The same blur wherever something at the top of the window, or a bar of the app's, lies over what scrolls, as far as that reaches, and only while
+    /// something is under it. Under a tab bar, a toolbar and a search field at the bottom there is nothing, at no time.
     @Test func allThatLiesOverAPageBlursItAlike() {
         func check<V: View>(_ what: String, top: CGFloat = 0, bottom: CGFloat = 0, covered: CGFloat = 0, at comment: SourceLocation = #_sourceLocation, @ViewBuilder _ view: @escaping () -> V) {
             let screen = Screen(CGSize(width: 400, height: 800)) { view() }
@@ -90,13 +91,20 @@ import Testing
             NavigationStack { page().safeAreaBar(edge: .top, spacing: 0) { Color.blue.frame(height: 40) }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline).toolbarBackground(.visible, for: .navigationBar) }
         }
         check("a bar at the bottom", top: 50, bottom: 74) { page().safeAreaBar(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) } }
+        check("a bar at the bottom above a browser's bars", top: 50, bottom: 234, covered: 160) { page().safeAreaBar(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) } }
+        check("a search field at the bottom", top: 104) { NavigationStack { page().navigationTitle("Title").searchable(text: .constant("")) } }
+        check("a bar of the app's above tabs", top: 50, bottom: 123) { TabView { page().safeAreaBar(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) }.tabItem { Text("one") } } }
+        check("a bar of the app's below a toolbar", top: 104, bottom: 74) {
+            NavigationStack { page().navigationTitle("Title").toolbar { ToolbarItem(placement: .bottomBar) { Button("low") {} } } }.safeAreaBar(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) }
+        }
         check("an inset at the bottom", top: 50) { page().safeAreaInset(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) } }
-        check("tabs", top: 50, bottom: 83) { TabView { page().tabItem { Text("one") } } }
-        check("tabs above a browser's bars", top: 50, bottom: 243, covered: 160) { TabView { page().tabItem { Text("one") } } }
+        check("tabs", top: 50) { TabView { page().tabItem { Text("one") } } }
+        check("tabs above a browser's bars", top: 50, covered: 160) { TabView { page().tabItem { Text("one") } } }
         check("painted tabs", top: 50) { TabView { page().toolbarBackground(.visible, for: .tabBar).tabItem { Text("one") } } }
-        check("a stack in tabs", top: 104, bottom: 83) { TabView { NavigationStack { page().navigationTitle("Title") }.tabItem { Text("one") } } }
-        check("a toolbar at the bottom", top: 104, bottom: 86) { NavigationStack { page().navigationTitle("Title").toolbar { ToolbarItem(placement: .bottomBar) { Button("low") {} } } } }
-        check("hidden at the top", bottom: 83) { TabView { page().scrollEdgeEffectHidden(for: .top).tabItem { Text("one") } } }
+        check("a stack in tabs", top: 104) { TabView { NavigationStack { page().navigationTitle("Title") }.tabItem { Text("one") } } }
+        check("a toolbar at the bottom", top: 104) { NavigationStack { page().navigationTitle("Title").toolbar { ToolbarItem(placement: .bottomBar) { Button("low") {} } } } }
+        check("hidden at the top", bottom: 74) { page().safeAreaBar(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) }.scrollEdgeEffectHidden(for: .top) }
+        check("hidden at the bottom", top: 50) { page().safeAreaBar(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) }.scrollEdgeEffectHidden(for: .bottom) }
         check("hidden everywhere") { TabView { page().scrollEdgeEffectHidden().tabItem { Text("one") } } }
         check("a hard edge under a navigation bar") { NavigationStack { page().scrollEdgeEffectStyle(.hard, for: .top).navigationTitle("Title") } }
     }

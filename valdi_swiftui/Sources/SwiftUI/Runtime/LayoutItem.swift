@@ -112,8 +112,9 @@ struct SafeArea {
     /// How much of what lies above it is taken by what the app put there: a title does not scroll away from above that.
     var above: CGFloat = 0
     /// The sides where what scrolls on behind them is blurred, and how far outside of `inner` that ends: between the two is what
-    /// the app put there without a bar, and what goes on behind that is seen as it is. Under a status bar it always is blurred, at
-    /// the other sides only under a bar, and nowhere under one that is painted.
+    /// the app put there without a bar, and what goes on behind that is seen as it is. Under a status bar and a navigation bar it always
+    /// is blurred, at the other sides only under a `safeAreaBar`, and nowhere under a bar that is painted. Under a tab bar, a toolbar and
+    /// a search field at the bottom it is not: on genuine iPhones what scrolls is sharp around their glass to the end of the window.
     var blurs: [Edge: CGFloat] = [.top: 0]
 }
 

@@ -1,7 +1,6 @@
 import 'jasmine/src/jasmine';
 import {
   bumpOn,
-  dockHeightOf,
   gapBetween,
   hangingOver,
   insideOf,
@@ -26,12 +25,6 @@ describe('the geometry of the drops', () => {
     expect(mother.top + mother.height).toBe(852 - 34);
     const typed = motherRect({ ...STAGE, keyboardInset: 300 });
     expect(typed.top + typed.height).toBeLessThan(852 - 300);
-  });
-
-  it('has the blur of what scrolls under the composer end a margin over it, with and without the keyboard', () => {
-    expect(dockHeightOf(STAGE, mother.top)).toBe(34 + 52 + 16);
-    const typing = { ...STAGE, keyboardInset: 300 };
-    expect(dockHeightOf(typing, motherRect(typing).top)).toBe(8 + 52 + 16);
   });
 
   it('hides a drop wholly inside its host, wherever it is asked to be', () => {

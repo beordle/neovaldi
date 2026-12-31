@@ -1,12 +1,13 @@
 import { Component } from 'valdi_core/src/Component';
 import { VariableBlur } from './GlassSurface';
-import { GlassEdgeFadeScrimViewModel, resolveEdgeFadeScrim, wallpaperEdgeColor } from './GlassEdgeFade';
+import { GlassEdgeFadeScrimViewModel, resolveEdgeFadeScrim, wallpaperVeil } from './GlassEdgeFade';
 import { GlassThemeSource } from './GlassThemeProvider';
 
 /**
  * The band that blurs what scrolls under a bar, by the measured law of `GLASS_EDGE_BLUR`. It goes
  * after the scroll and before the bar, and only while something is scrolled under the bar, which
- * `GlassScrolledEdges` tells: at rest there is nothing.
+ * `GlassScrolledEdges` tells: at rest there is nothing. A tab bar, a toolbar or a composer at the bottom
+ * goes without: the system has nothing under those.
  *
  * It is on the overlay layer: there the engine blurs what the page has drawn, while a blur on the
  * content layer sees the background alone and would cover the page's words with it. All that is on the
@@ -19,7 +20,7 @@ export class GlassEdgeFadeScrim extends Component<GlassEdgeFadeScrimViewModel> {
   onRender(): void {
     const { edge, height, outset = 0, dark } = this.viewModel;
     const { wallpaper } = this.themeSource.resolve();
-    const tintColor = this.viewModel.tintColor ?? (dark === undefined ? wallpaperEdgeColor(wallpaper, edge) : undefined);
+    const tintColor = this.viewModel.tintColor ?? (dark === undefined ? wallpaperVeil(wallpaper, edge) : undefined);
     const resolved = resolveEdgeFadeScrim({ ...this.viewModel, tintColor });
     <VariableBlur
       compositorLayer="overlay"

@@ -233,7 +233,8 @@ import Foundation
             ground(&pass)
             var blurs = around?.blurs ?? [.top: 0]
             if top > 0 { blurs[.top] = isOpen ? 0 : nil }
-            if bottom > 0 { blurs[.bottom] = traits.looks[.bottom]?.paint(in: lowEnvironment) == nil ? 0 : nil }
+            // What goes on under what is low is seen as it is.
+            if bottom > 0 { blurs[.bottom] = traits.looks[.bottom]?.paint(in: lowEnvironment) == nil ? blurs[.bottom].map { $0 + bottom } : nil }
             (pass.safeArea, pass.underBar) = (SafeArea(inner: room, outer: around?.outer ?? frame, blurs: blurs), under)
             page.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
             pass.underBar = nil

@@ -49,11 +49,8 @@ export interface ConversationViewModel {
   top: number;
   /** Room after the last message, for what floats over it. */
   contentEnd: number;
-  /** Where the glass of the header ends: what scrolls under it is blurred. */
+  /** Where the glass of the header ends: what scrolls under it is blurred. What scrolls under the glass at the end is not, and is sharp around it. */
   headerEnd: number;
-  /** The same for what floats over the end of the page: how high it is, and how far above the bottom, over a keyboard. */
-  dockHeight: number;
-  dockOffset: number;
   /** How far the window goes on beyond the page on each side. */
   outset: number;
   /** Opens at its first message instead of near its last. */
@@ -75,20 +72,19 @@ export function readerSpoke(before: readonly ChatEntry[], after: readonly ChatEn
 }
 
 interface ConversationState {
-  /** Something of the page is under the header, and under what floats over its end. */
+  /** Something of the page is under the header. */
   underHeader: boolean;
-  underDock: boolean;
 }
 
 /** The page of messages, on the content layer, saying where the reader is. */
 export class Conversation extends StatefulComponent<ConversationViewModel, ConversationState> {
-  state: ConversationState = { underHeader: false, underDock: false };
+  state: ConversationState = { underHeader: false };
 
   private readonly activity = new GlassScrollActivity(this);
   private readonly scroll = new ElementRef<ScrollViewInteractive>();
   private readonly map = new ReadingMap();
   private readonly tellSoon = new GlassTask(this);
-  private readonly edges: GlassScrolledEdges = new GlassScrolledEdges(() => this.setState({ underHeader: this.edges.top, underDock: this.edges.bottom }));
+  private readonly edges: GlassScrolledEdges = new GlassScrolledEdges(() => this.setState({ underHeader: this.edges.top }));
   private contentHeight = 0;
   private offset = 0;
   private maxOffset = 0;
@@ -160,7 +156,6 @@ export class Conversation extends StatefulComponent<ConversationViewModel, Conve
     if (height <= 0 || this.contentHeight <= 0) {
       return;
     }
-    this.edges.sized({ content: this.contentHeight, viewport: height });
     const before = this.maxOffset;
     this.maxOffset = Math.max(0, this.contentHeight - height);
     if (this.opening) {
@@ -183,8 +178,8 @@ export class Conversation extends StatefulComponent<ConversationViewModel, Conve
   };
 
   onRender(): void {
-    const { entries, palette, top, contentEnd, pulls, headerEnd, dockHeight, dockOffset, outset } = this.viewModel;
-    const { underHeader, underDock } = this.state;
+    const { entries, palette, top, contentEnd, pulls, headerEnd, outset } = this.viewModel;
+    const { underHeader } = this.state;
     <OpticalView compositorLayer="content" position="absolute" left={0} top={0} width="100%" height="100%">
       <scroll
         ref={this.scroll}
@@ -205,7 +200,6 @@ export class Conversation extends StatefulComponent<ConversationViewModel, Conve
         <ChatFeed entries={entries} palette={palette} onPassage={this.onPassage} pulls={pulls} />
       </scroll>
       {underHeader ? <GlassEdgeFadeScrim key="under header" edge="top" height={headerEnd} outset={outset} /> : undefined}
-      {underDock ? <GlassEdgeFadeScrim key="under dock" edge="bottom" height={dockHeight} offset={dockOffset} outset={outset} /> : undefined}
     </OpticalView>;
   }
 }

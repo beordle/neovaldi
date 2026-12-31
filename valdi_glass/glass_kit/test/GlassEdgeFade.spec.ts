@@ -1,5 +1,6 @@
 import 'jasmine/src/jasmine';
-import { GLASS_EDGE_BLUR, GlassScrolledEdges, resolveEdgeFadeScrim, wallpaperEdgeColor } from 'glass_kit/src/GlassEdgeFade';
+import { oklchOf, renderedOver, rgbNumber } from 'glass_kit/src/GlassColor';
+import { GLASS_EDGE_BLUR, GlassScrolledEdges, resolveEdgeFadeScrim, wallpaperVeil } from 'glass_kit/src/GlassEdgeFade';
 
 describe('resolveEdgeFadeScrim', () => {
   it('blurs evenly from the top to 0.7 of the height, under a veil of the page, and is gone at the end', () => {
@@ -12,7 +13,7 @@ describe('resolveEdgeFadeScrim', () => {
     expect(top.glassTint).toBe('rgba(245, 247, 253, 0.6)');
   });
 
-  it('is the same at the bottom, mirrored', () => {
+  it('is the same mirrored for an app that wants it at the bottom', () => {
     const bottom = resolveEdgeFadeScrim({ edge: 'bottom', height: 84, offset: 16, dark: true });
     expect(bottom.top).toBeUndefined();
     expect(bottom.bottom).toBe(16);
@@ -30,11 +31,37 @@ describe('resolveEdgeFadeScrim', () => {
   });
 });
 
-describe('wallpaperEdgeColor', () => {
-  it('is what the wallpaper has along that edge', () => {
-    const wallpaper = [0x102030, 0x102030, 0x102030, 0xffffff, 0xffffff, 0xffffff, 0x000001, 0x000001, 0x000001];
-    expect(wallpaperEdgeColor(wallpaper, 'top')).toBe('16, 32, 48');
-    expect(wallpaperEdgeColor(wallpaper, 'bottom')).toBe('0, 0, 1');
+describe('wallpaperVeil', () => {
+  const plain = [0x102030, 0x102030, 0x102030, 0xffffff, 0xffffff, 0xffffff, 0x000001, 0x000001, 0x000001];
+  const alphaIn = (veil: string): number => Number(/([\d.]+)\)$/.exec(veil)?.[1]);
+
+  it('is the measured one on a wallpaper of one colour along that edge', () => {
+    expect(wallpaperVeil(plain, 'top')).toBe('rgba(16,32,48,0.6)');
+    expect(wallpaperVeil(plain, 'bottom')).toBe('rgba(0,0,1,0.6)');
+    expect(resolveEdgeFadeScrim({ edge: 'top', height: 60, tintColor: wallpaperVeil(plain, 'top') }).glassTint).toBe('rgba(16,32,48,0.6)');
+  });
+
+  it('leaves the colours of the wallpaper as they are, the weaker the more they differ', () => {
+    const rows = [
+      ['#0D0F24', '#1A1F47', '#0A142E'],
+      ['#FED5D6', '#E0D3FE', '#C1D8FF'],
+      ['#F2546B', '#946BDB', '#2970F5'],
+    ];
+    const alphas = rows.map(row => {
+      const veil = wallpaperVeil([...row.map(rgbNumber), 0, 0, 0, 0, 0, 0], 'top');
+      row.forEach(color => {
+        const [was, is] = [oklchOf(color), oklchOf(renderedOver(veil, color))];
+        expect(Math.abs(is.lightness - was.lightness)).toBeLessThan(0.021);
+        // A turn of the hue is as far as the chroma it is a turn of.
+        const turn = Math.abs(((is.hue - was.hue + 540) % 360) - 180);
+        expect(((turn * Math.PI) / 180) * was.chroma).toBeLessThan(0.021);
+      });
+      return alphaIn(veil);
+    });
+    expect(alphas[1]).toBeGreaterThan(0.3);
+    expect(alphas[1]).toBeLessThan(0.6);
+    expect(alphas[2]).toBeGreaterThan(0);
+    expect(alphas[2]).toBeLessThan(0.15);
   });
 });
 

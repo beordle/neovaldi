@@ -1,4 +1,4 @@
-import { resolveEdgeFadeScrim, wallpaperEdgeColor } from 'glass_kit/src/GlassEdgeFade';
+import { resolveEdgeFadeScrim, wallpaperVeil } from 'glass_kit/src/GlassEdgeFade';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { VariableBlur } from 'glass_kit/src/GlassSurface';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
@@ -20,7 +20,7 @@ export class ScrollEdgeExhibit extends Component<ScrollEdgeViewModel> {
     const { varBlurGradX0, varBlurGradY0, varBlurGradX1, varBlurGradY1, varBlurMaxLod, glassTint } = resolveEdgeFadeScrim({
       edge: 'top',
       height: HEIGHT,
-      tintColor: wallpaperEdgeColor(theme.wallpaper, 'top'),
+      tintColor: wallpaperVeil(theme.wallpaper, 'top'),
     });
     <VariableBlur
       width="100%"
