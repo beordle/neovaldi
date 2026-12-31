@@ -9,6 +9,25 @@
 
 namespace valdi_glass {
 
+// Whether `next`, the step after `step`, blurs another part of the same picture. All such steps in a row
+// are one pass: what a pass leaves of its target outside of what it draws is not to be read, and a pass
+// costs a phone something however little it draws. (A pyramid's own levels keep what is outside: they
+// are only targets where a pass can be held to a part of one.)
+inline bool goes_on_with_pass(const FramePlanStep& step, const FramePlanStep& next) {
+    const bool blurs = step.kind == static_cast<uint32_t>(FrameStepKind::BlurDown) || step.kind == static_cast<uint32_t>(FrameStepKind::BlurUp);
+    const auto dst = static_cast<FrameTarget>(step.dst);
+    const bool is_level = dst == FrameTarget::PyramidLevel1 || dst == FrameTarget::PyramidLevel2 ||
+                          dst == FrameTarget::PyramidLevel3 || dst == FrameTarget::PyramidLevel4;
+    return blurs && !is_level && next.kind == step.kind && next.src == step.src && next.dst == step.dst &&
+           next.pyramid == step.pyramid && next.blur_offset == step.blur_offset;
+}
+
+// Whether `next`, the step after `step`, copies another part of the same capture.
+inline bool goes_on_with_capture(const FramePlanStep& step, const FramePlanStep& next) {
+    return step.kind == static_cast<uint32_t>(FrameStepKind::CopyToPyramid) && next.kind == step.kind &&
+           next.src == step.src && next.pyramid == step.pyramid && next.level == step.level;
+}
+
 // What a renderer tells the planner about itself before each frame.
 struct FramePlanInputs {
     // kFrameLost* bits: what the renderer no longer holds of the frames it executed before.
@@ -325,12 +344,12 @@ private:
 
     PixelRegion backdrop_read_region(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer, bool background_only = false) const;
     void add_to(PixelRegion& region, const PixelRect& rect) const;
+    PixelRegion to_capture(const PixelRegion& reads, const PixelRegion& held, const PixelRect& stale) const;
     uint64_t capture_cost(const PixelRect& rect) const;
     size_t overlap_span_end(const GlassScene& scene, size_t first) const;
     bool overlaps_content_seen_through_glass(const GlassScene& scene, size_t batch_index) const;
     void note_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch);
     void capture(FramePyramid pyramid, const PixelRegion& region, FrameTarget src);
-    void capture(FramePyramid pyramid, const PixelRect& region, FrameTarget src);
     void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
     void draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, const DrawInto& into);
     bool draw_batch(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);

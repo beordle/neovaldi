@@ -3119,7 +3119,9 @@ public:
     }
 
     const Picture& run(const GlassScene& scene, const std::vector<FramePlanStep>& steps) {
-        for (const FramePlanStep& s : steps) {
+        for (size_t i = 0; i < steps.size(); ++i) {
+            const FramePlanStep& s = steps[i];
+            const bool pass_goes_on = i > 0 && goes_on_with_pass(steps[i - 1], s);
             Picture& dst = _targets[s.dst];
             Picture& src = _targets[s.src];
             const int x0 = static_cast<int>(s.x0), y0 = static_cast<int>(s.y0), x1 = static_cast<int>(s.x1), y1 = static_cast<int>(s.y1);
@@ -3136,12 +3138,12 @@ public:
                     const bool down = static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown;
                     const Picture from = src;
                     if (s.blur_offset == FramePlanner::GroupBlur::kDownOffset) {
-                        std::fill(dst.px.begin(), dst.px.end(), kNothing);
+                        if (!pass_goes_on) std::fill(dst.px.begin(), dst.px.end(), kNothing);
                         for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) dst.ref(x, y) = halved(from, x, y);
                         break;
                     }
                     const bool level = from.w == dst.w; // Smoothed at its own size.
-                    std::fill(dst.px.begin(), dst.px.end(), 7u);
+                    if (!pass_goes_on) std::fill(dst.px.begin(), dst.px.end(), 7u);
                     const int reach = down ? (s.blur_offset > 2.4f ? 3 : 2) : 4;
                     for (int y = y0; y < y1; ++y) {
                         for (int x = x0; x < x1; ++x) {
@@ -3633,6 +3635,20 @@ TEST(FramePlan, GlassFarApartIsCapturedForApart) {
         EXPECT_GT(area, 60u * 44u + 320u * 62u);
         EXPECT_LT(area, 400u * 800u / 3u);
     }
+}
+
+// A glass that moves far from another does not make what the other reads be captured again.
+TEST(FramePlanRetained, AGlassThatMovesIsCapturedForAlone) {
+    const auto scene = [](float lensY) {
+        GlassScene s = pageUnderBar(); // Its bar is at the bottom.
+        s.push_glass_bg(glassAt(160, lensY, 80, 80));
+        return s;
+    };
+    FramePlanner planner;
+    planOf(planner, scene(60), keeping());
+    const Lines plan = planOf(planner, scene(220), keeping());
+    EXPECT_EQ(countOf(plan, "copy Content>Local.0"), 1u);
+    EXPECT_EQ(countOf(plan, "down Content>Half"), 1u);
 }
 
 } // namespace valdi_glass

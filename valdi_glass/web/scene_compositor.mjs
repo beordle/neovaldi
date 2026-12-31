@@ -266,17 +266,19 @@ export class SceneCompositor {
     return uploaded;
   }
 
-  // Blurs `src` into `rect` of `dst` (in texels of `dst`). The texels of `dst` outside the rect
+  // Blurs `src` into `rects` of `dst` (in texels of `dst`). The texels of `dst` outside them
   // are left cleared.
-  _runBlurPass(program, src, dst, offset, rect) {
+  _runBlurPass(program, src, dst, offset, rects) {
     const bu = this._blurUniformScratch;
     put2(bu, BlurParams.TEXEL_SIZE, 1 / src.w, 1 / src.h);
     bu[BlurParams.OFFSET] = offset;
     const { device } = this;
     const uniforms = device.uniforms(bu);
     device.beginPass(dst, OPAQUE_BLACK);
-    device.setScissor(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
-    device.draw(program, { uniforms, tex0: src }, 6);
+    for (const rect of rects) {
+      device.setScissor(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
+      device.draw(program, { uniforms, tex0: src }, 6);
+    }
     device.endPass();
   }
 
@@ -496,6 +498,9 @@ export class SceneCompositor {
 
     const planPtr = hu[h + H.PLAN_PTR] >>> 2;
     const planCnt = hu[h + H.PLAN_COUNT];
+    // Whether the step at `next`, after the one at `step`, is of another part of the same picture: such
+    // blurs in a row are one pass, such copies one capture (goes_on_with_* in frame_plan.hpp).
+    const goesOn = (step, next) => [P.KIND, P.SRC, P.DST, P.PYRAMID, P.LEVEL, P.BLUR_OFFSET].every(word => hu[step + word] === hu[next + word]);
     const done = { steps: planCnt, captures: 0, draws: 0, blurPasses: 0, jfaFields: 0, copies: 0, damageRects: 0, damagePx: 0, presented: 0, retained, frame: this._frameCounter };
     for (let si = 0; si < planCnt; si++) {
       const step = planPtr + si * P.WORDS;
@@ -550,7 +555,7 @@ export class SceneCompositor {
           break;
         case FrameStepKind.CopyToPyramid:
           endScenePass();
-          if (hu[step + P.LEVEL] === 0) done.captures++;
+          if (hu[step + P.LEVEL] === 0 && !(si > 0 && goesOn(step - P.WORDS, step))) done.captures++;
           device.copy(this._planTarget(hu[step + P.SRC]), 0,
             this._planPyramids[hu[step + P.PYRAMID]], hu[step + P.LEVEL], rectOf(step));
           break;
@@ -568,13 +573,16 @@ export class SceneCompositor {
           break;
         }
         case FrameStepKind.BlurDown:
-        case FrameStepKind.BlurUp:
+        case FrameStepKind.BlurUp: {
           endScenePass();
+          const rects = [rectOf(step)];
+          while (si + 1 < planCnt && goesOn(step, planPtr + (si + 1) * P.WORDS)) rects.push(rectOf(planPtr + ++si * P.WORDS));
           this._runBlurPass(hu[step + P.KIND] === FrameStepKind.BlurDown ? 'blurDown' : 'blurUp',
             this._planTarget(hu[step + P.SRC]), this._planTarget(hu[step + P.DST]),
-            hf[step + P.BLUR_OFFSET], rectOf(step));
+            hf[step + P.BLUR_OFFSET], rects);
           done.blurPasses++;
           break;
+        }
         case FrameStepKind.Present:
           endScenePass();
           this._presented = done.presented = hu[step + P.SRC];
