@@ -275,6 +275,41 @@ function makeExtras(el, details) {
   return extras;
 }
 
+const keyOf = (el) => [el.localName, el.getAttribute('role'), el.hasAttribute('data-goto')].join();
+const nameOf = (el) => (el.localName === 'button' ? el.textContent : el.getAttribute('aria-label') ?? el.id);
+// Makes a list of elements the one that is wanted. Those that are there already stay the same elements, whatever else becomes of them: a button that
+// somebody has just pressed keeps the focus, also where that gave it another name. First come those of the same name, then the others in their order.
+function become(now, wanted) {
+  const left = [...now];
+  const take = (isIt) => {
+    const index = left.findIndex(isIt);
+    return index < 0 ? null : left.splice(index, 1)[0];
+  };
+  const kept = wanted.map((el) => take((old) => keyOf(old) === keyOf(el) && nameOf(old) === nameOf(el)));
+  const next = wanted.map((el, index) => {
+    const old = kept[index] ?? take((other) => keyOf(other) === keyOf(el));
+    if (!old) return el;
+    for (const { name } of [...old.attributes]) if (!el.hasAttribute(name)) old.removeAttribute(name);
+    for (const { name, value } of el.attributes) setAttribute(old, name, value);
+    if (el.localName === 'div' && el.children.length > 0) {
+      place(old, become(old.children, [...el.children]));
+    } else if (old.innerHTML !== el.innerHTML) old.replaceChildren(...el.childNodes);
+    return old;
+  });
+  for (const old of left) old.remove();
+  return next;
+}
+// Puts elements into another one, from a position on. One that is taken out of the document loses the focus: what stands before it makes way instead.
+function place(root, elements, position = 0) {
+  for (const el of elements) {
+    if (el.parentNode === root && el.contains(document.activeElement)) {
+      while (root.children[position] !== el) root.insertBefore(root.children[position], el.nextSibling);
+    } else if (root.children[position] !== el) root.insertBefore(el, root.children[position] ?? null);
+    position++;
+  }
+  return position;
+}
+
 // The values of a chart, which is otherwise a picture: a row for each point, under what its axes are called.
 function makeChartTable(id, { title, summary, columns, ranges, series }) {
   const table = document.createElement('table');
@@ -359,7 +394,12 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
   root.addEventListener('focusin', (ev) => {
     const target = ev.target;
     const id = nodeOf(target);
-    if (id === null || followingFocus) return;
+    if (followingFocus) return;
+    if (id === null) {
+      // One of the buttons beside an element, which the engine knows nothing of.
+      if (target.hasAttribute('data-of') || target.hasAttribute('data-goto')) ownFocus = target;
+      return;
+    }
     if ((shown.get(id)?.node[FLAGS] & FLAG_FOCUSABLE) === 0) ownFocus = target;
     // Once the browser is done moving its focus: focus on a text field begins editing, which
     // moves the browser's focus on to the <input> behind the field, and a focus moved from
@@ -501,6 +541,13 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
   };
 
   const applyTree = (nodes) => {
+    // What has gone goes first: nothing that stays has to be moved for it.
+    const there = new Set(nodes.map((node) => node[ID]));
+    for (const [id, entry] of shown) {
+      if (there.has(id)) continue;
+      for (const el of [entry.el, ...entry.extras]) el.remove();
+      shown.delete(id);
+    }
     const seen = new Set();
     let position = 0;
     // What had the focus with the app's consent, and is to have it no more. Where the focus went on by itself, the app was told so.
@@ -526,8 +573,7 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       updateElement(entry.el, node, entry.node, details, entry.details);
       if (entry.details.focused && !details.focused && app.focusedElement() === id) dropped = id;
       if (details !== entry.details) {
-        for (const el of entry.extras) el.remove();
-        entry.extras = makeExtras(entry.el, details);
+        entry.extras = become(entry.extras, makeExtras(entry.el, details));
         for (const el of entry.extras) for (const button of [el, ...el.children]) if (button.hasAttribute('data-action')) button.setAttribute('data-of', String(id));
       }
       const { status } = details;
@@ -536,9 +582,8 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       // Reading order is document order.
       for (const el of [entry.el, ...entry.extras]) {
         for (const side of ['transform', 'width', 'height']) if (el.style[side] !== entry.el.style[side]) el.style[side] = entry.el.style[side];
-        if (root.children[position] !== el) root.insertBefore(el, root.children[position] || null);
-        position++;
       }
+      position = place(root, [entry.el, ...entry.extras], position);
     }
     // The mirror is flat; a container says which elements are in it.
     const inside = new Map();
@@ -546,12 +591,6 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       if (node[CONTAINER]) inside.set(node[CONTAINER], [...(inside.get(node[CONTAINER]) ?? []), idOf(node[ID])]);
     }
     for (const [id, entry] of shown) setAttribute(entry.el, 'aria-owns', inside.get(id)?.join(' '));
-    for (const [id, entry] of shown) {
-      if (!seen.has(id)) {
-        for (const el of [entry.el, ...entry.extras]) el.remove();
-        shown.delete(id);
-      }
-    }
     if (dropped !== null) dropFocus(dropped);
     if (!hasBegun && nodes.length > 0) {
       hasBegun = true;
