@@ -33,7 +33,7 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
 - **`Sources/SceneKit`**：三维场景：节点、几何体、材质（含着色器片段）、灯、点选、动画、手指转动镜头。它只算出「画哪些网格、用什么参数」，交给 `UIKit/MeshRenderer.swift` 的 `_MeshRenderer`；网页上由 `valdi_glass/web/page_mesh_renderer.mjs` 用 WebGPU 画成一张图，引擎把这张图放在视图的位置。浏览器没有 WebGPU 时三维部分和图片不画。`Image(decorative:scale:)` 走同一条路：换一张图只换纹理，不重新布局，所以可以放实时画面。
 - **视频**：`UIKit/Video.swift` 的 `_VideoDecoder`，网页上由 `valdi_glass/web/page_video.mjs` 用浏览器的解码器做。解出来的画面留在页面，App 里只有它的编号（`_HeldPicture`），没人用了就还回去。
 - **`Sources/NeoValdiHost`**、**`Sources/CNeoValdi`**：和引擎之间的 C 接口。网页上由 `valdi_glass/web/page_native_app.mjs` 接起来。
-- **`web_system`**：Swift 在网页的 wasm 里缺的系统部分，单独一个包，只在为网页编译时用。`WebTasks` 让 Swift 的任务在网页的事件循环里轮流跑（网页只有一个线程，不许等待）；`Dispatch` 是同一条线程上的 `DispatchQueue`、定时器等，等不到结果的等待会带着说明停下；`FoundationNetworking` 是苹果开源的原版，传输由浏览器的 `fetch` 和 `WebSocket` 来做。检查：`tools/check_web_system.sh`。
+- **`web_system`**：Swift 在网页的 wasm 里缺的系统部分，单独一个包，只在为网页编译时用。`WebTasks` 让 Swift 的任务在网页的事件循环里轮流跑（网页只有一个线程，不许等待）；`Dispatch` 是同一条线程上的 `DispatchQueue`、定时器等，等不到结果的等待会带着说明停下；`FoundationNetworking` 是苹果开源的原版，传输由浏览器的 `fetch` 和 `WebSocket` 来做；`LanguageData` 让 App 不带 Foundation 的语言数据（见下）。检查：`tools/check_web_system.sh`。
 - **`Sources/XCUITest`**：苹果的界面测试接口（`XCUIApplication`、查询、点按、滑动、打字、截图），给没有它的 Linux 用。测试在本机跑，由 `tools/ui_test_page.mjs` 打开 App 的网页，靠无障碍镜像找控件，用真的触摸和键盘操作。
 - **`Sources/Demo`**：示例应用。
 
@@ -57,6 +57,16 @@ UI_TEST_PAGE=http://localhost:8794 swift test --filter MyUITests/testOne   # 一
 - 画面只在截图时真画，所以测试不受软件渲染的速度拖累。
 
 App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` 指出清单，App 里从 `Bundle.main` 读。读者的语言在 `UserDefaults` 的 `AppleLanguages` 里。wasm 版的 Foundation 有三处不同：`Bundle.main` 的文字总取英文，要自己选 `.lproj`；列目录时会丢掉 `Localizable.strings` 的最后一个字母，要另放一份 `Localizable.string`；往 `UserDefaults` 里存数组会停下。
+
+### 网页版的大小和语言数据
+
+Foundation 自带约 34 MB 各国语言的数据（日期、数字、排序、地区名等），比 App 的其余部分还大。网页版的 App 不带它：`stage_web.sh` 用 `tools/language_packs.py` 从 SDK 里取出来，拆成网页旁边的 `languages/`，`valdi_glass/web/page_languages.mjs` 在 App 启动前下载公共部分和读者的语言，交给 Foundation。结果和带着完整数据时一样，没下载的语言会写成英文或通用格式。
+
+- App 不管读者是谁都要写的语言，在 `<meta name="neovaldi-app-languages">` 里写出来，用空格分开。
+- 同一处还能写另外两包：`encodings`（Unicode 以外的编码）、`transforms`（文字转写，如汉字转拼音）。它们大，用到的 App 少，所以默认不下载。
+- 一次最多十包，公共部分算一包。先算 App 写明的，再算读者的。
+- 依赖 `NeoValdiHost` 的 App 都是这样，自己放网页的要带上 `languages/`：`tools/sdk_language_packs.sh`。
+- 装了 Binaryen 的 `wasm-opt` 时，`stage_web.sh` 会再压一遍代码，约小四分之一。
 
 ## 约定
 

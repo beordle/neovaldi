@@ -41,7 +41,8 @@ let package = Package(
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.
         .target(name: "CNeoValdi"),
-        .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi", .product(name: "WebTasks", package: "web_system", condition: .when(platforms: [.wasi]))],
+        .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi", .product(name: "WebTasks", package: "web_system", condition: .when(platforms: [.wasi])),
+                                                     .product(name: "LanguageData", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Common layouts, drawn by Apple's SwiftUI as well to compare the two (apple_reference/).
         .target(name: "Specimens", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
