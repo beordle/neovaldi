@@ -1,5 +1,7 @@
 name: Save the Bazel cache
-description: Keeps the disk cache of a build of main for the builds that come after it, in pull requests too.
+description: >
+  Keeps the disk cache for the builds that come after. Main's are read from every branch, so main renews them each
+  time. A pull request keeps one, for its own next push, only when it found none: all of them share 10 GB.
 inputs:
   name:
     description: The name given to bazel-cache-restore.
@@ -7,16 +9,15 @@ inputs:
 runs:
   using: composite
   steps:
-    # Only main's caches can be read from every branch, and all of them share 10 GB.
     - name: Drop what this build had no use for
-      if: github.ref == 'refs/heads/main'
+      if: github.ref == 'refs/heads/main' || env.BAZEL_CACHE_FOUND == ''
       shell: bash
       run: |
         # Bazel renews the time of every entry it reads, so an older one is of a past build.
         find ~/.cache/neovaldi-bazel -type f ! -newer ~/.neovaldi-bazel-started -delete
         du -sh ~/.cache/neovaldi-bazel
     - uses: actions/cache/save@v6
-      if: github.ref == 'refs/heads/main'
+      if: github.ref == 'refs/heads/main' || env.BAZEL_CACHE_FOUND == ''
       with:
         path: ~/.cache/neovaldi-bazel
         key: bazel-${{ inputs.name }}-${{ runner.os }}-${{ github.run_id }}

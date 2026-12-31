@@ -164,14 +164,15 @@ iOS 宿主在 `ios/`（`NeoValdiMetalView`），展馆的 framework 是 `//valdi
 
 | 检查 | 怎么跑（仓库根目录） | 在 CI 里 | 管什么 |
 |---|---|---|---|
-| 引擎的全部测试 | `tools/ci/glass_engine_tests.sh` | 是 | `//valdi_glass/...` 里的每个测试（新加的自动算进来），加上只有 glass 后端才能编的两个，都用发布时的配置（`--config=glass`）：场景、帧规划、图集、表情、光；宿主的度量、指针时钟、线程队列、根组件；组件库规格在真正的 Valdi 运行时里；场景构建器对真实的图层树（祖先的缩放与旋转作用于每一种图元）；上游图层树的用例 |
+| 引擎的全部测试 | `tools/ci/glass_engine_tests.sh engine` | 是 | `//valdi_glass/...` 里的测试（新加的自动算进来），加上只有 glass 后端才能编的两个，都用发布时的配置（`--config=glass`）：场景、帧规划、图集、表情、光；宿主的度量、指针时钟、线程队列、根组件；场景构建器对真实的图层树（祖先的缩放与旋转作用于每一种图元）；上游图层树的用例 |
+| 组件库规格（Valdi 运行时） | `tools/ci/glass_engine_tests.sh kit` | 是 | 下一项的同一批规格，在真正的运行时里，用网页版的 JS 引擎。默认的 Hermes 在 Linux 上不转换含非 ASCII 字符的字符串的大小写，`GlassCommands` 的排序规格在它上面不过 |
 | 属性契约 | `node valdi_glass/tools/check_glass_attributes.mjs` | 是 | `glass_kit/src/GlassAttributes.ts` 声明的属性名与 `SkipGlassLayers.cpp` 绑定的一致 |
 | WebGL 着色器 | `node valdi_glass/tools/gen_webgl_shaders.mjs --check` | 是 | `web/shaders_webgl2.mjs` 由现在的 WGSL 译出 |
 | 特效包 | `node valdi_glass/tools/gen_effects.mjs --check` | 是 | 特效表和组件由现在的 `effects/` 生成；包的格式、参数和循环合规 |
 | 场景 ABI | `node valdi_glass/tools/gen_scene_abi.mjs --check` | 是 | 生成的文件没有过期；手写的声明（C++ 实例结构、WGSL 结构）与 `scene_abi.json` 一致 |
 | 分叉防漂移 | `valdi_glass/tools/check_skip_drawing_drift.sh` | 是 | `skip_drawing/src/` 里的文件与 `tools/skip_drawing_drift.allowlist` 记录的一致：不得有与上游相同的副本，覆盖文件与上游的差的大小也在记录里，变了就报。有意改动分叉时用 `--update` 重写记录 |
 | 组件库类型 | `valdi_glass/tools/check_kit_types.sh` | 是 | `glass_kit` 与 `valdi_tsx_app` 的源码和规格通过类型检查，含 `noUnusedLocals` |
-| 组件库规格（node） | `valdi_glass/tools/run_kit_specs.sh` | 是 | `glass_kit/test/*.spec.ts` 与 `valdi_tsx_app/test/*.spec.ts`，几秒出结果；真正的运行时里的那一遍在上面第一行。默认的 Hermes 在 Linux 上不转换含非 ASCII 字符的字符串的大小写，`GlassCommands` 的排序规格在它上面不过，所以那一遍用 QuickJS |
+| 组件库规格（node） | `valdi_glass/tools/run_kit_specs.sh` | 是 | `glass_kit/test/*.spec.ts` 与 `valdi_tsx_app/test/*.spec.ts`，几秒出结果 |
 | 网页的模块 | `node --test valdi_glass/tools/page_*_test.mjs` | 是 | 网页版 App 的文件系统、时区文件、画布的像素数 |
 | 原生渲染器基准图 | `tools/ci/glass_native_golden.sh`；细节见 `tools/native_golden/README.md` | 是（默认的计划路径加保留层，两个档） | 固定场景经原生渲染器离屏渲染，与入库的记录比较；不经过 Bazel |
 | 展馆像素对比 | 见 `tools/visual/README.md` | 否 | 两份 `web/` 目录各截十个状态逐像素比较，用来证明一次重构没有改变画面；`emoji_input.js` 另查输入框里的表情（光标与退格不落在表情中间） |
@@ -181,7 +182,7 @@ iOS 宿主在 `ios/`（`NeoValdiMetalView`），展馆的 framework 是 `//valdi
 | iOS framework | `tools/ci/glass_ios.sh`（只能在 Mac 上） | 是 | Metal 着色器、iOS 宿主和展馆能编出来；不运行 |
 | 发布切换 | `node valdi_glass/tools/release_switch_check.mjs <站点A> <站点B>`（需要 Playwright，自带服务器；两个站点由 `stage_web_dist.sh <目录> <web 源目录>` 从不同的源生成，用法见文件头） | 否 | 加载途中主机从构建 A 换成 B（在加载的多个位置上切换，含 Wasm 的 `.js` 与 `.wasm` 之间）：页面最后在运行，且用到的文件只属于一个构建；请求中断时显示失败并能重新加载；已安装的 service worker 从 A 升到 B 后只提供 B，A 的缓存被删掉，断网可启动 |
 
-CI 是 `.github/workflows/glass-checks.yml`，每个作业跑上面的一两行；`swiftui-checks.yml` 管 `valdi_swiftui`。用 Bazel 的四个作业各有一份磁盘缓存，由 main 上的构建写入，PR 从它开始编；MODULE.bazel 或工具链变了，那一次接近全量编译。网页引擎和 APK 留在每次运行的产物里（`neovaldi-wasm`、`gallery-apk`）。
+CI 是 `.github/workflows/glass-checks.yml`，每个作业跑上面的一两行；`swiftui-checks.yml` 管 `valdi_swiftui`。用 Bazel 的每个作业各有一份磁盘缓存，由 main 上的构建更新，PR 从它开始编；MODULE.bazel 或工具链变了，那一次接近全量编译。网页引擎和 APK 留在每次运行的产物里（`neovaldi-wasm`、`gallery-apk`）。
 
 ### 组件库的两个检查
 

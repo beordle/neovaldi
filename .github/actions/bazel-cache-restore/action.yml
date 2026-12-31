@@ -17,7 +17,8 @@ runs:
         sudo rm -rf /usr/share/dotnet /usr/share/swift /usr/share/miniconda /usr/local/.ghcup \
           /opt/ghc /opt/az /opt/microsoft /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/go
         df -h /
-    - uses: actions/cache/restore@v6
+    - id: cache
+      uses: actions/cache/restore@v6
       with:
         path: ~/.cache/neovaldi-bazel
         # Never an exact hit: a cache is written once, and every build of main leaves a newer one.
@@ -29,5 +30,6 @@ runs:
         mkdir -p ~/.cache/neovaldi-bazel
         # The home file is read after the workspace's, which turns the disk cache off.
         echo "build --disk_cache=$HOME/.cache/neovaldi-bazel" >> ~/.bazelrc
+        echo "BAZEL_CACHE_FOUND=${{ steps.cache.outputs.cache-matched-key }}" >> "$GITHUB_ENV"
         # bazel-cache-save keeps what the build touches from here on.
         touch ~/.neovaldi-bazel-started

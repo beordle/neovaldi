@@ -39,18 +39,25 @@ env:
 
 jobs:
   tests:
-    name: Engine tests
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: engine, name: Engine tests }
+          - { part: kit, name: Component library in the runtime }
     # The pinned LLVM links with libxml2.so.2, which newer images do not have.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/bazel-cache-restore
-        with: { name: glass-tests }
+        with: { name: "glass-${{ matrix.part }}" }
       - name: Run the tests
-        run: tools/ci/glass_engine_tests.sh
+        run: tools/ci/glass_engine_tests.sh ${{ matrix.part }}
       - uses: ./.github/actions/bazel-cache-save
-        with: { name: glass-tests }
+        if: ${{ !cancelled() }}
+        with: { name: "glass-${{ matrix.part }}" }
 
   web:
     name: Web engine
@@ -63,6 +70,7 @@ jobs:
       - name: Build the Wasm engine into valdi_glass/web/wasm
         run: BAZEL=bazelisk valdi_glass/tools/build_wasm_webgpu.sh
       - uses: ./.github/actions/bazel-cache-save
+        if: ${{ !cancelled() }}
         with: { name: glass-web }
       # What is deployed is the engine in the repository, not this one.
       - name: Say whether the committed engine is this one
@@ -92,6 +100,7 @@ jobs:
       - name: Build the gallery's APK
         run: BAZEL=bazelisk valdi_glass/android/build_official_valdi_apk.sh
       - uses: ./.github/actions/bazel-cache-save
+        if: ${{ !cancelled() }}
         with: { name: glass-android }
       - uses: actions/upload-artifact@v7
         with:
@@ -112,6 +121,7 @@ jobs:
       - name: Build the gallery's framework
         run: tools/ci/glass_ios.sh
       - uses: ./.github/actions/bazel-cache-save
+        if: ${{ !cancelled() }}
         with: { name: glass-ios }
 
   native:
@@ -171,7 +181,7 @@ jobs:
       - name: Type-check glass_kit and valdi_tsx_app
         run: valdi_glass/tools/check_kit_types.sh
       # The specs of the component library and of the gallery, in node: an answer in seconds. The
-      # tests job runs them in the real runtime.
+      # tests job runs them in the real runtime too.
       - name: Run the glass_kit and valdi_tsx_app specs
         run: valdi_glass/tools/run_kit_specs.sh
       - name: Test the page's own modules
