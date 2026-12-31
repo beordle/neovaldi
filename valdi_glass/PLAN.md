@@ -40,13 +40,13 @@
 | `src/rhi_metal.mm` | 561 | Metal：RGBA16F EDR、离屏 PNG（240–296）。没有呈现脏区，`render_area` 只是裁剪矩形 | macOS |
 | `tools/compile_shaders.mjs` | 207 | WGSL →（`naga`）SPIR-V 与 MSL | Android、macOS |
 
-没有 GLES 后端，没有 iOS 宿主。`rhi.hpp` 和 `SPEC.md` 提到的其他平台没有对应代码。
+没有 GLES 后端。`rhi.hpp` 和 `SPEC.md` 提到的其他平台没有对应代码。
 
 宿主：
 
 | 宿主 | 入口 | 是否在官方线上 | 备注 |
 |---|---|---|---|
-| Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）+ `android/app/java/com/valdiglass/` | 是 | 唯一在官方线上的原生宿主。保留层、脏区、增量呈现只在这里真正运行 |
+| Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）+ `android/host/`、`android/app/` | 是 | 唯一在官方线上的原生宿主。保留层、脏区、增量呈现只在这里真正运行 |
 | Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp` + `web/scene_compositor.mjs` | 是 | 已用规划器 |
 | macOS | 无 | — | 旧宿主（走旧桥，只画一帧静态画面）已删除，待基于核心重写 |
 
@@ -280,7 +280,7 @@
 | 宿主 | 文件 | 结论 |
 |---|---|---|
 | Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp`（H1 前 825 行，现 418 行；下表 W 行号指 H1 前的版本）、核心 `host/`（`EngineSession.cpp` 651 行，头文件 394 行） | 保留 |
-| Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）、`android/app/java/com/valdiglass/ValdiGlassSurfaceView.java`（296 行） | 保留 |
+| Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）、`android/host/java/com/valdiglass/ValdiGlassSurfaceView.java`（296 行） | 保留 |
 | macOS | 无 | 旧宿主不显示 TSX 展馆，已删除；基于核心重写（H5） |
 | 旧桥 | — | 只被 macOS 旧宿主使用，已随它一起删除 |
 
@@ -348,7 +348,7 @@ Android 的线程与销毁（读代码得出的推断，需上机确认）：
 **展馆不进核心**
 
 - 会话接收 `RootSpec { 组件路径, 由 SurfaceMetrics 生成视图模型的函数 }`。
-- `valdi_backend/include/valdi_glass_host/GalleryRoot.hpp` 留在原处提供这个函数。核心不知道「紧凑」「标题」这些键名。
+- `host/` 的 `AppRoot` 由应用给的根组件路径和属性做出这个函数，三个宿主共用。核心和 Android、iOS 宿主不认识任何应用；「紧凑」由展馆自己按宽度决定（`Showroom.tsx`）。Web 宿主仍直接带着展馆。
 
 ## B8. 宿主核心的阶段
 

@@ -28,9 +28,9 @@ echo "[1/5] Bazel cross-compiling Official Snapchat Valdi + QuickJS + Yoga + Tah
     --valdi_js_engine=quickjs \
     --valdi_drawing_backend=glass \
     --linkopt="-L$NDK/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/aarch64-linux-android/29" \
-    //valdi_glass/valdi_backend:libvaldi_glass_android.so)
+    //valdi_glass/android/app:libvaldi_glass_android.so)
 
-SO_PATH="$REPO_ROOT/bazel-bin/valdi_glass/valdi_backend/libvaldi_glass_android.so"
+SO_PATH="$REPO_ROOT/bazel-bin/valdi_glass/android/app/libvaldi_glass_android.so"
 echo "    Built: $SO_PATH ($(du -h "$SO_PATH" | awk '{print $1}'))"
 
 echo "[2/5] Compiling Java sources -> classes.dex (javac + d8)..."
@@ -40,7 +40,7 @@ mkdir -p "$APK_STAGE/classes" "$APK_STAGE/dex" "$APK_STAGE/assets/spv" "$APK_STA
 javac --release 11 -classpath "$PLATFORM/android.jar" \
     -d "$APK_STAGE/classes" \
     "$ROOT_DIR/android/app/java/com/valdiglass/MainActivity.java" \
-    "$ROOT_DIR/android/app/java/com/valdiglass/ValdiGlassSurfaceView.java"
+    "$ROOT_DIR/android/host/java/com/valdiglass/ValdiGlassSurfaceView.java"
 
 "$BUILD_TOOLS/d8" --min-api 29 --lib "$PLATFORM/android.jar" \
     --output "$APK_STAGE/dex" \
@@ -52,7 +52,6 @@ cp "$SO_PATH" "$APK_STAGE/lib/arm64-v8a/libvaldi_glass_android.so"
 cp "$NDK/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
     "$APK_STAGE/lib/arm64-v8a/" 2>/dev/null || true
 cp "$ROOT_DIR/build/spv/"*.spv "$APK_STAGE/assets/spv/"
-echo "// Embedded inside libvaldi_glass_android.so via Valdi StaticResourceRegistry" > "$APK_STAGE/assets/valdi_gallery_jscore.js"
 
 echo "[4/5] Packaging & signing valdi-glass-official-android.apk..."
 "$BUILD_TOOLS/aapt2" link \
