@@ -154,6 +154,8 @@ await step('12-import-a-file', async () => {
   await shows('684 字节');
 });
 await step('13-export-the-list', async () => {
+  // As in a browser that cannot ask where to: a dialog of the system would stay open here. device_check.mjs goes the other way.
+  await session.page.evaluate(() => { globalThis.showSaveFilePicker = undefined; });
   const [download] = await Promise.all([session.page.waitForEvent('download', { timeout: 8000 }), session.tap('导出清单')]);
   const content = fs.readFileSync(await download.path(), 'utf8');
   if (download.suggestedFilename() !== 'files.txt' || content !== '外壳.3mf\n齿轮.stl') throw new Error(`${download.suggestedFilename()}: ${content}`);
