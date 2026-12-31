@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "Symbols", targets: ["Symbols"]),
         .library(name: "Combine", targets: ["Combine"]),
         .library(name: "CoreGraphics", targets: ["CoreGraphics"]),
+        .library(name: "Spatial", targets: ["Spatial"]),
         .library(name: "UIKit", targets: ["UIKit"]),
         .library(name: "SceneKit", targets: ["SceneKit"]),
         .library(name: "Charts", targets: ["Charts"]),
@@ -55,6 +56,8 @@ let package = Package(
         .target(name: "CoreTransferable", dependencies: ["Combine", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Colors, and pictures: as lists of drawing steps, as files, or as what the host holds.
         .target(name: "CoreGraphics", swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Angles, turns, points and sizes in space.
+        .target(name: "Spatial", swiftSettings: [.swiftLanguageMode(.v5)]),
         // The way from the modules of the system to what the page can do: camera, photos, files, decoders. The modules above it have Apple's API.
         .target(name: "HostServices", dependencies: ["CoreGraphics"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Pictures out of their files while an app waits.
@@ -67,11 +70,11 @@ let package = Package(
         // Runs in the compiler: `@Entry`, `#Preview` and `@Previewable`.
         .macro(name: "SwiftUIMacros", swiftSettings: [.swiftLanguageMode(.v5)]),
         // SwiftUI's declarations with a runtime behind them. Knows of the engine only as an `ElementBackend`.
-        .target(name: "SwiftUI", dependencies: ["Accessibility", "FoundationAdditions", "Combine", "HostServices", "Symbols", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "SwiftUIMacros",
+        .target(name: "SwiftUI", dependencies: ["Accessibility", "FoundationAdditions", "Combine", "HostServices", "Spatial", "Symbols", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "SwiftUIMacros",
                                                 .product(name: "FoundationNetworking", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Charts of marks with scales, axes and a legend, made of SwiftUI's shapes, texts and layouts.
-        .target(name: "Charts", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "Charts", dependencies: ["SceneKit", "Spatial", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The user's photos, which they give to an app one by one.
         .target(name: "Photos", dependencies: ["HostServices"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "PhotosUI", dependencies: ["HostServices", "Photos", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
@@ -106,8 +109,8 @@ let package = Package(
         .target(name: "XCUITest", swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "XCUITestTests", dependencies: ["XCUITest"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "PhotosUI", "AVKit", "QuickLook", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "ChartsTests", dependencies: ["Charts", "SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "AVKit", "CoreLocation", "CoreMotion", "HostServices", "Network", "SafariServices", "StoreKit", "UserNotifications", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "ChartsTests", dependencies: ["Charts", "SceneKit", "SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "AVKit", "CoreLocation", "CoreMotion", "HostServices", "Network", "SafariServices", "Spatial", "StoreKit", "UserNotifications", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

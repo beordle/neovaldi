@@ -56,6 +56,8 @@ import UIKit
         ambient.w = Float(lights.count)
         writer.write(ambient)
         for light in lights { writer.write(SIMD4(light.direction, 0)); writer.write(light.color) }
+        writer.fill(to: 336)
+        writer.write(camera.projection(size))
         writer.fill(to: 512)
         for part in parts {
             let element = part.geometry.elements[part.element], shown = element.shown

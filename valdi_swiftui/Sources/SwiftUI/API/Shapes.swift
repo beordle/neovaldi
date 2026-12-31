@@ -1,3 +1,4 @@
+import Spatial
 import Foundation
 
 public struct Angle: Hashable, Comparable, Sendable {
@@ -23,6 +24,8 @@ public struct Angle: Hashable, Comparable, Sendable {
     public static func / (lhs: Angle, rhs: Double) -> Angle { Angle(radians: lhs.radians / rhs) }
     public static func /= (lhs: inout Angle, rhs: Double) { lhs.radians /= rhs }
 }
+extension Angle { public init(_ angle: Angle2D) { self.init(radians: angle.radians) } }
+extension Angle2D { public init(_ angle: Angle) { self.init(radians: angle.radians) } }
 
 public struct StrokeStyle: Equatable, Sendable {
     public var lineWidth: CGFloat

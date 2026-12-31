@@ -70,6 +70,10 @@ struct Matrix: Equatable {
         return (SIMD4(cross(y, z) * sign, 0), SIMD4(cross(z, x) * sign, 0), SIMD4(cross(x, y) * sign, 0))
     }
 
+    /// The same without anything getting smaller: `scale` is half the height of what is seen.
+    static func orthographic(scale: Float, aspect: Float, near: Float, far: Float) -> Matrix {
+        Matrix(columns: (SIMD4(1 / (scale * aspect), 0, 0, 0), SIMD4(0, 1 / scale, 0, 0), SIMD4(0, 0, 1 / (near - far), 0), SIMD4(0, 0, near / (near - far), 1)))
+    }
     /// From eye space to a depth of 0 (near) to 1. `fieldOfView` is the vertical angle.
     static func perspective(fieldOfView: Float, aspect: Float, near: Float, far: Float) -> Matrix {
         let y = 1 / tan(fieldOfView / 2)

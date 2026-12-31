@@ -21,8 +21,18 @@ public class SCNCamera: NSObject {
     public var fieldOfView: CGFloat = 60 { didSet { SceneChanges.note() } }
     public var zNear = 1.0 { didSet { SceneChanges.note() } }
     public var zFar = 100.0 { didSet { SceneChanges.note() } }
+    /// Whether things look as large from afar as from near.
+    public var usesOrthographicProjection = false { didSet { SceneChanges.note() } }
+    /// Half of how high the part of the world is that such a camera shows.
+    public var orthographicScale = 1.0 { didSet { SceneChanges.note() } }
     func projection(_ size: CGSize) -> Matrix {
-        .perspective(fieldOfView: Float(fieldOfView) * .pi / 180, aspect: Float(size.width / max(size.height, 1)), near: Float(zNear), far: Float(zFar))
+        let aspect = Float(size.width / max(size.height, 1)), near = Float(zNear), far = Float(zFar)
+        if usesOrthographicProjection { return .orthographic(scale: Float(orthographicScale), aspect: aspect, near: near, far: far) }
+        return .perspective(fieldOfView: Float(fieldOfView) * .pi / 180, aspect: aspect, near: near, far: far)
+    }
+    /// How high the part of the world is that it shows at a distance.
+    func height(at distance: Float) -> Float {
+        usesOrthographicProjection ? 2 * Float(orthographicScale) : 2 * distance * tan(Float(fieldOfView) * .pi / 360)
     }
 }
 

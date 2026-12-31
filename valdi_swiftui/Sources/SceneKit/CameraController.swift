@@ -42,14 +42,22 @@ public enum SCNInteractionMode: Int, Sendable { case orbitTurntable = 1 }
         guard let node = camera(), let camera = node.camera, viewSize.height > 0 else { return }
         let place = node.worldMatrix.point(.zero), turn = node.worldTurn
         let depth = max(length(target.simd - place), Float(camera.zNear))
-        let perPoint = 2 * depth * tan(Float(camera.fieldOfView) * .pi / 360) / Float(viewSize.height)
+        let perPoint = camera.height(at: depth) / Float(viewSize.height)
         let way = turn(SIMD3(-Float(delta.x) * perPoint, Float(delta.y) * perPoint, 0))
         target = SCNVector3(target.simd + way)
         move(node, to: place + way, turn)
     }
-    /// Brings the camera nearer to the target: 2 halves the distance.
+    /// Brings the camera nearer to the target: 2 halves the distance. One without perspective shows a smaller part instead.
     func zoom(by factor: Float) {
         guard let node = camera(), let camera = node.camera, factor > 0 else { return }
+        if camera.usesOrthographicProjection {
+            // The scene's camera stays as the app made it.
+            let own = SCNCamera()
+            (own.usesOrthographicProjection, own.fieldOfView, own.zNear, own.zFar) = (true, camera.fieldOfView, camera.zNear, camera.zFar)
+            own.orthographicScale = camera.orthographicScale / Double(factor)
+            node.camera = own
+            return
+        }
         let place = node.worldMatrix.point(.zero), away = place - target.simd, distance = length(away)
         guard distance > 0 else { return }
         let new = max(Float(camera.zNear) * 4, min(Float(camera.zFar) * 0.8, distance / factor))
