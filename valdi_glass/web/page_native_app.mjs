@@ -2,16 +2,18 @@
 // module of its own, such as a SwiftUI app (valdi_swiftui). The two modules have a memory each;
 // what goes between them is copied here.
 //
-//   loadNativeApp({ mod, rhi }, url, list, extension) -> Promise<app>    `mod` is the engine, not yet initialised, and `rhi`
+//   loadNativeApp({ mod, rhi }, url, list, extension, languages) -> Promise<app>    `mod` is the engine, not yet initialised, and `rhi`
 //                          the compositor; `list` names the app's files, empty for none.
 //                          `extension` is a module of the app's own for what its program imports beyond the engine and
 //                          the system, empty for none. Its default export gets { files, text, give, exports }: the app's
 //                          files, a text at an address of the program, `give(text, use)` to lend it one, and what it
 //                          exports; and returns { module: { name: function } }.
+//                          `languages` names what the app writes in whoever reads it, with spaces between (page_languages.mjs).
 //   app.start(viewport)    initialises the engine for the app and shows it; throws when it cannot
 //   app.beforeFrame(viewport)  tells the app of a new size and has it bring its elements up to date
 
 import { MemoryFiles } from './page_files.mjs';
+import { addLanguagePacks, fetchLanguagePacks } from './page_languages.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
 import { readersTimeZone, timeZoneFile, timeZoneNames } from './page_time_zones.mjs';
 import { Videos } from './page_video.mjs';
@@ -212,10 +214,13 @@ async function deliver(list, files) {
   }));
 }
 
-export async function loadNativeApp({ mod, rhi }, url, list, extension) {
+export async function loadNativeApp({ mod, rhi }, url, list, extension, languages = '') {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`App fetch failed: ${url} (${response.status})`);
   const module = await WebAssembly.compileStreaming(response);
+  // Of Foundation's own data the module has nothing: the page brings what the reader needs. One that was linked with all of it asks for none.
+  const needsLanguages = WebAssembly.Module.exports(module).some(({ name }) => name === 'language_data_add');
+  const packs = needsLanguages ? await fetchLanguagePacks(new URL('./languages/', document.baseURI), languages.split(' ').filter(Boolean)) : [];
 
   let app;
   const files = new MemoryFiles();
@@ -335,6 +340,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   }
   app = (await WebAssembly.instantiate(module, imports)).exports;
   app._initialize?.();
+  addLanguagePacks(app, packs);
   app.web_tasks_install?.();
 
   function give(text, use) {
