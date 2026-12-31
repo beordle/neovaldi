@@ -1,5 +1,5 @@
 // What Foundation knows of languages, for an app module that is linked without it (valdi_swiftui's
-// LanguageData): packs beside the document, made by valdi_swiftui/tools/language_packs.py.
+// LanguageData): packs beside the module, made by valdi_swiftui/tools/language_packs.py.
 //
 //   fetchLanguagePacks(address, asked) -> Promise<[Uint8Array]>
 //       `address` is the directory of the packs. Those that every language needs, those of the reader's

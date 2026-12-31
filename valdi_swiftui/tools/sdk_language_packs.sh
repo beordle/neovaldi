@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes the language packs that go beside an app's page, out of the SDK that the app was built with.
+# Makes the language packs that go beside an app's module, out of the SDK that the app was built with.
 #
 #   sdk_language_packs.sh <sdk> <module.wasm> <directory>     <sdk> is a name of `swift sdk list`
 set -euo pipefail
