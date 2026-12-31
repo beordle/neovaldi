@@ -502,8 +502,8 @@ export class KeptFiles {
       this.packs.released.push(...released);
       const isFull = failed.name === 'QuotaExceededError';
       console.error(`[files] The latest changes are not kept: ${failed.message || failed.name}`);
-      // Nothing more is taken until something is removed: that is the next change.
-      if (isFull) this.room = 0;
+      // Nothing more is taken until some of this is removed, which then counts at once. A full disk may have less than the browser says.
+      if (isFull) this.room = Math.min(room ?? Infinity, size - 1);
       this.#fail(isFull ? 'full' : 'failed');
       if (this.#isLeaving) this.#leave();
       return;

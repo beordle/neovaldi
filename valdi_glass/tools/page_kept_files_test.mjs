@@ -20,6 +20,8 @@ class Disk {
   steps = 0;
   endsAt = Infinity;
   quota = Infinity;
+  /** What a full one says that it has, if that is not so. */
+  claims;
   get used() { return [...this.files.values()].reduce((sum, { bytes }) => sum + bytes.length, 0); }
   step() {
     if (this.steps > this.endsAt) throw new Killed();
@@ -110,7 +112,7 @@ class Page {
       answer = { ...await this.store.change(message.change), sequence: this.store.sequence, room: this.disk.quota - this.disk.used };
     } catch (error) {
       if (error instanceof Killed) throw error;
-      answer = { failed: { name: error.name, message: error.message } };
+      answer = { failed: { name: error.name, message: error.message }, room: this.disk.claims ?? this.disk.quota - this.disk.used };
     }
     this.kept.answer(answer);
     // A browser that never says how little there is.
@@ -249,6 +251,32 @@ test('a full disk is told of, and what is removed makes room', async () => {
   page.close();
   page = await Page.open(disk, storage, 100000);
   assert.deepEqual(page.files.list('/home'), ['/home/c']);
+});
+
+test('what found no room makes some for what comes at once after it is removed', async () => {
+  for (const claims of [undefined, Infinity]) {
+    const disk = new Disk(), page = await Page.open(disk, new Map()), { program: app } = page;
+    const save = (path, size) => {
+      const { descriptor } = app.open(`${path}.new`, 1);
+      const error = app.put(descriptor, new Uint8Array(size).fill(1), 0) || app.rename(`${path}.new`, path);
+      app.wasi.fd_close(descriptor);
+      if (error) app.path('path_unlink_file', `${path}.new`);
+      return error;
+    };
+    assert.equal(save('home/project', 1000), 0);
+    await page.rest();
+    disk.quota = disk.used + 100000;
+    disk.claims = claims;
+    page.kept.room = Infinity;
+    assert.equal(save('home/model', 300000), 0);
+    await page.rest();
+    assert.deepEqual(page.notes, ['full']);
+    assert.equal(save('home/project', 2000), Errno.noSpace);
+    assert.equal(app.path('path_unlink_file', 'home/model'), 0);
+    assert.equal(save('home/project', 2000), 0);
+    await page.rest();
+    assert.deepEqual([page.notes, page.kept.isKept], [['full', undefined], true]);
+  }
 });
 
 test('room that is made elsewhere is found by whoever tries it again', async () => {

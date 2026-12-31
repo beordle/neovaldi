@@ -5,7 +5,7 @@
 // It is told  { open: { id } }, first;  { change, number };  { take: true } where another page has the files, and this one is to have them;
 //             { measure: true } where there was too little room;  { leave: true } once the page writes no more, for one that asked, or { stays: true } if it cannot let them go.
 // It says     { opened: { rows, packs, sequence, covered, room, isReadOnly } }, { keepsNothing: why } for a browser that has no such files, or { refused: why };
-//             { number, sequence, room, settled } or { number, failed: { name, message } } for a change;  { measured: room };  { asked: true } when another page wants the files;
+//             { number, sequence, room, settled } or { number, failed: { name, message }, room } for a change;  { measured: room };  { asked: true } when another page wants the files;
 //             to one that wants them { free: true } when they can be had, and { stays: true } when that takes long;  { left: true } once no page has them.
 
 import { FileStore, readContents } from './page_files_store.mjs';
@@ -137,7 +137,7 @@ async function change(number, asked) {
   } catch (error) {
     // Until something can be written again, the browser may not say how little there is.
     isRoomUnknown = true;
-    postMessage({ number, failed: { name: error.name, message: error.message } });
+    postMessage({ number, failed: { name: error.name, message: error.message }, room: await room() });
   }
 }
 
