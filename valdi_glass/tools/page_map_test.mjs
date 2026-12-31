@@ -2,10 +2,11 @@
 //   node --test valdi_glass/tools/page_map_test.mjs
 
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { ATTRIBUTION, mapFile, serve, tileOf } from '../../valdi_swiftui/tools/map_tiles.mjs';
 import { MapFile, tileNumber } from '../web/page_map_file.mjs';
-import { CATEGORIES, FIRST_NAME, layers, nameOf, placeOf } from '../web/page_map_style.mjs';
+import { CATEGORIES, FIRST_NAME, TOUCHED, layers, nameOf, placeOf } from '../web/page_map_style.mjs';
 
 test('tiles are numbered along the curve of the format', () => {
   // The numbers that the specification gives.
@@ -65,6 +66,72 @@ test('every look has the same layers, and points of interest are those that the 
   assert.deepEqual(placeOf('places', { class: 'museum' }), { kind: 'poi', category: 'Museum', color: '#b0609a' });
   assert.equal(placeOf('towns', {}).kind, 'territory');
   assert.equal(placeOf('water', {}), undefined);
+});
+
+/** What the renderer makes of an expression of a layer's, near by, for a point with these properties. */
+function value(expression, properties) {
+  if (!Array.isArray(expression)) return expression;
+  const [name, ...rest] = expression;
+  const of = (one) => value(one, properties);
+  switch (name) {
+    case 'literal': return rest[0];
+    case 'get': return properties[rest[0]] ?? null;
+    case 'has': return rest[0] in properties;
+    case 'geometry-type': return 'Point';
+    case 'zoom': return 20;
+    case 'all': return rest.every(of);
+    case '!': return !of(rest[0]);
+    case '==': return of(rest[0]) === of(rest[1]);
+    case '<=': return of(rest[0]) <= of(rest[1]);
+    case 'in': return of(rest[1]).includes(of(rest[0]));
+    case 'coalesce': return rest.map(of).find((one) => one !== null) ?? null;
+    case 'case': return of(rest.find((_, index) => index % 2 === 1 && of(rest[index - 1])) ?? rest.at(-1));
+    case 'match': {
+      const given = of(rest[0]);
+      for (let at = 1; at < rest.length - 1; at += 2) if ([rest[at]].flat().includes(given)) return of(rest[at + 1]);
+      return of(rest.at(-1));
+    }
+    case 'step': {
+      const given = of(rest[0]);
+      let found = rest[1];
+      for (let at = 2; at < rest.length; at += 2) if (given >= rest[at]) found = rest[at + 1];
+      return of(found);
+    }
+    default: throw new Error(`What is ${name}?`);
+  }
+}
+
+test('what is told as a point of interest is one that the app wants', () => {
+  const points = [{}, { class: 'museum' }, { class: 'park' }, { subclass: 'library' }, { class: 'national_park' }].map((one) => ({ ...one, rank: 1, iata: 'TST' }));
+  const looks = [{}, { only: [] }, { only: ['Museum'] }, { only: ['Park', 'Airport'] }, { without: ['Park'] }, { without: ['Airport', 'Library'] }];
+  const seen = new Set();
+  for (const places of looks) {
+    for (const { id, filter } of layers({ places }).filter((layer) => TOUCHED.includes(layer.id))) {
+      for (const point of points) {
+        const told = placeOf(id, point);
+        if (told?.kind !== 'poi' || !value(filter, point)) continue;
+        seen.add(id);
+        assert.ok(places.only ? places.only.includes(told.category) : !places.without?.includes(told.category), `${id} shows ${told.category} for ${JSON.stringify(places)}`);
+      }
+    }
+  }
+  assert.deepEqual(seen, new Set(['places', 'airports', 'park-names']));
+  assert.ok(value(layers({ places: { only: ['Park'] } }).find(({ id }) => id === 'park-names').filter, points[0]));
+});
+
+test('the licenses of all that the map\'s library has in it go with it', async () => {
+  const text = await readFile(new URL('../web/maplibre/THIRD_PARTY.txt', import.meta.url), 'utf8');
+  for (const name of ['gl-matrix', 'bidi-js', 'zustand', 'murmurhash-js', 'earcut', 'kdbush', 'potpack', 'tinyqueue', 'pbf']) assert.ok(text.includes(name), name);
+  assert.match(await readFile(new URL('../../valdi_swiftui/tools/stage_web.sh', import.meta.url), 'utf8'), /THIRD_PARTY\.txt/);
+});
+
+test('why there is no map is what happened, and not what the browser thinks of its network', async () => {
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+  globalThis.document = { baseURI: 'https://app.example/' };
+  const { reasonOf } = await import('../web/page_map.mjs');
+  assert.equal(reasonOf(new TypeError('Failed to fetch')), 'offline');
+  assert.equal(reasonOf({ status: 0 }), 'offline');
+  for (const status of [403, 404, 500, 503]) assert.equal(reasonOf({ status }), 'refused', `${status}`);
 });
 
 test('a page loads nothing for its maps before there is one, and tells why one did not come', async () => {

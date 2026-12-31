@@ -4,10 +4,12 @@
 //   node valdi_swiftui/tools/map_tiles.mjs [port]          serves it until it is stopped:
 //       /tiles.json      a description (TileJSON) of vector tiles in the OpenMapTiles schema, at /<z>/<x>/<y>.pbf
 //       /map.pmtiles     the same in one file, read by ranges
+//       /linked.json     a whole style whose tiles are described elsewhere
 //       /style.json      a whole style with nothing but the marks of MARKS in it, each a round spot of 12 points
 //
 //   tileOf(z, x, y) -> bytes; mapFile() -> bytes of the PMTiles file; serve(port) -> { server, asked, answer }
-//       `answer.status` other than 200 is what the server says to everything, `answer.tiles` what it says to tiles
+//       `answer.status` other than 200 is what the server says to everything, `answer.tiles` what it says to tiles, and `isMute` and `tilesAreMute` have
+//       it say nothing at all
 
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
@@ -211,7 +213,8 @@ export function mapFile(tileNumber, perLeaf = 0) {
 
 export async function serve(port = 0, tileNumber = undefined) {
   const asked = [];
-  const answer = { status: 200, tiles: 200 };
+  // `isMute`: it takes what it is asked for, and says nothing. `tilesAreMute`: of tiles alone.
+  const answer = { status: 200, tiles: 200, isMute: false, tilesAreMute: false };
   const file = tileNumber && mapFile(tileNumber, 20);
   const server = createServer((request, response) => {
     const path = new URL(request.url, 'http://x').pathname;
@@ -221,11 +224,19 @@ export async function serve(port = 0, tileNumber = undefined) {
     };
     if (request.method === 'OPTIONS') return say(204, 'text/plain');
     asked.push(path);
+    if (answer.isMute) return undefined;
     if (answer.status !== 200) return say(answer.status, 'text/plain', 'no');
     const base = `http://${request.headers.host}`;
     const tile = /^\/(\d+)\/(\d+)\/(\d+)\.pbf$/.exec(path)?.slice(1).map(Number);
+    if (tile && answer.tilesAreMute) return undefined;
     if (tile) return answer.tiles === 200 ? say(200, 'application/x-protobuf', tileOf(...tile)) : say(answer.tiles, 'text/plain', 'no');
-    if (path === '/tiles.json') return say(200, 'application/json', JSON.stringify({ tilejson: '3.0.0', tiles: ['/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: LAST, attribution: ATTRIBUTION }));
+    // The renderer asks for the tiles of a whole style as they are written there, so those have the server's name.
+    if (path === '/tiles.json' || path === '/named.json') return say(200, 'application/json', JSON.stringify({ tilejson: '3.0.0', tiles: [`${path === '/named.json' ? base : ''}/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: LAST, attribution: ATTRIBUTION }));
+    // A style that says where to ask for its tiles, and whose they are is said there.
+    if (path === '/linked.json') {
+      return say(200, 'application/json', JSON.stringify({ version: 8, sources: { town: { type: 'vector', url: `${base}/named.json` } }, layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#ffffff' } },
+        { id: 'water', type: 'fill', source: 'town', 'source-layer': 'water', paint: { 'fill-color': '#0000ff' } }] }));
+    }
     if (path === '/style.json') {
       const data = { type: 'FeatureCollection', features: MARKS.map((coordinates) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates } })) };
       return say(200, 'application/json', JSON.stringify({ version: 8, sources: { marks: { type: 'geojson', data, attribution: 'Marks' } }, layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#ffffff' } },

@@ -63,8 +63,10 @@ function fields(language) {
 }
 export function nameOf(properties, language) { return fields(language).map((field) => properties[field]).find(Boolean); }
 
+/** Layers of points of interest. */
+const isPlaces = (layer) => layer === 'places' || layer === 'airports' || layer === 'park-names';
 export function placeOf(layer, properties) {
-  if (layer === 'places' || layer === 'airports' || layer === 'park-names') {
+  if (isPlaces(layer)) {
     const category = layer === 'airports' ? 'Airport' : categoryOf(properties) ?? (layer === 'park-names' ? 'Park' : undefined);
     return { kind: 'poi', category, color: colorOf(category) };
   }
@@ -139,7 +141,9 @@ export function layers({ language = 'en', isDark = false, isMuted = false, place
   });
 
   const category = ['match', ['get', 'subclass'], ...pairs(), ['match', ['get', 'class'], ...pairs(), '']];
-  const wanted = places.only ? ['in', category, ['literal', places.only]] : not(['in', category, ['literal', places.without ?? []]]);
+  // Every layer of points of interest shows those that the app wants. What the tiles do not tell of one is of the kind that the layer is of.
+  const wanted = (kind) => (places.only ? ['in', kind, ['literal', places.only]] : not(['in', kind, ['literal', places.without ?? []]]));
+  const kindOf = (kind) => ['case', ['==', category, ''], kind, category];
   const picture = ['concat', 'dot-', ['match', category, ...Object.keys(CATEGORIES).flatMap((one) => [one, colorOf(one)]), COLORS.service], `-${look.halo}`];
   // Names of things that lie on the ground end where another one is more important.
   const point = { 'icon-image': picture, 'icon-size': 0.5, 'text-anchor': 'top', 'text-offset': [0, 0.7], 'text-optional': false, 'icon-padding': 3 };
@@ -178,13 +182,13 @@ export function layers({ language = 'en', isDark = false, isMuted = false, place
     text('street-names', 'transportation_name', look.name, steps(12, 10, 18, 14), { minzoom: 12, filter: not(isClass('rail', 'transit')), layout: { 'symbol-placement': 'line', 'symbol-spacing': 300 },
       paint: { 'text-halo-width': 1.6 } }),
     text('house-numbers', 'housenumber', look.faint, 10, { minzoom: 17, layout: { 'text-field': ['get', 'housenumber'] } }),
-    text('park-names', 'park', look.park, 12, { minzoom: 10, filter: ['==', ['geometry-type'], 'Point'], layout: { 'symbol-sort-key': ['coalesce', ['get', 'rank'], 9] } }),
+    text('park-names', 'park', look.park, 12, { minzoom: 10, filter: all(['==', ['geometry-type'], 'Point'], wanted(kindOf('Park'))), layout: { 'symbol-sort-key': ['coalesce', ['get', 'rank'], 9] } }),
     text('peaks', 'mountain_peak', look.faint, 11, { minzoom: 10, filter: ['<=', ['coalesce', ['get', 'rank'], 9], ['step', ['zoom'], 1, 12, 3, 14, 9]], layout: {
       'text-field': ['concat', name, ['case', ['has', 'ele'], ['concat', '\n', ['to-string', ['get', 'ele']], ' m'], '']] } }),
-    ...(places.only?.length === 0 ? [] : [text('places', 'poi', look.name, 11, { minzoom: 14, layout: { ...point, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] },
-      filter: all(wanted, ['<=', ['coalesce', ['get', 'rank'], 99], ['step', ['zoom'], 5, 15, 14, 16, 30, 17, 1000]]) }),
+    text('places', 'poi', look.name, 11, { minzoom: 14, layout: { ...point, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] },
+      filter: all(wanted(category), ['<=', ['coalesce', ['get', 'rank'], 99], ['step', ['zoom'], 5, 15, 14, 16, 30, 17, 1000]]) }),
     ...(isWanted(places, 'Airport') ? [text('airports', 'aerodrome_label', look.name, 12, { minzoom: 9, layout: { ...point, 'icon-image': `dot-${COLORS.move}-${look.halo}` },
-      filter: ['has', 'iata'] })] : [])]),
+      filter: ['has', 'iata'] })] : []),
     text('districts', 'place', look.faint, steps(11, 10, 16, 14), { minzoom: 11, filter: isClass('suburb', 'quarter', 'neighbourhood', 'hamlet', 'isolated_dwelling', 'island', 'islet'),
       layout: { 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] } }),
     text('states', 'place', look.faint, steps(4, 10, 8, 14), { minzoom: 4, maxzoom: 9, filter: isClass('state', 'province'), layout: { 'text-letter-spacing': 0.05, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 9] } }),
@@ -192,7 +196,7 @@ export function layers({ language = 'en', isDark = false, isMuted = false, place
       { isBold: true, minzoom: 3, maxzoom: 15, filter: all(isClass('city', 'town', 'village'), ['any', ['!=', ['get', 'class'], 'village'], ['>=', ['zoom'], 10]]),
         layout: { 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] } }),
     text('countries', 'place', look.name, steps(1, 10, 6, 18), { isBold: true, maxzoom: 9, filter: isClass('country'), layout: { 'symbol-sort-key': ['coalesce', ['get', 'rank'], 9] } }),
-  ].map(({ isBold, ...layer }) => layer);
+  ].filter(({ id }) => !(places.only?.length === 0 && isPlaces(id))).map(({ isBold, ...layer }) => layer);
 }
 const pairs = () => Object.entries(CATEGORIES).map(([name, [, ...classes]]) => [classes, name]).flat();
 const isWanted = (places, category) => (places.only ? places.only.includes(category) : !places.without?.includes(category));
