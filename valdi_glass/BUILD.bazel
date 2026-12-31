@@ -149,7 +149,7 @@ cc_library(
     name = "valdi_glass_android_vulkan",
     srcs = [
         "src/rhi_vulkan.cpp",
-        "android/jni/text_atlas_android.cpp",
+        "//valdi_glass/android:jni/text_atlas_android.cpp",
     ],
     copts = ["-std=c++20", "-O2"],
     defines = ["VALDI_GLASS_HAS_VULKAN=1"],

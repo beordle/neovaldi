@@ -14,6 +14,9 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 
 public class MainActivity extends Activity {
+    private static final String ROOT_COMPONENT = "Showroom@valdi_tsx_app/src/showroom/Showroom";
+    private static final String PROPERTIES = "{\"title\":\"NeoValdi Android\"}";
+
     private ValdiGlassSurfaceView glassView;
 
     @Override
@@ -31,7 +34,7 @@ public class MainActivity extends Activity {
         requestHighRefreshDisplayMode(w);
 
         FrameLayout root = new FrameLayout(this);
-        glassView = new ValdiGlassSurfaceView(this);
+        glassView = new ValdiGlassSurfaceView(this, ROOT_COMPONENT, PROPERTIES);
         root.addView(glassView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT

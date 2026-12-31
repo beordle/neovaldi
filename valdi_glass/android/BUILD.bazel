@@ -1,0 +1,5 @@
+# Part of //valdi_glass:valdi_glass_android_vulkan.
+exports_files(
+    ["jni/text_atlas_android.cpp"],
+    visibility = ["//valdi_glass:__pkg__"],
+)

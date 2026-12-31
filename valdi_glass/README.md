@@ -29,13 +29,14 @@ TSX（valdi_tsx_app + glass_kit）
 | `include/valdi_glass/`、`src/` | 引擎核心。`scene.hpp` / `scene.cpp`：场景（实例、批次、内容哈希）；`layer_space.hpp`：图层的缩放与旋转怎样落到实例上（见 `docs/coordinates.md`）；`frame_plan.hpp` / `frame_plan.cpp`：帧规划器；`renderer.hpp` / `glass_renderer.cpp`：原生渲染器；`rhi.hpp`、`rhi_metal.mm`、`rhi_vulkan.cpp`：RHI；`text_atlas.hpp`、`text_atlas.cpp`：字形与图片的图集（条目、位置、淘汰），`image_textures.*`：自己有纹理的大图片，`text_atlas_macos.mm`、`text_atlas_wasm.cpp`：各平台自己的文字光栅化；`emoji_clusters.*`、`emoji_sprites.*`：彩色表情（哪些字符簇是表情，以及平台画出的位图的缓存，见下）；`scene_abi.hpp`、`scene_abi_check.hpp`：生成的 ABI 常量与静态断言 |
 | `tests/` | `scene_test.cpp`、`frame_plan_test.cpp`、`emoji_test.cpp` |
 | `shaders/valdi_glass.wgsl` | 着色器的唯一来源。`web/valdi_glass.wgsl` 是指向它的符号链接 |
-| `host/` | 与平台无关的宿主核心：`EngineSession`（一个运行中的 Valdi 应用，画成 Glass 场景）、`IHostPlatform`（会话对平台的全部要求）、`SurfaceMetrics`、`PointerTimeline`、`RootSpec`。没有 Emscripten，没有 JNI。目前 Web 宿主建在它上面 |
-| `valdi_backend/` | 各平台宿主。`wasm/neovaldi_wasm_host.cpp`：Web 宿主（经 `EngineSession`）；`android/official_valdi_android_jni.cpp`：Android 宿主；`include/valdi_glass_host/GalleryRoot.hpp`：宿主与展馆根组件之间的约定 |
+| `host/` | 与平台无关的宿主核心：`EngineSession`（一个运行中的 Valdi 应用，画成 Glass 场景）、`IHostPlatform`（会话对平台的全部要求）、`SurfaceMetrics`、`PointerTimeline`、`RootSpec`、`AppRoot`（应用交给宿主的东西：根组件、属性、事件）。没有 Emscripten，没有 JNI。Web、Android、iOS 三个宿主都建在它上面 |
+| `valdi_backend/` | 各平台宿主。`wasm/neovaldi_wasm_host.cpp`：Web 宿主（经 `EngineSession`）；`android/official_valdi_android_jni.cpp`：Android 宿主。除了 Web 宿主直接带着展馆，宿主都不认识具体应用，见「把应用接进宿主」 |
 | `skip_drawing/` | 分叉剩下的部分：`skia_shim/`（Skia 垫片）、`src/`（玻璃专属文件，以及替换上游同名文件的覆盖文件）、`glass_backend.bzl`（告诉上游 BUILD 文件 glass 后端下换掉哪些文件） |
 | `glass_kit/` | 组件库（Valdi 模块 `//valdi_glass/glass_kit`），规格在 `test/` |
-| `valdi_tsx_app/` | 展馆应用（Valdi 模块 `//valdi_glass/valdi_tsx_app`），根组件 `src/TahoeGlassApp.tsx`，规格在 `test/`。另有四个根组件：`src/play/PlayScreen.tsx`（`?screen=play`，六种离开输入框的手势）、`src/liquid/LiquidScreen.tsx`（`?screen=liquid`）并排比较六种用玻璃融合做的 agent 交互，`src/console/ConsoleScreen.tsx`（`?screen=console`）是手机上的 agent 控制台：权限、力度、审批、停止等控件都从输入框长出来，标签栏在往回翻时融进输入框；`src/workbench/WorkbenchScreen.tsx`（`?screen=workbench`）用示例数据代替宿主，把给外部应用用的 `LightVelaGlassRoot` 显示出来，右上角的按钮在这里切换深浅（名字表在 `web/main.mjs` 的 `SCREENS`） |
+| `valdi_tsx_app/` | 展馆应用（Valdi 模块 `//valdi_glass/valdi_tsx_app`），根组件 `src/TahoeGlassApp.tsx`，规格在 `test/`。另有几个独立的屏幕：`src/play/PlayScreen.tsx`（`?screen=play`，六种离开输入框的手势）、`src/liquid/LiquidScreen.tsx`（`?screen=liquid`）并排比较六种用玻璃融合做的 agent 交互，`src/console/ConsoleScreen.tsx`（`?screen=console`）是手机上的 agent 控制台：权限、力度、审批、停止等控件都从输入框长出来，标签栏在往回翻时融进输入框（名字表在 `src/showroom/Showrooms.ts`） |
 | `web/` | 浏览器端：`index.html`（标记、样式，以及一段启动脚本：从本构建的目录加载 `main.mjs`，启动失败时显示原因并提供「重新加载」）、`main.mjs` 与 `page_*.mjs`（页面逻辑，按职责分模块：加载引擎、帧循环、输入、文本输入、视口、外观、调试面板、service worker）、`rhi_webgpu.mjs`（WebGPU 合成器）、`emoji_raster.mjs`（用浏览器的表情字体画表情）、`scene_abi.mjs`（生成的 ABI 常量）、`sw.js`（离线启动的 service worker）、`manifest.webmanifest`、`icons/`、`fonts/`、`wasm/`（入库的 `neovaldi_wasm_bin.{js,wasm}`） |
-| `android/` | Android 应用壳（`app/`）、字形图集的 JNI（`jni/`）、打包脚本 `build_official_valdi_apk.sh` |
+| `android/` | 宿主的视图 `ValdiGlassSurfaceView`（`host/`）、`neovaldi_android_library.bzl`、展馆的应用壳（`app/`）、字形图集的 JNI（`jni/`）、打包脚本 `build_official_valdi_apk.sh` |
+| `ios/` | iOS 宿主 `NeoValdiMetalView`、`neovaldi_xcframework.bzl`，展馆的 framework（`gallery/`） |
 | `deploy/` | Cloudflare 部署配置（`cloudflare.config.ts`，站点 `design.wisp.me`） |
 | `tools/` | 构建、生成与检查脚本，见下 |
 | `package.json`、`package-lock.json` | 钉住检查用的 TypeScript（5.8.3）；`npm ci` 只装它 |
@@ -108,7 +109,48 @@ ANDROID_SERIAL=<设备序列号> bash valdi_glass/android/build_official_valdi_a
 
 ```
 
-iOS 宿主在 `ios/`（`NeoValdiMetalView`）。macOS 目前没有宿主：旧的那个只画一帧静态画面，已删除，待基于 `host/` 重写（`PLAN.md` 的 H5）。
+iOS 宿主在 `ios/`（`NeoValdiMetalView`），展馆的 framework 是 `//valdi_glass/ios/gallery:NeoValdi`，只能在 Mac 上构建；先跑 `tools/compile_shaders.mjs`，把 `build/valdi_glass_ios.metallib` 拷到 `ios/`。macOS 目前没有宿主：旧的那个只画一帧静态画面，已删除，待基于 `host/` 重写（`PLAN.md` 的 H5）。
+
+### 把应用接进宿主
+
+应用依赖宿主，宿主不依赖任何应用。应用做两件事：
+
+1. **把自己的模块和宿主链接成一个库**，写在应用自己的 BUILD 文件里。模块把自己注册进与它链接在一起的引擎，所以两者必须在同一个二进制里。
+
+   ```python
+   load("@valdi//valdi_glass/ios:neovaldi_xcframework.bzl", "neovaldi_xcframework")
+   load("@valdi//valdi_glass/android:neovaldi_android_library.bzl", "neovaldi_android_library")
+
+   # NeoValdi.xcframework
+   neovaldi_xcframework(
+       name = "NeoValdi",
+       bundle_id = "com.example.my_app.neovaldi",
+       modules = [":my_module_native_desktop"],
+   )
+
+   # :libvaldi_glass_android.so
+   neovaldi_android_library(modules = [":my_module_native_desktop"])
+   ```
+
+2. **创建宿主的视图时说出根组件**，连同它的属性（一个 JSON 对象）：
+
+   ```objc
+   NeoValdiMetalView *view = [[NeoValdiMetalView alloc] initWithFrame:frame
+                                                   rootComponentPath:@"App@my_module/src/App"
+                                                      propertiesJson:@"{\"title\":\"Hello\"}"
+                                                        metallibPath:nil];
+   view.onEvent = ^(NSString *type, NSString *value) { /* … */ };
+   ```
+
+   ```java
+   ValdiGlassSurfaceView view =
+       new ValdiGlassSurfaceView(context, "App@my_module/src/App", "{\"title\":\"Hello\"}");
+   view.setOnEventListener((type, value) -> { /* … */ });
+   ```
+
+   Web 上是 `_neovaldi_init_root(宽, 高, 密度, 根组件路径, 属性)`，事件到 `Module.onRootEvent`。之后用 `setPropertiesJson`（Web 是 `_neovaldi_set_root_json`）整份替换属性。
+
+根组件的视图模型是应用的属性，加上宿主知道的几项：`viewportWidth`、`viewportHeight`、四条 `safeArea*`、`keyboardInset`、`editingFieldBottom` 和 `onEvent(type, value)`；同名时以宿主的为准。清单和规则写在 `host/include/valdi_glass_host/AppRoot.hpp`，三个平台共用这一份实现。应用自己的事（手机布局还是桌面布局、震动、收起键盘的时机）由应用决定，宿主不认识这些事件名。展馆就是这样接进来的：`android/app/`、`ios/gallery/`。
 
 `tools/compile_shaders.mjs` 用 `naga` 把 `shaders/valdi_glass.wgsl` 编成 Vulkan SPIR-V（`build/spv/`）和 Metal MSL（`build/valdi_glass.metal`）。WebGPU 直接用 WGSL，不需要这一步。
 
@@ -120,7 +162,7 @@ iOS 宿主在 `ios/`（`NeoValdiMetalView`）。macOS 目前没有宿主：旧�
 
 | 检查 | 怎么跑（仓库根目录） | 在 CI 里 | 管什么 |
 |---|---|---|---|
-| 场景、帧规划、图集、表情、宿主类型的单元测试 | `bazel test //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass:text_atlas_test //valdi_glass:emoji_test //valdi_glass/host:host_types_test //valdi_glass/host:engine_thread_queue_test` | 是 | 场景的批次与哈希、规划器的步骤、图集里谁让位给谁与放不下时的记录、哪些图片有自己的纹理、表情簇的划分与位图缓存、表面度量与指针时钟 |
+| 场景、帧规划、图集、表情、宿主类型的单元测试 | `bazel test //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass:text_atlas_test //valdi_glass:emoji_test //valdi_glass/host:host_types_test //valdi_glass/host:app_root_test //valdi_glass/host:engine_thread_queue_test` | 是 | 场景的批次与哈希、规划器的步骤、图集里谁让位给谁与放不下时的记录、哪些图片有自己的纹理、表情簇的划分与位图缓存、表面度量与指针时钟、应用的属性与事件怎样到根组件 |
 | 属性契约 | `node valdi_glass/tools/check_glass_attributes.mjs` | 是 | `glass_kit/src/GlassAttributes.ts` 声明的属性名与 `SkipGlassLayers.cpp` 绑定的一致 |
 | WebGL 着色器 | `node valdi_glass/tools/gen_webgl_shaders.mjs --check` | 是 | `web/shaders_webgl2.mjs` 由现在的 WGSL 译出 |
 | 特效包 | `node valdi_glass/tools/gen_effects.mjs --check` | 是 | 特效表和组件由现在的 `effects/` 生成；包的格式、参数和循环合规 |
