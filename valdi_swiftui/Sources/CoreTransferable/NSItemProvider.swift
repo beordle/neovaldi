@@ -165,8 +165,7 @@ open class NSItemProvider: NSObject, @unchecked Sendable {
         run({ [self] in
             guard let form = forms.first(where: { $0.type.conforms(to: contentType) }) else { throw _TransferError.noSuchForm(contentType) }
             if let file = form.file { return try await file() }
-            let name = suggestedName ?? "Untitled", ending = form.type.preferredFilenameExtension.map { "." + $0 } ?? ""
-            let file = try newFile(name.contains(".") ? name : name + ending)
+            let file = try newFile(form.type._filename(suggestedName ?? "Untitled"))
             try await form.load().write(to: file)
             return file
         }) { result in

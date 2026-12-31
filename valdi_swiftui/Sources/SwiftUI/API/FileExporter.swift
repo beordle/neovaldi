@@ -18,8 +18,7 @@ extension ReferenceFileDocument { public static var writableContentTypes: [UTTyp
 
 /// Writes a document into the folder, and says where.
 private func write(_ wrapper: FileWrapper, _ type: UTType, _ given: String?, into folder: URL) throws -> URL {
-    var name = given ?? wrapper.preferredFilename ?? "Untitled"
-    if !name.contains("."), let ending = type.preferredFilenameExtension { name += "." + ending }
+    let name = type._filename(given ?? wrapper.preferredFilename ?? "Untitled")
     // A name is one part of a path.
     let file = folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
     try (wrapper.regularFileContents ?? Data()).write(to: file)
@@ -124,8 +123,8 @@ extension View {
                                                           onCompletion: @escaping (Result<URL, any Error>) -> Void, onCancellation: @escaping () -> Void = {}) -> some View {
         exporter(isPresented, count: item == nil ? 0 : 1, one(onCompletion), onCancellation) { _, folder in
             let file = try await item!.export(to: folder, contentType: contentTypes.isEmpty ? nil : type(contentTypes, item!.exportedContentTypes()))
-            guard var name = defaultFilename else { return file }
-            if !name.contains("."), !file.pathExtension.isEmpty { name += "." + file.pathExtension }
+            guard let given = defaultFilename else { return file }
+            let name = file.pathExtension.isEmpty ? given : UTType(filenameExtension: file.pathExtension)?._filename(given) ?? given
             let named = try newFolder().appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
             try FileManager.default.moveItem(at: file, to: named)
             return named

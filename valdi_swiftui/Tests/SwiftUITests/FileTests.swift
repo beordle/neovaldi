@@ -101,4 +101,23 @@ import UniformTypeIdentifiers
         drag("饱和度", 1000)
         #expect(color() == "rgba(92, 201, 202, 1.0)")
     }
+    /// What follows a dot in a name says what kind of file it is only where files of that kind end so.
+    @Test func aNameGetsTheEndingOfItsKind() async throws {
+        for (name, type, expected) in [("Report", UTType.plainText, "Report.txt"), ("Report 1.5", .plainText, "Report 1.5.txt"), ("Dr. Who", .plainText, "Dr. Who.txt"), ("Report.txt", .plainText, "Report.txt"),
+                                       ("Report.TXT", .plainText, "Report.TXT"), ("photo.png", .jpeg, "photo.png.jpeg"), ("photo.jpg", .jpeg, "photo.jpg"), ("photo.png", .image, "photo.png"), ("a.b", .item, "a.b"), (".hidden", .json, ".hidden.json"), ("dot.", .json, "dot..json")] {
+            let name = type._filename(name)
+            #expect(name == expected || type == .jpeg && name == expected.replacingOccurrences(of: ".jpeg", with: ".jpg"), "\(name)")
+        }
+        // The same wherever a file is written.
+        let provider = NSItemProvider()
+        provider.suggestedName = "Version 1.5"
+        provider.registerDataRepresentation(for: .json) { done in done(Data("{}".utf8), nil); return nil }
+        let name: String = await withCheckedContinuation { next in _ = provider.loadFileRepresentation(for: .json) { url, _, _ in next.resume(returning: url?.lastPathComponent ?? "") } }
+        #expect(name == "Version 1.5.json")
+        struct Note: Transferable {
+            static var transferRepresentation: some TransferRepresentation { DataRepresentation(exportedContentType: .json) { _ in Data("{}".utf8) }.suggestedFileName("Dr. Who") }
+        }
+        let file: String = try await Note().withExportedFile(contentType: .json) { $0.lastPathComponent }
+        #expect(file == "Dr. Who.json")
+    }
 }
