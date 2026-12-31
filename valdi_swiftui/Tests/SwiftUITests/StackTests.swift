@@ -126,8 +126,8 @@ import Testing
     @Test func aSwipeToTheRightGoesBack() {
         let screen = Screen(Self.phone) { Numbers(path: [7]) }
         func page() -> RecordingBackend.Node { screen.all.last { $0.attributes["onDrag"] != nil }! }
-        func drag(_ x: Double, _ state: Int, _ y: Double = 2, speed: Double = 0, at time: Double = 0) {
-            screen.session.event(element: page().id, name: "onDrag", arguments: #"[{"deltaX":\#(x),"deltaY":\#(y),"velocityX":\#(speed),"eventTime":\#(time),"state":\#(state)}]"#)
+        func drag(_ x: Double, _ state: Int, _ y: Double = 2, speed: Double = 0, at time: Double? = nil) {
+            screen.session.event(element: page().id, name: "onDrag", arguments: #"[{"deltaX":\#(x),"deltaY":\#(y),"velocityX":\#(speed),\#(time.map { "\"eventTime\":\($0)," } ?? "")"state":\#(state)}]"#)
             screen.session.update()
         }
         // The engine counts from where it knew of the drag: its first event is of no way.
@@ -144,7 +144,10 @@ import Testing
         // Held still, it is no longer thrown; lifted at once it is, though where it lifts it has no speed of its own.
         drag(0, 0, 0, at: 2); drag(120, 1, speed: 900, at: 2.1); drag(120, 2, at: 3)
         #expect(shownTitles(screen).count == 2)
-        drag(0, 0, 0, at: 4); drag(120, 1, speed: 900, at: 4.1); drag(120, 2, at: 4.11)
+        // The way it went counts, and not what the engine makes of a frame between two moves.
+        drag(0, 0, 0, at: 3); drag(120, 1, speed: 9000, at: 3.1); drag(140, 1, speed: 30000, at: 3.4); drag(145, 2, speed: 40000, at: 3.5)
+        #expect(shownTitles(screen).count == 2)
+        drag(0, 0, 0, at: 4); drag(120, 1, speed: -2800, at: 4.1); drag(120, 2, at: 4.11)
         #expect(shownTitles(screen) == ["root"])
     }
     @Test func aLinkBringsAPageThatFollowsIt() {

@@ -10,6 +10,8 @@ import Foundation
     private let tree = ElementTree()
     private let rootElement: UInt32
     private var size: CGSize
+    /// How fast the fingers go that drag something, by the element.
+    private var drags: [UInt32: Speed] = [:]
     private var safeArea: EdgeInsets
     private var displayScale: CGFloat
     private var colorScheme: ColorScheme
@@ -333,7 +335,18 @@ import Foundation
 
     /// An element's callback was called, with its arguments as a JSON array.
     public func event(element: UInt32, name: String, arguments: String) {
-        let event = ElementEvent(json: arguments)
+        var event = ElementEvent(json: arguments)
+        if name == "onDrag" {
+            if event.state == 0 { drags[element] = nil }
+            // The engine measures from what it heard last, and while a finger is down that can be a frame between two moves: the finger has gone nowhere in that,
+            // and the frame may be later than the move that is heard after it. Such a speed is many times too high, or says that the finger goes back.
+            if event.fields["eventTime"] != nil {
+                drags[element, default: Speed()].add(event.number("eventTime"), CGFloat(event.number("deltaX")), CGFloat(event.number("deltaY")))
+                let speed = drags[element]!.now
+                (event.fields["velocityX"], event.fields["velocityY"]) = (NSNumber(value: Double(speed.width)), NSNumber(value: Double(speed.height)))
+            }
+            if event.state == 2 { drags[element] = nil }
+        }
         if name == "onTap", event.fields["absoluteX"] != nil { graph.lastTouch = (element, event.place) }
         if name == "onHoverChange" { hover(element, event) } else { tree.handler(element, name)?(event) }
         StoredEntry.refreshAll()

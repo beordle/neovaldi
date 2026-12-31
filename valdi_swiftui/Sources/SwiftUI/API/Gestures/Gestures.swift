@@ -130,7 +130,7 @@ public struct DragGesture: Gesture {
     public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> { DragRecognizer(gesture, context) }
 }
 /// How fast numbers have changed lately.
-private struct Speed {
+struct Speed {
     private var samples: [(time: Double, x: CGFloat, y: CGFloat)] = []
     mutating func add(_ time: Double, _ x: CGFloat, _ y: CGFloat = 0) {
         samples.append((time, x, y))

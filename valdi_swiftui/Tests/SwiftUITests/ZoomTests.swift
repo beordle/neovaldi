@@ -263,4 +263,21 @@ import Testing
             #expect(places.path == next)
         }
     }
+    /// What takes a page away is how the finger went, and not what the engine takes for its speed.
+    @Test func aFingerThatGoesFarTakesThePageAlong() {
+        for (step, end, goes) in [(0.06, 0.07, true), (0.12, 0.12, true), (0.01, 0.01, true), (0.06, 1, true)] {
+            let places = Places(), screen = Screen(Self.phone) { Grid(places: places) }
+            withAnimation { places.path = [1] }
+            screen.session.update(); screen.settle()
+            let element = screen.all.last { $0.attributes["onDrag"] != nil }!
+            var time = 5.0
+            for index in 0...8 {
+                let way = Double(min(index, 7)) * 35
+                screen.session.event(element: element.id, name: "onDrag", arguments: "[{\"state\":\(index == 0 ? 0 : index == 8 ? 2 : 1),\"deltaX\":\(way),\"deltaY\":0,\"x\":\(39 + way),\"y\":500,\"absoluteX\":\(39 + way),\"absoluteY\":500,\"velocityX\":\(index == 8 ? 0 : -17500),\"velocityY\":0,\"eventTime\":\(time)}]")
+                screen.session.update()
+                time += index == 7 ? end : step
+            }
+            #expect(places.path.isEmpty == goes, "\(step) \(end)")
+        }
+    }
 }
