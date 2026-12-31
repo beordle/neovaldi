@@ -145,12 +145,27 @@ extension FocusedValues {
             @SceneStorage("sharedByTwo") var count = 0
             var body: some View { Button("\(name) \(count)") { count += 1 } }
         }
-        UserDefaults.standard.removeObject(forKey: "SceneStorage sharedByTwo")
+        SceneValues.store!.removeObject(forKey: "SceneStorage sharedByTwo")
         let screen = Screen { VStack { One(name: "a"); One(name: "b") } }
         screen.send("onTap", to: "a 0")
         #expect(screen.texts == ["a 1", "b 1"])
         #expect(Screen { One(name: "c") }.texts == ["c 1"])
     }
+
+    #if !canImport(Darwin)
+    /// Foundation writes them only when it is told to: a host does that for all that the app has.
+    @Test func whatIsSetInAnyDefaultsComesIntoTheirFiles() throws {
+        let own = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config")
+        let names = ["one", "two"].map { "whatIsSetInAnyDefaults-\($0)-\(UUID().uuidString)" }
+        defer { for name in names { UserDefaults.standard.removePersistentDomain(forName: name) } }
+        for (number, name) in names.enumerated() { UserDefaults(suiteName: name)!.set([number, 2], forKey: "list") }
+        UserDefaults._writeAll()
+        for (number, name) in names.enumerated() {
+            let kept = try PropertyListSerialization.propertyList(from: Data(contentsOf: own.appendingPathComponent("\(name).plist")), format: nil) as? [String: [Int]]
+            #expect(kept == ["list": [number, 2]])
+        }
+    }
+    #endif
 
     @Test func aPublisherIsHeardOnceAndWhileTheViewIsThere() {
         final class Log { var heard: [Int] = [], starts = 0 }

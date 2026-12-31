@@ -5,6 +5,7 @@
 #
 #   PACKAGE_PATH    the package that has the product, this one if not given
 #   APP_FILES       a folder with what the app finds in its bundle
+#   APP_ID          what the files that the app keeps are found by, such as its bundle identifier; if not given, the page's folder
 set -euo pipefail
 out=${1:?directory}
 product=${2:-Demo}
@@ -30,6 +31,7 @@ fill() { # <name of the meta element> <content>
     grep -q "content=\"$2\"" "$out/index.html"
 }
 fill neovaldi-app ./app.wasm
+[ -z "${APP_ID:-}" ] || fill neovaldi-app-id "$APP_ID"
 rm -rf "${out:?}/app-files"
 if [ -n "${APP_FILES:-}" ]; then
     cp -RL "$APP_FILES" "$out/app-files"

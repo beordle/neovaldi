@@ -208,6 +208,9 @@ private func wishes(_ preferences: UInt32) -> HostPreferences {
 @_expose(wasm, "swiftui_set_active") @_cdecl("swiftui_set_active")
 public func swiftuiSetActive(_ active: Int32) { MainActor.assumeIsolated { Host.session?.setActive(active != 0) } }
 
+/// Writes into their files what the app has set in its user defaults.
+@_expose(wasm, "swiftui_settle") @_cdecl("swiftui_settle")
+public func swiftuiSettle() { UserDefaults._writeAll() }
 
 @_expose(wasm, "swiftui_event") @_cdecl("swiftui_event")
 public func swiftuiEvent(_ element: UInt32, _ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ arguments: UnsafePointer<UInt8>, _ argumentsSize: Int32) {
