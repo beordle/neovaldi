@@ -1,5 +1,6 @@
 import Combine
 @_exported import Foundation
+@_exported import FoundationAdditions
 @_exported import UniformTypeIdentifiers
 
 /// Something that can be given to another place in the app, or to another app.

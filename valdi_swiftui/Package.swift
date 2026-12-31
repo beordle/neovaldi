@@ -50,7 +50,7 @@ let package = Package(
         // What is told of a chart to those who do not see it.
         .target(name: "Accessibility", swiftSettings: [.swiftLanguageMode(.v5)]),
         // What can be given from one place to another, and in which forms.
-        .target(name: "CoreTransferable", dependencies: ["Combine", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "CoreTransferable", dependencies: ["Combine", "FoundationAdditions", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Colors, and pictures: as lists of drawing steps, as files, or as what the host holds.
         .target(name: "CoreGraphics", swiftSettings: [.swiftLanguageMode(.v5)]),
         // The way from the modules of the system to what the page can do: camera, photos, files, decoders. The modules above it have Apple's API.

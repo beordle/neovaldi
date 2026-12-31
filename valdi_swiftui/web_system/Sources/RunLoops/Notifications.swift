@@ -39,5 +39,33 @@ extension NotificationCenter {
         centers[ObjectIdentifier(self)]?.listeners.removeAll { $0 === observer }
         if centers[ObjectIdentifier(self)]?.listeners.isEmpty == true { centers[ObjectIdentifier(self)] = nil }
     }
+
+    /// Those that are posted from the moment on in which someone begins to go through them.
+    public func notifications(named name: Notification.Name, object: (AnyObject & Sendable)? = nil) -> Notifications { Notifications(center: self, name: name, object: object) }
+
+    public final class Notifications: AsyncSequence, @unchecked Sendable {
+        public typealias Element = Notification
+        private let center: NotificationCenter, name: Notification.Name, object: (AnyObject & Sendable)?
+        fileprivate init(center: NotificationCenter, name: Notification.Name, object: (AnyObject & Sendable)?) { (self.center, self.name, self.object) = (center, name, object) }
+        public func makeAsyncIterator() -> Iterator {
+            let (stream, posted) = AsyncStream<Posted>.makeStream()
+            let listener = center.addObserver(forName: name, object: object, queue: nil) { posted.yield(Posted(notification: $0)) }
+            return Iterator(stream.makeAsyncIterator(), Listening(center, listener))
+        }
+        public struct Iterator: AsyncIteratorProtocol {
+            private var posted: AsyncStream<Posted>.Iterator
+            private let listening: Listening
+            fileprivate init(_ posted: AsyncStream<Posted>.Iterator, _ listening: Listening) { (self.posted, self.listening) = (posted, listening) }
+            /// Nil once the task is cancelled.
+            public mutating func next() async -> Notification? { await posted.next()?.notification }
+        }
+        fileprivate struct Posted: @unchecked Sendable { let notification: Notification }
+        /// Ends with the iterator.
+        fileprivate final class Listening {
+            private let center: NotificationCenter, listener: any NSObjectProtocol
+            init(_ center: NotificationCenter, _ listener: any NSObjectProtocol) { (self.center, self.listener) = (center, listener) }
+            deinit { center.removeObserver(listener) }
+        }
+    }
 }
 #endif

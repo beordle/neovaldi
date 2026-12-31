@@ -44,6 +44,20 @@ nonisolated(unsafe) var log: [String] = []
     NotificationCenter.default.post(name: name, object: one)
     expect("notifications go to who listens", ["any 1", "one", "any none", "queue", "queue", "queue"])
 
+    let hearing = Task { @MainActor in
+        for await notification in NotificationCenter.default.notifications(named: name, object: one) { log.append("heard \(notification.userInfo?["n"] ?? "none")") }
+        log.append("over")
+    }
+    await pause(5)
+    for n in 1...2 { NotificationCenter.default.post(name: name, object: one, userInfo: ["n": n]) }
+    NotificationCenter.default.post(name: name, object: NSObject())
+    await wait(for: 2)
+    hearing.cancel()
+    await wait(for: 3)
+    NotificationCenter.default.post(name: name, object: one)
+    await pause(5)
+    expect("notifications one after the other", ["heard 1", "heard 2", "over"])
+
     serial.asyncAfter(deadline: .now() + .milliseconds(60)) { log.append("later") }
     serial.asyncAfter(deadline: .now() + 0.02) { log.append("sooner") }
     let given = DispatchWorkItem { log.append("cancelled") }
