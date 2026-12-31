@@ -5,16 +5,18 @@ import PackageDescription
 // built for the web: anywhere else these names are the system's. `../tools/check_web_system.sh` checks it.
 let package = Package(
     name: "web_system",
-    products: [.library(name: "Dispatch", targets: ["Dispatch"]), .library(name: "WebTasks", targets: ["WebTasks"]),
+    products: [.library(name: "Dispatch", targets: ["Dispatch"]), .library(name: "LanguageData", targets: ["LanguageData"]), .library(name: "WebTasks", targets: ["WebTasks"]),
                .library(name: "FoundationNetworking", targets: ["FoundationNetworking"])],
     targets: [
         .target(name: "CWebSystem"),
+        // Has Foundation's data on languages left out of the module, and takes it from the page in packs.
+        .target(name: "LanguageData"),
         // Runs Swift's tasks on the page's event loop.
         .target(name: "WebTasks", dependencies: ["CWebSystem"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "Dispatch", dependencies: ["CWebSystem"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Swift's own, whose transfers the page does: `PageTransport.swift`. Its README has what differs.
         .target(name: "FoundationNetworking", dependencies: ["CWebSystem", "Dispatch"], exclude: ["LICENSE.txt", "README.md"],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
-        .executableTarget(name: "WebSystemCheck", dependencies: ["Dispatch", "FoundationNetworking", "WebTasks"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "WebSystemCheck", dependencies: ["Dispatch", "FoundationNetworking", "LanguageData", "WebTasks"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )
