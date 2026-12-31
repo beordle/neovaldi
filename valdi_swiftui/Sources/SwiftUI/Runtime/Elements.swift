@@ -212,9 +212,10 @@ struct Element {
         } else if isPlain, elementClass != "textfield", details.activate != nil || details.responds == true { attributes["accessibilityCategory"] = .string("button") } else if category == nil, !isText, !isControl {
             attributes["accessibilityNavigation"] = .string(controlCount + textCount > 1 ? "group" : "leaf")
         }
-        guard attributes["accessibilityCategory"] != category else { return }
-        // The engine takes a control for one only where a touch gets to it, and a touch goes past what listens to nothing.
-        if handlers.isEmpty { (handlers["onHoverChange"], attributes["onHoverChange"]) = ({ _ in }, .event) }
+        let isNew = attributes["accessibilityCategory"] != category
+        // The engine takes a control for one only where a touch gets to it, and a touch goes past what listens to nothing. What an app calls a button is one too.
+        if handlers.isEmpty, isNew || details.activate != nil && handlerInside("onTap") == nil { (handlers["onHoverChange"], attributes["onHoverChange"]) = ({ _ in }, .event) }
+        guard isNew else { return }
         if attributes["accessibilityLabel"] == nil, let name = controlName { attributes["accessibilityLabel"] = .string(name) }
         if isDisabled { attributes["accessibilityStateDisabled"] = .bool(true) }
     }

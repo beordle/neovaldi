@@ -101,6 +101,20 @@ import Testing
         #expect(!screen.session.perform(.activate, on: button) && !screen.session.perform(.named, on: row, index: 2) && !screen.session.perform(.increment, on: row) && !screen.session.perform(.named, on: 9999))
         #expect(log.lines == ["open", "mark", "more", "escape"])
     }
+    /// The engine leaves out a button that no touch gets to, so each listens for one, whoever said that it is a button, and in whatever order.
+    @Test func whatIsCalledAButtonIsReached() {
+        func reached(@ViewBuilder _ view: () -> some View) -> [Bool] {
+            let shown = view(), screen = Screen { shown }, buttons = screen.all.filter { $0.attributes["accessibilityCategory"] as? String == "button" }
+            func listens(_ node: RecordingBackend.Node) -> Bool { node.attributes["onTap"] != nil || node.attributes["onHoverChange"] != nil || node.children.contains(where: listens) }
+            return buttons.map(listens)
+        }
+        #expect(reached { Color.red.accessibilityElement().accessibilityAddTraits(.isButton).accessibilityAction {} } == [true])
+        #expect(reached { Color.red.accessibilityElement().accessibilityAction {}.accessibilityAddTraits(.isButton) } == [true])
+        #expect(reached { Text("a").accessibilityAddTraits(.isButton).accessibilityAction {} } == [true])
+        #expect(reached { HStack { Text("a"); Text("b") }.accessibilityElement(children: .combine).accessibilityAddTraits([.isButton, .isSelected]).accessibilityAction {} } == [true])
+        #expect(reached { Text("a").accessibilityAction {} } == [true])
+        #expect(reached { Button("a") {} } == [true])
+    }
     @Test func actionsOfAViewAreItsButtons() {
         struct Actions: View {
             @State var isMarked = false
