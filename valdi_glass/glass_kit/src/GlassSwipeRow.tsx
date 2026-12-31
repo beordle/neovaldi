@@ -4,18 +4,30 @@ import { GlassAction } from './GlassAction';
 import { animateChange } from './GlassAnimatedChange';
 import { DragGesture, DragRelease, DragSample } from './GlassDrag';
 import { GlassIcon } from './GlassIcon';
-import { GLASS_METRICS } from './GlassMetrics';
+import { GLASS_METRICS, concentricRadius } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
 import { GlassPressable } from './GlassPressable';
 import { glassRoleColors } from './GlassRole';
-import { GlassSwipeReach, GlassSwipeSide, swipeCommit, swipeFollow, swipeOffsetOf, swipeRest } from './GlassSwipe';
+import { GlassSwipeReach, GlassSwipeSide, swipeActionsFrame, swipeCommit, swipeFollow, swipeOffsetOf, swipeRest } from './GlassSwipe';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const { spacing, type } = GLASS_METRICS;
-const ACTION_WIDTH = GLASS_METRICS.space(18);
+const { radius, spacing, type } = GLASS_METRICS;
+const ACTION_WIDTH = GLASS_METRICS.space(15);
+const ACTION_GAP = spacing.gap;
+/** What an action keeps to the edges of the row, and its corners, which follow those of a card around the row. */
+const ACTION_INSET = spacing.rowGap;
+const ACTION_RADIUS = concentricRadius(radius.card, ACTION_INSET);
 const ICON_SIZE = 20;
+const ICON_GAP = spacing.rowGap / 2;
+/** The least height of a row whose actions show their title under their icon. */
+const TITLED_HEIGHT = ICON_SIZE + ICON_GAP + type.captionStrong.height + (ACTION_INSET + spacing.rowGap) * 2;
 const NO_ACTIONS: readonly GlassAction[] = [];
+
+/** The room `count` actions take. The content has a margin of its own, so there is no gap on its side. */
+function reachOf(count: number): number {
+  return count === 0 ? 0 : ACTION_INSET + count * ACTION_WIDTH + (count - 1) * ACTION_GAP;
+}
 
 export interface GlassSwipeRowViewModel {
   /** The actions the row uncovers when swiped away from its leading edge, the one nearest the edge first. */
@@ -51,6 +63,7 @@ interface GlassSwipeRowState {
   /** How far the content is from its place. */
   offset: number;
   width: number;
+  height: number;
   /** The side whose outermost action runs if the finger lifts now. */
   committing?: GlassSwipeSide;
 }
@@ -60,16 +73,16 @@ let openRow: GlassSwipeRow | undefined;
 
 /**
  * A row whose content moves aside under a finger to uncover actions beside it. The content is the
- * row's children, as wide as the parent, and gives the row its height; the actions take exactly
- * the room it leaves, so a row without a fill of its own can sit flat on a card, as a
- * `GlassListRow` does. A tap on the open content closes the row, as does the choice of an action
+ * row's children, as wide as the parent, and gives the row its height; the actions are rounded
+ * buttons that grow out of the edge into the room it leaves, so a row without a fill of its own
+ * can sit flat on a card, as a `GlassListRow` does. In a low row they show their icon alone. A tap on the open content closes the row, as does the choice of an action
  * and another row opening.
  *
  * A swipe is not to be the only way to an action: a screen reader and a keyboard reach the
  * actions only while they show, so the owner gives another way, such as `revealed` or a menu.
  */
 export class GlassSwipeRow extends StatefulComponent<GlassSwipeRowViewModel, GlassSwipeRowState> {
-  state: GlassSwipeRowState = { offset: 0, width: 0 };
+  state: GlassSwipeRowState = { offset: 0, width: 0, height: 0 };
 
   private readonly themeSource = new GlassThemeSource(this);
   /** The side the row rests showing; the content may be elsewhere, under a finger. */
@@ -100,8 +113,8 @@ export class GlassSwipeRow extends StatefulComponent<GlassSwipeRowViewModel, Gla
     const { fullSwipe } = this.viewModel;
     const usable = (actions: readonly GlassAction[]): boolean => fullSwipe === true && actions.length > 0 && actions[0].enabled !== false;
     return {
-      leading: this.leading.length * ACTION_WIDTH,
-      trailing: this.trailing.length * ACTION_WIDTH,
+      leading: reachOf(this.leading.length),
+      trailing: reachOf(this.trailing.length),
       width: this.state.width,
       fullLeading: usable(this.leading),
       fullTrailing: usable(this.trailing),
@@ -170,8 +183,8 @@ export class GlassSwipeRow extends StatefulComponent<GlassSwipeRowViewModel, Gla
   };
 
   private onLayout = (frame: ElementFrame): void => {
-    if (frame.width !== this.state.width) {
-      this.setState({ width: frame.width });
+    if (frame.width !== this.state.width || frame.height !== this.state.height) {
+      this.setState({ width: frame.width, height: frame.height });
     }
   };
 
@@ -206,8 +219,8 @@ export class GlassSwipeRow extends StatefulComponent<GlassSwipeRowViewModel, Gla
   onRender(): void {
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const { offset } = this.state;
-    // Both sides are there at no width while closed: an element that comes as the row opens
-    // would be at its full width at once, where the content is still on its way.
+    // Both sides are there at no size while closed: an element that comes as the row opens
+    // would be at its full size at once, where the content is still on its way.
     <view width="100%" slowClipping={true} onLayout={this.onLayout}>
       {this.leading.length > 0 ? this.renderActions('leading', this.leading, Math.max(0, offset), theme) : undefined}
       {this.trailing.length > 0 ? this.renderActions('trailing', this.trailing, Math.max(0, -offset), theme) : undefined}
@@ -232,43 +245,71 @@ export class GlassSwipeRow extends StatefulComponent<GlassSwipeRowViewModel, Gla
   }
 
   private renderActions(side: GlassSwipeSide, actions: readonly GlassAction[], room: number, theme: GlassTheme): void {
-    const { committing } = this.state;
+    const { committing, height } = this.state;
+    const trailing = side === 'trailing';
+    const { width, scale } = swipeActionsFrame(room, this.reach[side]);
+    // Scaled about its middle, and moved so that the edge it grows out of stays where it is.
+    const shift = (width * (1 - scale)) / 2;
+    const titled = height === 0 || height >= TITLED_HEIGHT;
     // The one nearest the edge is first in the list and, on the trailing side, last in the row.
-    const order = actions.map((_, index) => (side === 'leading' ? index : actions.length - 1 - index));
+    const order = actions.map((_, index) => (trailing ? actions.length - 1 - index : index));
     <view
       key={side}
       position="absolute"
       top={0}
-      left={side === 'leading' ? 0 : undefined}
-      right={side === 'trailing' ? 0 : undefined}
-      width={room}
-      accessibilityNavigation={room > 0 ? undefined : 'ignored'}
+      left={trailing ? undefined : 0}
+      right={trailing ? 0 : undefined}
+      width={width}
       height="100%"
+      paddingTop={ACTION_INSET}
+      paddingBottom={ACTION_INSET}
+      paddingLeft={trailing ? 0 : ACTION_INSET}
+      paddingRight={trailing ? ACTION_INSET : 0}
       flexDirection="row"
+      scaleX={scale}
+      scaleY={scale}
+      translationX={trailing ? shift : -shift}
+      opacity={scale}
+      touchEnabled={room > 0}
+      accessibilityNavigation={room > 0 ? undefined : 'ignored'}
     >
-      {order.forEach(index => {
+      {order.forEach((index, place) => {
         const action = actions[index];
         const colors = glassRoleColors(theme, action.role);
+        const { icon, title } = action;
+        // The outermost action takes the room of the others while letting go would run it.
+        const yields = committing === side && index > 0;
         <GlassPressable
           key={`action${index}`}
           height="100%"
-          flexGrow={committing === side && index > 0 ? 0 : 1}
+          flexGrow={yields ? 0 : 1}
           flexShrink={1}
           flexBasis={0}
+          marginLeft={place > 0 && committing !== side ? ACTION_GAP : 0}
+          opacity={yields ? 0 : 1}
+          borderRadius={ACTION_RADIUS}
           slowClipping={true}
           backgroundColor={colors.fill}
           hoverFill={colors.fillHover}
           justifyContent="center"
           alignItems="center"
           enabled={action.enabled}
-          accessibilityLabel={action.title}
+          accessibilityLabel={title}
           onTap={() => this.choose(action)}
         >
           <layout width={ACTION_WIDTH} flexShrink={0} flexDirection="column" alignItems="center">
-            {action.icon !== undefined ? (
-              <GlassIcon name={action.icon} size={ICON_SIZE} color={colors.onFill} marginBottom={spacing.rowGap / 2} />
+            {icon !== undefined ? <GlassIcon name={icon} size={ICON_SIZE} color={colors.onFill} /> : undefined}
+            {titled || icon === undefined ? (
+              <label
+                {...type.captionStrong}
+                value={title}
+                color={colors.onFill}
+                numberOfLines={1}
+                textAlign="center"
+                width={ACTION_WIDTH - spacing.gap}
+                marginTop={icon === undefined ? 0 : ICON_GAP}
+              />
             ) : undefined}
-            <label {...type.labelStrong} value={action.title} color={colors.onFill} numberOfLines={1} textAlign="center" width={ACTION_WIDTH - spacing.gap} />
           </layout>
         </GlassPressable>;
       })}

@@ -52,3 +52,19 @@ export function swipeRest(offset: number, flick: number, reach: GlassSwipeReach)
 export function swipeOffsetOf(side: GlassSwipeSide | undefined, reach: GlassSwipeReach): number {
   return side === undefined ? 0 : side === 'leading' ? reach.leading : -reach.trailing;
 }
+
+/** How the actions of a side are drawn in the room the row leaves them. */
+export interface GlassSwipeActionsFrame {
+  /** The width they are laid out in: their own, or more where the row was pulled past it. */
+  width: number;
+  /** Their size, from the edge they are at: whole once there is room for all of them. */
+  scale: number;
+}
+
+/**
+ * The frame of actions `reach` wide in `room`. They grow out of their edge together with the room,
+ * in their own shape, and are never over the content.
+ */
+export function swipeActionsFrame(room: number, reach: number): GlassSwipeActionsFrame {
+  return { width: Math.max(room, reach), scale: reach > 0 ? Math.min(1, Math.max(0, room) / reach) : 0 };
+}

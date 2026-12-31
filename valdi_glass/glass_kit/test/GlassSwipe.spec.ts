@@ -1,6 +1,6 @@
 import 'jasmine/src/jasmine';
 import { REFRESH_PULL, pullOf, refreshProgress, startsRefresh } from 'glass_kit/src/GlassRefresh';
-import { GlassSwipeReach, swipeCommit, swipeFollow, swipeOffsetOf, swipeRest } from 'glass_kit/src/GlassSwipe';
+import { GlassSwipeReach, swipeActionsFrame, swipeCommit, swipeFollow, swipeOffsetOf, swipeRest } from 'glass_kit/src/GlassSwipe';
 
 const reach: GlassSwipeReach = { leading: 72, trailing: 144, width: 360, fullLeading: false, fullTrailing: true };
 
@@ -45,6 +45,14 @@ describe('GlassSwipe', () => {
     expect(swipeRest(40, 40, { ...reach, leading: 0 })).toBeUndefined();
     expect(swipeOffsetOf('trailing', reach)).toBe(-144);
     expect(swipeOffsetOf(undefined, reach)).toBe(0);
+  });
+
+  it('grows the actions into the room there is, and widens them past their own', () => {
+    expect(swipeActionsFrame(0, 144)).toEqual({ width: 144, scale: 0 });
+    expect(swipeActionsFrame(72, 144)).toEqual({ width: 144, scale: 0.5 });
+    expect(swipeActionsFrame(200, 144)).toEqual({ width: 200, scale: 1 });
+    expect(swipeActionsFrame(-3, 144).scale).toBe(0);
+    expect(swipeActionsFrame(20, 0).scale).toBe(0);
   });
 });
 
