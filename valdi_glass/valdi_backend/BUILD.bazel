@@ -1,22 +1,12 @@
-# The hosts of the engine on the Web and Android; the iOS one is in //valdi_glass/ios.
+# The hosts of the engine on the Web, with the gallery in it, and on Android; the iOS one is in
+# //valdi_glass/ios.
 load("@emsdk//emscripten_toolchain:wasm_rules.bzl", "wasm_cc_binary")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
-# The contract between a host and the gallery's root component.
+# The Android host, without an app. An app links it with its own modules into the library that
+# ValdiGlassSurfaceView loads: see neovaldi_android_library in //valdi_glass/android.
 cc_library(
-    name = "gallery_root",
-    hdrs = ["include/valdi_glass_host/GalleryRoot.hpp"],
-    includes = ["include"],
-    visibility = ["//visibility:public"],
-    deps = [
-        "//valdi_core:valdi_core_cc",
-        "//valdi_glass/host:host_types",
-        "//valdi_glass/host:root_spec",
-    ],
-)
-
-cc_binary(
-    name = "libvaldi_glass_android.so",
+    name = "android_host",
     srcs = [
         "android/AndroidPlatformServices.cpp",
         "android/AndroidPlatformServices.hpp",
@@ -27,13 +17,11 @@ cc_binary(
         "-lvulkan",
         "-landroid",
         "-llog",
-        "-Wl,--no-undefined",
-        "-Wl,--allow-multiple-definition",
     ],
-    linkshared = True,
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:android"],
     visibility = ["//visibility:public"],
     deps = [
-        ":gallery_root",
         "//libs/utils:utils_oss_cc",
         "//snap_drawing:snap_drawing_cc",
         "//valdi:valdi_runtime_with_vm",
@@ -41,10 +29,12 @@ cc_binary(
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_android_vulkan",
         "//valdi_glass:valdi_glass_renderer",
+        "//valdi_glass/host:app_root",
         "//valdi_glass/host:engine_thread_queue",
         "//valdi_glass/host:host_core",
-        "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
     ],
+    # Java finds its functions by name; nothing in C++ refers to them.
+    alwayslink = True,
 )
 
 cc_binary(
@@ -71,7 +61,6 @@ cc_binary(
     ],
     tags = ["manual"],
     deps = [
-        ":gallery_root",
         # The handlers an optimised build's non-fatal assertions report to. The runtime only
         # declares them; the binary that hosts it supplies them.
         "//libs/utils:utils_oss_cc",
@@ -81,6 +70,7 @@ cc_binary(
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_scene",
         "//valdi_glass:valdi_glass_wasm",
+        "//valdi_glass/host:app_root",
         "//valdi_glass/host:engine_thread_queue",
         "//valdi_glass/host:host_core",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",

@@ -62,8 +62,6 @@ node tools/visual/console_smoke.mjs http://localhost:8792 /tmp/shots-console
 
 `play_smoke.mjs`（`?screen=play`，六种离开输入框的手势逐个试）用法相同，后面可以跟玩法的名字只跑几种。
 
-`workbench_smoke.mjs`（`?screen=workbench`，用示例数据显示的 `LightVelaGlassRoot`）走一遍四个标签和一轮对话，用法也相同。
-
 `effect_smoke.mjs` 看特效包的展品：没播放、暂停后、滚出屏幕时都不出帧，播放时画面在动，读两张图的「溶解转场」在开头、中间、结尾各是各的画面且都能静止；WebGPU 与 WebGL 2 的画面一致。用法是 `node tools/visual/effect_smoke.mjs [baseUrl] [outDir]`。
 
 `effect_lab_check.mjs` 看特效调试页（`tools/effect_lab.mjs`）：每个特效包都能画、滑杆有效、保存着色器后画面自动更新、写错时报出作者文件里的行号。它在一份拷贝上改文件，不需要引擎构建。用法是 `node tools/visual/effect_lab_check.mjs [outDir]`。

@@ -7,14 +7,10 @@
 #import <QuartzCore/CAMetalLayer.h>
 
 #include "NeoValdiPlatformServices.h"
-#include "valdi_core/cpp/Utils/StringCache.hpp"
-#include "valdi_core/cpp/Utils/ValueFunctionWithCallable.hpp"
-#include "valdi_core/cpp/Utils/ValueMap.hpp"
-#include "valdi_core/cpp/Utils/ValueUtils.hpp"
 #include "valdi_glass/renderer.hpp"
+#include "valdi_glass_host/AppRoot.hpp"
 #include "valdi_glass_host/EngineSession.hpp"
 #include "valdi_glass_host/EngineThreadQueue.hpp"
-#include "valdi_glass_host/GalleryRoot.hpp"
 #include "valdi_glass_host/IHostPlatform.hpp"
 #include "valdi_glass_host/TiltLight.hpp"
 
@@ -25,11 +21,11 @@
 #include <string>
 #include <vector>
 
+using valdi_glass::host::AppRoot;
 using valdi_glass::host::EngineSession;
 using valdi_glass::host::EngineThreadQueue;
 using valdi_glass::host::IHostPlatform;
 using valdi_glass::host::PointerAction;
-using valdi_glass::host::RootSpec;
 using valdi_glass::host::SurfaceMetrics;
 using valdi_glass::host::TextInputField;
 using valdi_glass::host::TextInputKind;
@@ -248,14 +244,8 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     int32_t _dragFixedOffset;
     int32_t _lastDragTargetOffset;
     UISelectionFeedbackGenerator* _selectionHaptic;
-    UIImpactFeedbackGenerator* _lightHaptic;
-    UIImpactFeedbackGenerator* _mediumHaptic;
-    UINotificationFeedbackGenerator* _notifyHaptic;
     NSString* _metallibPath;
-    NSString* _rootComponentPath;
-    NSString* _title;
-    std::shared_ptr<std::string> _rootJson;
-    std::shared_ptr<std::string> _directDictationJson;
+    std::optional<AppRoot> _app;
     CMMotionManager* _motionManager;
     std::optional<valdi_glass::host::TiltLight> _tiltLight;
     NSTimeInterval _lastMotionTime;
@@ -266,16 +256,9 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
-                 metallibPath:(nullable NSString *)metallibPath
-                        title:(nullable NSString *)title {
-    NSString* defaultRoot = [NSString stringWithUTF8String:valdi_glass::host::kGalleryRootComponent.data()];
-    return [self initWithFrame:frame metallibPath:metallibPath rootComponentPath:defaultRoot title:title];
-}
-
-- (instancetype)initWithFrame:(CGRect)frame
-                 metallibPath:(nullable NSString *)metallibPath
             rootComponentPath:(NSString *)rootComponentPath
-                        title:(nullable NSString *)title {
+               propertiesJson:(nullable NSString *)propertiesJson
+                 metallibPath:(nullable NSString *)metallibPath {
     if ((self = [super initWithFrame:frame])) {
         if (metallibPath.length > 0) {
             _metallibPath = [metallibPath copy];
@@ -284,10 +267,19 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
             _metallibPath = [[fwBundle pathForResource:@"valdi_glass_ios" ofType:@"metallib"] copy]
                 ?: [[[NSBundle mainBundle] pathForResource:@"valdi_glass_ios" ofType:@"metallib"] copy];
         }
-        _rootComponentPath = [rootComponentPath copy];
-        _title = [title copy] ?: @"NeoValdi";
-        _rootJson = std::make_shared<std::string>();
-        _directDictationJson = std::make_shared<std::string>();
+        __weak NeoValdiMetalView* weakSelf = self;
+        _app.emplace([rootComponentPath UTF8String], [weakSelf](const std::string& type, const std::string& value) {
+            NSString* nsType = [NSString stringWithUTF8String:type.c_str()] ?: @"";
+            NSString* nsValue = [NSString stringWithUTF8String:value.c_str()] ?: @"";
+            // Not from inside the component's call, which the app may answer with new properties.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                NeoValdiMetalView* strongSelf = weakSelf;
+                if (strongSelf.onEvent) {
+                    strongSelf.onEvent(nsType, nsValue);
+                }
+            });
+        });
+        [self setPropertiesJson:propertiesJson];
         _tiltLight.emplace(0.28f, 0.22f);
         [self hostRequestFrame];
 
@@ -327,9 +319,6 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         _textLongPress.delaysTouchesEnded = NO;
         [self addGestureRecognizer:_textLongPress];
         _selectionHaptic = [[UISelectionFeedbackGenerator alloc] init];
-        _lightHaptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-        _mediumHaptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-        _notifyHaptic = [[UINotificationFeedbackGenerator alloc] init];
 
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(onKeyboardWillChangeFrame:)
@@ -395,153 +384,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     }
     _platform = std::make_shared<IosHostPlatform>(self);
 
-    std::string rootStr([_rootComponentPath UTF8String]);
-    std::string titleStr([_title UTF8String]);
-    RootSpec spec;
-    if (rootStr == valdi_glass::host::kGalleryRootComponent) {
-        spec = valdi_glass::host::galleryRootSpec(std::move(titleStr));
-    } else {
-        auto rootJsonPtr = _rootJson;
-        auto directDictationPtr = _directDictationJson;
-        __weak NeoValdiMetalView* weakSelf = self;
-        auto onEventFn = Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
-            [weakSelf](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
-                auto toPlainString = [](const Valdi::Value& v) -> std::string {
-                    if (v.isString()) return v.toStringBox().slowToString();
-                    if (v.isNullOrUndefined()) return "";
-                    return v.toString();
-                };
-                std::string type = callContext.getParametersSize() > 0 ? toPlainString(callContext.getParameter(0)) : "";
-                std::string val = callContext.getParametersSize() > 1 ? toPlainString(callContext.getParameter(1)) : "";
-                NSString* nsType = [NSString stringWithUTF8String:type.c_str()] ?: @"";
-                NSString* nsVal = [NSString stringWithUTF8String:val.c_str()] ?: @"";
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    NeoValdiMetalView* strongSelf = weakSelf;
-                    if (!strongSelf) return;
-                    if ([nsType isEqualToString:@"dismissKeyboard"]) {
-                        [strongSelf dismissKeyboard];
-                    }
-                    if (strongSelf.onWorkbenchEvent) {
-                        strongSelf.onWorkbenchEvent(nsType, nsVal);
-                    }
-                });
-                return Valdi::Value::undefined();
-            });
-        auto onHapticFn = Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
-            [weakSelf](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
-                std::string style = "light";
-                if (callContext.getParametersSize() > 0 && callContext.getParameter(0).isString()) {
-                    style = callContext.getParameter(0).toStringBox().slowToString();
-                }
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    NeoValdiMetalView* strongSelf = weakSelf;
-                    if (!strongSelf) return;
-                    if (style == "selection") {
-                        [strongSelf->_selectionHaptic selectionChanged];
-                    } else if (style == "medium" || style == "heavy") {
-                        [strongSelf->_mediumHaptic impactOccurred];
-                    } else if (style == "warning") {
-                        [strongSelf->_notifyHaptic notificationOccurred:UINotificationFeedbackTypeWarning];
-                    } else {
-                        [strongSelf->_lightHaptic impactOccurred];
-                    }
-                });
-                return Valdi::Value::undefined();
-            });
-        struct CachedIosRootVm {
-            std::string lastJson;
-            std::string lastDictJson;
-            bool hasLastJson = false;
-            Valdi::Ref<Valdi::ValueMap> parsedMap;
-            Valdi::Value parsedDict;
-            valdi_glass::host::SafeArea lastSafeArea{};
-            float lastKeyboardInset = -1.0f;
-            float lastEditingFieldBottom = -1.0f;
-            Valdi::Shared<Valdi::ValueConvertible> cachedVm;
-        };
-        auto vmCache = std::make_shared<CachedIosRootVm>();
-        const SurfaceMetrics initMetrics = [self currentMetrics];
-        const double initialWidthPts = static_cast<double>(initMetrics.widthPts);
-        const double initialHeightPts = static_cast<double>(initMetrics.heightPts);
-        spec = RootSpec{
-            Valdi::StringCache::getGlobal().makeString(rootStr),
-            [rootJsonPtr, directDictationPtr, vmCache, initialWidthPts, initialHeightPts, onEventFn, onHapticFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
-                struct VM : public Valdi::ValueConvertible {
-                    Valdi::Value value;
-                    explicit VM(Valdi::Value v) : value(std::move(v)) {}
-                    Valdi::Value toValue() override { return value; }
-                };
-                const std::string curJson = rootJsonPtr ? *rootJsonPtr : std::string();
-                const std::string curDict = directDictationPtr ? *directDictationPtr : std::string();
-                const bool jsonChanged = !vmCache->hasLastJson || curJson != vmCache->lastJson || curDict != vmCache->lastDictJson;
-                const bool insetsChanged =
-                    metrics.safeArea.top != vmCache->lastSafeArea.top ||
-                    metrics.safeArea.right != vmCache->lastSafeArea.right ||
-                    metrics.safeArea.bottom != vmCache->lastSafeArea.bottom ||
-                    metrics.safeArea.left != vmCache->lastSafeArea.left ||
-                    metrics.keyboardInset != vmCache->lastKeyboardInset ||
-                    metrics.editingFieldBottom != vmCache->lastEditingFieldBottom;
-                if (!jsonChanged && !insetsChanged && vmCache->cachedVm != nullptr) {
-                    return vmCache->cachedVm;
-                }
-                if (jsonChanged) {
-                    vmCache->lastJson = curJson;
-                    vmCache->lastDictJson = curDict;
-                    vmCache->hasLastJson = true;
-                    vmCache->parsedMap = nullptr;
-                    if (!curJson.empty()) {
-                        auto parsed = Valdi::jsonToValue(std::string_view(curJson));
-                        if (parsed && parsed.value().isMap()) {
-                            vmCache->parsedMap = parsed.value().getMapRef();
-                        }
-                    }
-                    vmCache->parsedDict = Valdi::Value::undefined();
-                    if (!curDict.empty()) {
-                        auto parsedDict = Valdi::jsonToValue(std::string_view(curDict));
-                        if (parsedDict && parsedDict.value().isMap()) {
-                            vmCache->parsedDict = parsedDict.value();
-                        }
-                    }
-                }
-                auto map = Valdi::makeShared<Valdi::ValueMap>();
-                if (vmCache->parsedMap != nullptr) {
-                    for (const auto& entry : *vmCache->parsedMap) {
-                        (*map)[entry.first] = entry.second;
-                    }
-                }
-                if (map->find(STRING_LITERAL("platform")) == map->end()) {
-                    (*map)[STRING_LITERAL("platform")] = Valdi::Value(STRING_LITERAL("ios"));
-                }
-                if (map->find(STRING_LITERAL("initialViewportWidth")) == map->end()) {
-                    (*map)[STRING_LITERAL("initialViewportWidth")] = Valdi::Value(initialWidthPts);
-                }
-                if (map->find(STRING_LITERAL("viewportHeight")) == map->end()) {
-                    (*map)[STRING_LITERAL("viewportHeight")] = Valdi::Value(initialHeightPts);
-                }
-                if (metrics.safeArea.top > 0.0f) (*map)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(metrics.safeArea.top));
-                if (metrics.safeArea.right > 0.0f) (*map)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(metrics.safeArea.right));
-                if (metrics.safeArea.bottom > 0.0f) (*map)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(metrics.safeArea.bottom));
-                if (metrics.safeArea.left > 0.0f) (*map)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(metrics.safeArea.left));
-                if (metrics.keyboardInset > 0.0f) {
-                    (*map)[STRING_LITERAL("keyboardInset")] = Valdi::Value(static_cast<double>(metrics.keyboardInset));
-                    (*map)[STRING_LITERAL("keyboardVisible")] = Valdi::Value(true);
-                }
-                (*map)[STRING_LITERAL("editingFieldBottom")] = Valdi::Value(static_cast<double>(metrics.editingFieldBottom));
-                if (!vmCache->parsedDict.isNullOrUndefined()) {
-                    (*map)[STRING_LITERAL("dictation")] = vmCache->parsedDict;
-                }
-                (*map)[STRING_LITERAL("onEvent")] = Valdi::Value(onEventFn);
-                (*map)[STRING_LITERAL("onHaptic")] = Valdi::Value(onHapticFn);
-                vmCache->lastSafeArea = metrics.safeArea;
-                vmCache->lastKeyboardInset = metrics.keyboardInset;
-                vmCache->lastEditingFieldBottom = metrics.editingFieldBottom;
-                vmCache->cachedVm = Valdi::makeShared<VM>(Valdi::Value(map));
-                return vmCache->cachedVm;
-            },
-        };
-    }
-
-    _session = EngineSession::create(_platform, std::move(spec), [self currentMetrics]);
+    _session = EngineSession::create(_platform, _app->spec(), [self currentMetrics]);
     [self hostRequestFrame];
     [self reportReducedMotion];
     [self reportDarkMode];
@@ -973,28 +816,16 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 
 #pragma mark - Unified OS IME & Keyboard Avoidance
 
-- (void)setRootJson:(NSString *)rootJson {
-    if (!_rootJson) {
-        _rootJson = std::make_shared<std::string>();
+- (BOOL)setPropertiesJson:(nullable NSString *)propertiesJson {
+    if (!_app->setPropertiesJson([propertiesJson UTF8String] ?: "")) {
+        NSLog(@"[NeoValdi] The root component's properties are not a JSON object");
+        return NO;
     }
-    *_rootJson = rootJson ? std::string([rootJson UTF8String]) : "";
     if (_session) {
         _session->apply([self currentMetrics]);
         [self hostRequestFrame];
     }
-}
-
-- (void)setDirectDictationJson:(nullable NSString *)dictationJson {
-    if (!_directDictationJson) {
-        _directDictationJson = std::make_shared<std::string>();
-    }
-    *_directDictationJson = (dictationJson && dictationJson.length > 0)
-        ? std::string([dictationJson UTF8String])
-        : "";
-    if (_session) {
-        _session->apply([self currentMetrics]);
-        [self hostRequestFrame];
-    }
+    return YES;
 }
 
 - (void)dismissKeyboard {

@@ -19,6 +19,7 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.Choreographer;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -32,21 +33,24 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.TextView;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
+/**
+ * Shows the root component of an app whose modules are linked into libvaldi_glass_android.so with
+ * the host: see neovaldi_android_library.bzl.
+ */
 public class ValdiGlassSurfaceView extends SurfaceView
         implements SurfaceHolder.Callback, Choreographer.FrameCallback, SensorEventListener {
 
     static {
         System.loadLibrary("valdi_glass_android");
     }
+
+    private static final String TAG = "ValdiGlass";
 
     private long nativeHandle = 0L;
     private long lastFrameNanos = 0L;
@@ -66,11 +70,54 @@ public class ValdiGlassSurfaceView extends SurfaceView
     private int imeKind = 0;
     private boolean syncingIme = false;
 
-    public ValdiGlassSurfaceView(Context context) {
+    /** Hears what the root component says by its {@code onEvent(type, value)}. */
+    public interface OnEventListener {
+        /** On the main thread. A value that is not a string is given as JSON, and none as "". */
+        void onEvent(String type, String value);
+    }
+
+    private final String rootComponentPath;
+    private String propertiesJson;
+    private OnEventListener onEventListener = null;
+
+    /**
+     * @param rootComponentPath the component, as in "App@my_module/src/App"
+     * @param propertiesJson the component's properties, a JSON object, or null for none. The host adds
+     *     its own to them; valdi_glass_host/AppRoot.hpp lists those.
+     */
+    public ValdiGlassSurfaceView(Context context, String rootComponentPath, String propertiesJson) {
         super(context);
+        this.rootComponentPath = rootComponentPath;
+        this.propertiesJson = propertiesJson;
         getHolder().addCallback(this);
         setFocusable(true);
         setFocusableInTouchMode(true);
+    }
+
+    /** Replaces the root component's properties. They are kept for when the surface is made anew. */
+    public void setPropertiesJson(String propertiesJson) {
+        this.propertiesJson = propertiesJson;
+        if (nativeHandle != 0L && !nativeSetPropertiesJson(nativeHandle, propertiesJson)) {
+            Log.e(TAG, "The root component's properties are not a JSON object");
+        }
+    }
+
+    public void setOnEventListener(OnEventListener listener) {
+        this.onEventListener = listener;
+    }
+
+    /** Ends the editing of a field, if one is being edited, and puts the keyboard away. */
+    public void dismissKeyboard() {
+        if (nativeHandle != 0L) nativeTextInputCancel(nativeHandle);
+        hostEndTextInput();
+    }
+
+    // Called from C++ AndroidHostPlatform::emitHostEvent via JNI.
+    public void hostOnEvent(final String type, final String value) {
+        // Not from inside the component's call, which the app may answer with new properties.
+        post(() -> {
+            if (onEventListener != null) onEventListener.onEvent(type, value);
+        });
     }
 
     public void attachImeProxy(EditText editText) {
@@ -255,22 +302,10 @@ public class ValdiGlassSurfaceView extends SurfaceView
         return outDir.getAbsolutePath();
     }
 
-    private String loadJsBundleAsset() throws Exception {
-        StringBuilder sb = new StringBuilder(300_000);
-        try (InputStream in = getContext().getAssets().open("valdi_gallery_jscore.js");
-             BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            char[] cbuf = new char[8192];
-            int n;
-            while ((n = br.read(cbuf)) > 0) sb.append(cbuf, 0, n);
-        }
-        return sb.toString();
-    }
-
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
         try {
             String spvDir = ensureSpvAssetsExtracted();
-            String jsBundle = loadJsBundleAsset();
             float density = getResources().getDisplayMetrics().density;
             if (Build.VERSION.SDK_INT >= 30) {
                 try {
@@ -278,7 +313,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
                 } catch (Throwable ignored) {}
             }
             nativeHandle = nativeCreate(
-                holder.getSurface(), spvDir, jsBundle,
+                holder.getSurface(), spvDir, rootComponentPath, propertiesJson,
                 Math.max(1, getWidth()), Math.max(1, getHeight()), density
             );
             lastFrameNanos = 0L;
@@ -487,7 +522,8 @@ public class ValdiGlassSurfaceView extends SurfaceView
         return super.onTouchEvent(event);
     }
 
-    private native long nativeCreate(Surface surface, String spvDir, String jsBundle, int pxW, int pxH, float density);
+    private native long nativeCreate(Surface surface, String spvDir, String rootComponentPath, String propertiesJson, int pxW, int pxH, float density);
+    private native boolean nativeSetPropertiesJson(long handle, String propertiesJson);
     private native void nativeResize(long handle, int pxW, int pxH, float density);
     private native void nativeSetSafeArea(long handle, int pxTop, int pxRight, int pxBottom, int pxLeft);
     private native void nativeSetKeyboardInset(long handle, int pxBottom);

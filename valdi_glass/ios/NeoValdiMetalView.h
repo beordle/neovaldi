@@ -14,28 +14,31 @@ NS_ASSUME_NONNULL_BEGIN
 __attribute__((visibility("default")))
 @interface NeoValdiMetalView : UIView
 
-/** Initialize with the built-in TahoeGlassApp gallery root component (auto-locates bundled metallib when nil). */
+/**
+ * Mounts the root component of an app whose modules are linked into this framework: see
+ * `neovaldi_xcframework` in `neovaldi_xcframework.bzl`.
+ *
+ * @param rootComponentPath The component, as in "App@my_module/src/App".
+ * @param propertiesJson The component's properties, a JSON object. The host adds its own to them;
+ *     `valdi_glass_host/AppRoot.hpp` lists those.
+ * @param metallibPath The compiled shaders; nil for the ones in the framework.
+ */
 - (instancetype)initWithFrame:(CGRect)frame
-                 metallibPath:(nullable NSString *)metallibPath
-                        title:(nullable NSString *)title;
-
-/** Initialize with a custom Valdi root component path (e.g. "App@my_module/src/App"). */
-- (instancetype)initWithFrame:(CGRect)frame
-                 metallibPath:(nullable NSString *)metallibPath
             rootComponentPath:(NSString *)rootComponentPath
-                        title:(nullable NSString *)title NS_DESIGNATED_INITIALIZER;
+               propertiesJson:(nullable NSString *)propertiesJson
+                 metallibPath:(nullable NSString *)metallibPath NS_DESIGNATED_INITIALIZER;
 
 - (instancetype)initWithFrame:(CGRect)frame NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 
-/** Callback invoked when a custom Valdi root emits an event (type, value). */
-@property (nonatomic, copy, nullable) void (^onWorkbenchEvent)(NSString *type, NSString *value);
+/**
+ * Called on the main thread when the root component calls its `onEvent(type, value)`. A value that
+ * is not a string arrives as JSON, and none as an empty string.
+ */
+@property (nonatomic, copy, nullable) void (^onEvent)(NSString *type, NSString *value);
 
-/** Updates the JSON view-model payload for custom Valdi root components. */
-- (void)setRootJson:(NSString *)rootJson;
-
-/** Directly updates only the `dictation` field of the Valdi root view-model without touching React Native / Expo. */
-- (void)setDirectDictationJson:(nullable NSString *)dictationJson;
+/** Replaces the root component's properties. Returns NO for a text that is not a JSON object, which changes nothing. */
+- (BOOL)setPropertiesJson:(nullable NSString *)propertiesJson;
 
 /** Dismisses the active software keyboard and cancels the current text input session. */
 - (void)dismissKeyboard;

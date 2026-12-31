@@ -1,0 +1,9 @@
+load("//valdi_glass/ios:neovaldi_xcframework.bzl", "neovaldi_xcframework")
+
+# The gallery for iOS. Its root component is "Showroom@valdi_tsx_app/src/showroom/Showroom".
+neovaldi_xcframework(
+    name = "NeoValdi",
+    bundle_id = "com.neovaldi.gallery.framework",
+    modules = ["//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded"],
+    visibility = ["//visibility:public"],
+)
