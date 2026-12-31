@@ -92,6 +92,9 @@ import UniformTypeIdentifiers
         func color() -> String { screen.all.first { $0.place.size == CGSize(width: 7, height: 7) }!.attributes["background"] as! String }
         #expect(color() == "rgba(128, 202, 203, 1.0)")
         screen.send("onTap", toNamed: "paint")
+        // The ring and the three lines show the colors that they give: evenly in the numbers of a display.
+        let gradients = screen.all.compactMap { $0.attributes["background"] as? String }.filter { $0.contains("gradient(") }
+        #expect(gradients.filter { $0.hasPrefix("linear-gradient(") }.count == 3 && !gradients.contains { $0.contains("oklab") })
         func drag(_ name: String, _ x: Double) {
             screen.send("onTouch", toNamed: name, #"{"state": 0, "x": \#(x), "y": 5, "deltaX": 0, "deltaY": 0}"#)
         }
