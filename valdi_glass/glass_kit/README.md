@@ -71,8 +71,8 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 材质 | `GlassMaterials.ts` | 按角色命名的光学预设 |
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
-| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassWheelPicker`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassCoverFlow`、`GlassFluidShellWall`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassTable`、`GlassGauge`、`GlassSpinner`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
-| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassMenuHost.tsx`、`GlassMenuStore.ts`、`GlassMenuMorph.ts`、`GlassPopover.tsx`、`GlassMatchedPortal.tsx`、`GlassMatchedGeometry.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassDisclosure.tsx`、`GlassDisclosurePhase.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
+| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassWheelPicker`、`GlassChip`、`GlassSelect`、`GlassSearchField`、`GlassColorPicker`、`GlassColorWell`、`GlassTimePicker`、`GlassDateField`、`GlassCalendar`、`GlassTabBar`、`GlassCoverFlow`、`GlassFluidShellWall`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassListRow`、`GlassListSection`、`GlassSwipeRow`、`GlassTable`、`GlassGauge`、`GlassSpinner`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
+| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassPanelHost.tsx`、`GlassPanelStore.ts`、`GlassPanelOpener.ts`、`GlassRefreshScroll.tsx`、`GlassMenuHost.tsx`、`GlassMenuStore.ts`、`GlassMenuMorph.ts`、`GlassPopover.tsx`、`GlassMatchedPortal.tsx`、`GlassMatchedGeometry.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassDisclosure.tsx`、`GlassDisclosurePhase.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
@@ -539,7 +539,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassWheelPicker options={MODES} selectedIndex={this.state.mode} onChange={this.onMode} accessibilityLabel="刷新模式" />;
 ```
 
-要点：受控。拖动时滚轮跟着手指，松手后（带一点甩动）弹到最近的一行，这时才调用 `onChange`；点上下两行、方向键、Home、End 也能换。它顺着页面滚动的方向：在第一行时向下的拖动、在最后一行时向上的拖动都留给页面。每个选项都是真的元素，适合十来项；再多用 `GlassSelect`。
+要点：受控。拖动时滚轮跟着手指，松手后（带一点甩动）弹到最近的一行，这时才调用 `onChange`；点上下两行、方向键、Home、End 也能换。它顺着页面滚动的方向：在第一行时向下的拖动、在最后一行时向上的拖动都留给页面。每个选项都是真的元素，适合几十项以内（一小时的六十分钟可以）；再多用 `GlassSelect`。
 
 ### `GlassChip`、`GlassChipViewModel`
 
@@ -582,6 +582,18 @@ const colors = glassRoleColors(theme, 'destructive');
 要点：胶囊高 50（`GLASS_CONTROL_SIZES.textField.height`）。避让键盘需要应用外层有 `GlassKeyboardProvider`，并由宿主上报键盘位置（见第 11 节）；没有它，`avoidsKeyboard` 不起作用。受控：`onChange` 里要更新 `value`。文本框所在的那部分离开屏幕时（`GlassPager` 换到别的页，或应用自己把外面的 `GlassPresenceStore` 设为假），编辑自动结束、键盘收起，`onFocusChange(false)` 照常报出；应用不用自己去结束它。
 
 点框里的附属按钮（清空、显示密文）不会结束编辑，键盘留着；点框外才结束。
+
+另有两个字段：`icon` 在文字前画一个图标；`flat` 把它画成高 44 的凹陷，放在另一块玻璃里用（玻璃不采样玻璃）。凹陷不会自己浮到键盘上方，因为它嵌着的那块表面不会跟着走。`flat` 不要在字段还在时改。
+
+### `GlassSearchField`、`GlassSearchFieldViewModel`
+
+搜索框：`GlassTextField` 加上放大镜，有文字时在末尾出现清空按钮。字段：`value`、`onChange(text)`（清空时给空串，键盘不收）、`onSubmit(text)`（键盘的搜索键）、`onFocusChange`、`placeholder`、`clearLabel`（必填，读屏怎么叫清空按钮）、`busy`（结果还在路上，显示 `GlassSpinner`）、`flat`、`avoidsKeyboard`、`enabled`、`glassMaterial`、`theme`、`width`、`marginTop`、`accessibilityLabel`。
+
+```tsx
+<GlassSearchField value={this.state.query} onChange={this.onQuery} placeholder="搜索" clearLabel="清空" />;
+```
+
+它不管结果；要「搜索加结果」的整块面板用 `GlassCommandPalette`。
 
 ### `GlassTextArea`、`GlassTextAreaViewModel`
 
@@ -658,6 +670,40 @@ private readonly selectStore = new GlassSelectStore();
 - 翻月只是看，不改 `value`；下一次选中（或 `value` 从外面变了）之后又显示选中那天的月份。整个月都在两端之外时，朝那边翻的按钮停用。
 - `calendarHeight(weeks, header?)` 是显示 `weeks` 周的日历的高度，给要先知道高度的面板用。
 
+### `GlassColorPicker`、`GlassColorPickerViewModel`、`GlassColorPickerLabels`、`colorPickerHeight`
+
+选颜色，扁平，占满父宽，放在玻璃表面里。上面的分段切换三种选法：色板网格、光谱（饱和度与明度的方块加一条色相）、红绿蓝三条滑杆；下面是可以直接输入的色值，再下面是应用自己的色样，七个一行。字段：`value`（`#RRGGBB`）、`opacity`（0 到 1，给了才有不透明度滑杆）、`onChange(value, opacity)`（连续调用）、`onCommit(value, opacity)`（手指离开、按键、点选或输入完成时一次）、`swatches`、`labels`（`GlassColorPickerLabels`，各部分的叫法，库里没有内置文案）、`enabled`、`theme`。高度由 `colorPickerHeight(色样个数, 有没有不透明度)` 算出，三种选法一样高。
+
+```tsx
+<GlassColorPicker value={this.state.color} onChange={this.onColor} labels={LABELS} />;
+```
+
+- 颜色由应用持有。灰和黑没有色相，选择器自己记着刚才的色相，拖过黑色再拖回来不会跳回红色；从外面改了 `value` 就以外面的为准。
+- 换一种颜色代价很大的应用（比如重算整套主题）在 `onCommit` 里做，`onChange` 只更新自己的草稿，展馆的 `ColorPickerExhibit` 就是这样。
+- 没有屏幕取色（吸管）：它要宿主读屏幕上的像素。
+
+### `GlassColorWell`、`GlassColorWellViewModel`
+
+显示一个颜色的圆钮（直径 28，触摸区 44），点开挂在它下面的 `GlassColorPicker`。字段与选择器相同，另有必填的 `accessibilityLabel`。面板由根上的 `GlassPanelHost` 画，见第 7 节。
+
+### `GlassTimePicker`、`GlassTimePickerViewModel`、`TIME_PICKER_HEIGHT`
+
+时和分两个 `GlassWheelPicker` 并排，选一个时刻。字段：`value`（`GlassTime`：`{ hour, minute }`，小时总是 0 到 23）、`onChange(value)`（滚轮停在另一行时）、`hourCycle`（24 默认，或 12，这时多一个上下午的滚轮，要给 `periodLabels`）、`periodFirst`（上下午排在前面，中文的写法）、`minuteStep`（60 的约数，默认 1）、`hourLabel` / `minuteLabel` / `periodLabel`、`enabled`、`theme`。高 `TIME_PICKER_HEIGHT`。
+
+```tsx
+<GlassTimePicker value={this.state.time} onChange={this.onTime} hourLabel="时" minuteLabel="分" />;
+```
+
+落在两行之间的分钟（步长 15 时的 41 分）显示在近的一行上，不去转分钟就保持原值。
+
+### `GlassDateField`、`GlassDateFieldViewModel`
+
+显示日期、时间或两者的字段，点开日历、时钟或上下两样。字段：`text`（应用写好的文字，没选时不给）、`placeholder`、`calendar`（`GlassCalendar` 的属性）、`clock`（`GlassTimePicker` 的属性）、`accessibilityLabel`（必填）、`enabled`、`width`、`theme`。只有日历时选中一天就关上；带时钟时一直开着，点外面或按 Escape 关。面板同样由 `GlassPanelHost` 画。
+
+```tsx
+<GlassDateField text={clockText(time)} clock={{ value: time, onChange: this.onTime, hourLabel: '时', minuteLabel: '分' }} accessibilityLabel="提醒时间" />;
+```
+
 ### `GlassMenuRow`、`GlassMenuRowViewModel`
 
 菜单、气泡或操作列表里的一行，可带图标。自己没有填充：菜单的玻璃透出来，细线把它与下一行分开，手指下才出现填充。占满父宽。字段：`title`、`onTap`、`icon`、`role`（`GlassRole`，给标题和图标着该角色的文字色）、`accessibilityLabel`（默认读 `title`）、`enabled`、`selected`（单选菜单的行：是否被选中，选中的行带强调色薄层和对勾；动作行不要给）、`highlighted`（方向键停在这一行：显出凹陷，已选中的行在自己的填充上加一层 `hoverWash`）、`elementRef`（可聚焦的那个元素的持有者，见 `GlassFocusKeys`）、`divided`（行下画细线，除最后一行外都给）、`centered`（标题居中，如操作列表）、`marginBottom`（除最后一行外给 `GLASS_METRICS.spacing.rowGap`）、`detail`（行尾的次要文字：快捷键、当前值）。
@@ -665,6 +711,39 @@ private readonly selectStore = new GlassSelectStore();
 ```tsx
 <GlassMenuRow title="复制" icon="layers" divided marginBottom={GLASS_METRICS.spacing.rowGap} onTap={this.onCopy} />;
 ```
+
+### `GlassListRow`、`GlassListRowViewModel`、`LIST_ROW_HEIGHT`
+
+列表的一行，扁平，占满父宽。字段：`title`、`subtitle`、`icon`（画在圆角方块里，`iconRole` 定颜色，默认 `accent`）、`value`（行尾的次要文字）、`leads`（行尾的箭头，表示通向另一页）、`selected`（单选行的对勾）、`role`（标题的颜色）、`onTap`（给了整行就是按钮）、`divided`（下面的细线，除最后一行外都要）、`enabled`、`accessibilityLabel`、`theme`，子元素是行尾的控件（`GlassToggle`、`GlassStepper`、`GlassColorWell`）。高度是 `LIST_ROW_HEIGHT.single` 或有 `subtitle` 时的 `LIST_ROW_HEIGHT.double`。
+
+### `GlassListSection`、`GlassListSectionViewModel`
+
+装这些行的玻璃卡片，行贴着卡片边、按圆角裁切。字段：`header`、`footer`（可以多行）、`glassMaterial`、`width`、`marginTop`、`marginBottom`、`theme`。
+
+```tsx
+<GlassListSection header="通知">
+  <GlassListRow title="声音" icon="music" divided={true}>
+    <GlassToggle value={this.state.sounds} onChange={this.onSounds} accessibilityLabel="声音" />
+  </GlassListRow>
+  <GlassListRow title="预览" value="始终" leads={true} onTap={this.onPreview} />
+</GlassListSection>;
+```
+
+每一行都会构建；几百行用 `GlassTable`。
+
+### `GlassSwipeRow`、`GlassSwipeRowViewModel`、`GlassSwipeSide`
+
+包着一行内容，横向滑开，露出旁边的操作。字段：`leading` / `trailing`（`GlassAction[]`，靠边的在前）、`fullSwipe`（滑过大半行直接执行靠边的那个；不能撤销的操作不要开）、`revealed`（哪一侧开着，`GlassSwipeSide`：`leading` 或 `trailing`）、`onReveal(side)`、`enabled`、`theme`。
+
+```tsx
+<GlassSwipeRow trailing={[{ title: '归档', icon: 'archive', role: 'destructive', onTap: this.onArchive }]} fullSwipe={true}>
+  <GlassListRow title="周报" icon="mail" />
+</GlassSwipeRow>;
+```
+
+- 操作正好占内容让出的宽度，不压在内容下面，所以没有底色的行也能用。
+- 同时只有一行开着；点内容、选了操作或别的行打开都会关上。竖向的拖动留给页面。
+- 滑动不能是唯一的办法：关着时键盘和读屏都到不了那些操作。用 `revealed` 配一个按钮，或另给一个菜单。`revealed` 变化时行跟着开合，人的动作由 `onReveal` 告诉应用。
 
 ### `GlassTable`、`GlassTableViewModel`、`GlassTableColumn`
 
@@ -982,6 +1061,35 @@ this.places.launch({ id: message.id, from: composerRect, payload: message });
 `GlassSelectStore` 是一个 `GlassStore<GlassSelectPresentation | undefined>`，装着打开着的（或正在离场的）那一列：属于哪个选择框（`source`，一个 `GlassSelectSource`）、`anchor`、`options`、`value`、`highlighted`、`open`，以及每次打开都不同的 `serial`。同一时刻只有一列开着，所以一个应用一个。它打开时把自己放上 `glassKeys` 的栈顶，关闭时取下。`present(source, anchor, options, value)` 打开，`update` 跟上选项的变化，`choose(index)` 选中并关闭，`highlight(index)`、`dismiss(source?)`、`isOpenFor(source)`。`GlassSelect` 已经用好了它；自己写一个样子不同的字段（比如工具栏里的图标）时，实现 `GlassSelectSource` 并调 `present` 就能用同一个列表。
 
 `selectListHeight(content, anchor, bounds, gap)`：内容高 `content` 的列表挂在 `anchor` 旁边时的高度，两边都放不下时是较宽裕那边的空间。
+
+### `GlassPanelHost`、`GlassPanelHostViewModel`、`GlassPanelStore`、`GlassPanelProvider`、`GlassPanelPresentation`、`GlassPanelSource`、`GlassPanelOpener`
+
+`GlassColorWell` 和 `GlassDateField` 的面板显示在哪。和 `GlassSelect` 的列表一样各一个：应用创建一个 `GlassPanelStore`，用 `GlassPanelProvider` 提供，在根的最后放一个 `GlassPanelHost`（`top` / `bottom` / `side`，默认 0 / 0 / 12，另有 `glassMaterial`、`theme`）。没有提供时字段照样显示，但打不开。
+
+```tsx
+<GlassPanelProvider value={this.panelStore}>
+  <view width="100%" height="100%">
+    <Page />
+    <GlassPanelHost top={insets.top} bottom={insets.bottom} />
+  </view>
+</GlassPanelProvider>;
+```
+
+面板挂在控件下面，下面放不下就在上面；屏幕太矮时里面滚动；键盘上来时整块让开；屏幕改变大小时关上。
+
+自己写的控件也能用它：实现 `GlassPanelSource`（`panelSize()` 说内容多大，`renderPanel(theme)` 画内容），交给一个 `GlassPanelOpener` 字段，把它的 `onLayout`、`onTap` 给按钮，在 `onViewModelUpdate` 里调 `changed(enabled)`。控件销毁或所在的部分离开时面板自己关上。`GlassPanelPresentation` 是仓库里的值：哪个控件、挂在哪、开没开。
+
+### `GlassRefreshScroll`、`GlassRefreshScrollViewModel`
+
+纵向滚动，在顶上继续往下拉就刷新。字段：`refreshing`（应用持有）、`onRefresh()`（拉够了松手）、`refreshingLabel`（读屏说正在做什么）、`enabled`（否则就是普通滚动）、`onScroll(offset)`、`width`、`height`（不给就占满父元素剩下的高度）、`paddingTop`、`paddingBottom`、`theme`。
+
+```tsx
+<GlassRefreshScroll refreshing={this.state.loading} onRefresh={this.onLoad} refreshingLabel="正在刷新">
+  {rows}
+</GlassRefreshScroll>;
+```
+
+拉动时只有箭头重新渲染，内容不动。鼠标滚轮和键盘到顶就停，桌面上要另给一个刷新按钮。
 
 ### `GlassDisclosure`、`GlassDisclosureViewModel`
 
@@ -1478,6 +1586,10 @@ class CounterLabel extends Component {
 
 要点：仓库的值由应用根据宿主上报的键盘高度和文本框位置来维持（展馆在 `TahoeGlassApp` 里做）；库不自己探测键盘。
 
+### 时刻：`GlassTime`、`GlassHourCycle`、`sameTime`、`compareTimes`、`localTime`、`clockText`
+
+`GlassTime` 是一天里的一个时刻 `{ hour, minute }`，没有日期也没有时区，小时从 0 到 23；`GlassHourCycle` 是 12 或 24，只管怎么显示。`localTime(new Date())` 取设备所在地的时分，`clockText` 写成 `09:05`。
+
 ### 日期：`GlassDate`、`GlassMonth`、`GlassWeekday`、`GlassDateLimits` 与它们的运算
 
 `GlassDate` 是 `{ year, month, day }`（月 1 到 12），没有时间也没有时区：人选的一天在哪里看都是同一天，而一个时刻（`Date`）不是——一个时区的零点在另一个时区是前一天，有夏令时的地方一天也不总是 24 小时。运算都在公历上做，不经过 `Date`，所以与时区和夏令时无关；只有下面头两个函数认识时刻。
@@ -1670,7 +1782,7 @@ private onScroll = (event: ScrollEvent): void => {
 
 | 位置 | 内容 |
 |---|---|
-| `TahoeGlassApp.tsx` | 展馆的根。拥有主题选择、当前标签、哪个浮层在呈现、横幅和撤销提示；创建并提供所有仓库（主题、键盘、光学设置、色样、日期、下拉菜单、显示设置、放大镜、主题选择）；宿主给的 `compact` 为真时用 `GlassPager` 渲染六页（五个标签的页和组件目录），否则渲染宽屏布局 `DesktopGallery`；两种布局最后都挂同一个浮层宿主 `GalleryOverlays`，再上面是选择框的 `GlassSelectHost` |
+| `TahoeGlassApp.tsx` | 展馆的根。拥有主题选择、当前标签、哪个浮层在呈现、横幅和撤销提示；创建并提供所有仓库（主题、键盘、光学设置、色样、日期、面板、下拉菜单、显示设置、放大镜、主题选择）；宿主给的 `compact` 为真时用 `GlassPager` 渲染六页（五个标签的页和组件目录），否则渲染宽屏布局 `DesktopGallery`；两种布局最后都挂同一个浮层宿主 `GalleryOverlays`，再上面是颜色按钮与日期字段的 `GlassPanelHost`、选择框的 `GlassSelectHost` |
 | `catalogue/` | 组件目录页：登记表、样品和页面，见下面「组件目录页」 |
 | `pages/` | 每个标签一页（`ControlCenterTab`、`ControlsTab`、`ModalsTab`、`ListTab`、`InteractiveTab`），以及宽屏布局 `DesktopGallery`。页只是把展品排起来，把根给的回调分下去 |
 | `exhibits/` | 展品，一种材质或一种控件一个。`Exhibit.ts` 是拥有自己状态的展品的基类和 `ExhibitMemory`；`ExhibitCard.tsx` 是展品所在的玻璃卡片 |
@@ -1762,6 +1874,7 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 | `GlassCalendar` 的整片日期 | `input`，带 `accessibilityValue` | 标签与选中的那一天；各天不单独出现 |
 | `GlassWheelPicker` | `input`，带 `accessibilityValue` | 标签与停在的那一项；上下两行不单独出现 |
 | `GlassTable` 能选的行 | 整体一个 `input`，带 `accessibilityValue` | 标签与选中的那一行；各行不单独出现。列头是 `button` |
+| `GlassColorWell`、`GlassDateField` | `button`，带 `accessibilityValue` | 标签与当前的颜色、日期或时间 |
 | `GlassSelect` | `button`，带 `accessibilityValue`；列表打开时是 `input` | 标签与当前选择；打开时是高亮的那一项 |
 | `GlassStepper` 的两半 | `button`，带 `accessibilityValue` | 各读各的标签和当前值 |
 
@@ -1867,4 +1980,4 @@ class Dial extends Component<DialViewModel> {
 
 ### 还没有的
 
-日历与能选行的表格是一个焦点加高亮和值，不是逐格移动焦点：格子多，而且表格只渲染看得见的行。Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
+日历与能选行的表格是一个焦点加高亮和值，不是逐格移动焦点：格子多，而且表格只渲染看得见的行。Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。颜色选择器没有屏幕取色。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。

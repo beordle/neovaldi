@@ -36,7 +36,8 @@ export function readableOn(hex: string, floor = 3): string {
   return contrast('#FFFFFF', hex) >= floor ? '#FFFFFF' : INK;
 }
 
-function hexOf(red: number, green: number, blue: number): string {
+/** The colour of three channels from 0 to 255, each rounded and kept in range. */
+export function hexOf(red: number, green: number, blue: number): string {
   const byte = (value: number): string => {
     const clamped = Math.max(0, Math.min(255, Math.round(value)));
     return (clamped < 16 ? '0' : '') + clamped.toString(16).toUpperCase();

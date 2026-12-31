@@ -116,6 +116,30 @@ import {
   GlassWheelPickerSpecimen,
 } from './specimens/InputSpecimens';
 import {
+  GLASS_COLOR_PICKER_SPECIMEN_HEIGHT,
+  GLASS_COLOR_WELL_SPECIMEN_HEIGHT,
+  GLASS_DATE_FIELD_SPECIMEN_HEIGHT,
+  GLASS_PANEL_HOST_SPECIMEN_HEIGHT,
+  GLASS_SEARCH_FIELD_SPECIMEN_HEIGHT,
+  GLASS_TIME_PICKER_SPECIMEN_HEIGHT,
+  GlassColorPickerSpecimen,
+  GlassColorWellSpecimen,
+  GlassDateFieldSpecimen,
+  GlassPanelHostSpecimen,
+  GlassSearchFieldSpecimen,
+  GlassTimePickerSpecimen,
+} from './specimens/PickerSpecimens';
+import {
+  GLASS_LIST_ROW_SPECIMEN_HEIGHT,
+  GLASS_LIST_SECTION_SPECIMEN_HEIGHT,
+  GLASS_REFRESH_SCROLL_SPECIMEN_HEIGHT,
+  GLASS_SWIPE_ROW_SPECIMEN_HEIGHT,
+  GlassListRowSpecimen,
+  GlassListSectionSpecimen,
+  GlassRefreshScrollSpecimen,
+  GlassSwipeRowSpecimen,
+} from './specimens/ListSpecimens';
+import {
   GLASS_FOCUS_RING_SPECIMEN_HEIGHT,
   GLASS_PAGER_SPECIMEN_HEIGHT,
   GLASS_TAB_BAR_SPECIMEN_HEIGHT,
@@ -441,6 +465,41 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
       <GlassMenuButtonSpecimen />;
     },
   },
+  GlassTimePicker: {
+    height: GLASS_TIME_PICKER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassTimePickerSpecimen />;
+    },
+  },
+  GlassDateField: {
+    height: GLASS_DATE_FIELD_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassDateFieldSpecimen />;
+    },
+  },
+  GlassColorPicker: {
+    height: GLASS_COLOR_PICKER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassColorPickerSpecimen />;
+    },
+  },
+  GlassColorWell: {
+    height: GLASS_COLOR_WELL_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassColorWellSpecimen />;
+    },
+  },
+  GlassSearchField: {
+    height: GLASS_SEARCH_FIELD_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassSearchFieldSpecimen />;
+    },
+  },
   GlassCalendar: {
     height: GLASS_CALENDAR_SPECIMEN_HEIGHT,
     onWallpaper: false,
@@ -525,6 +584,27 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
       <GlassMenuRowSpecimen />;
     },
   },
+  GlassListRow: {
+    height: GLASS_LIST_ROW_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassListRowSpecimen />;
+    },
+  },
+  GlassListSection: {
+    height: GLASS_LIST_SECTION_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassListSectionSpecimen />;
+    },
+  },
+  GlassSwipeRow: {
+    height: GLASS_SWIPE_ROW_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassSwipeRowSpecimen />;
+    },
+  },
   GlassTable: {
     height: GLASS_TABLE_SPECIMEN_HEIGHT,
     onWallpaper: false,
@@ -600,6 +680,20 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <GlassMenuHostSpecimen />;
+    },
+  },
+  GlassPanelHost: {
+    height: GLASS_PANEL_HOST_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassPanelHostSpecimen />;
+    },
+  },
+  GlassRefreshScroll: {
+    height: GLASS_REFRESH_SCROLL_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassRefreshScrollSpecimen />;
     },
   },
   GlassSelectHost: {

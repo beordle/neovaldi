@@ -18,8 +18,8 @@ const { type } = GLASS_METRICS;
 const ROW_STEP = GLASS_METRICS.space(8);
 /** Height of the band the chosen row stands in. */
 const BAND_HEIGHT = GLASS_METRICS.height.compact;
-/** The chosen row and one on either side. */
-const HEIGHT = ROW_STEP * 3;
+/** The chosen row and one on either side: how high every wheel is. */
+export const WHEEL_PICKER_HEIGHT = ROW_STEP * 3;
 /** How far past its first or last row the wheel is pulled, in rows. */
 const MAX_OVERPULL = 0.6;
 
@@ -48,7 +48,7 @@ interface GlassWheelPickerState {
  *
  * It lies along the direction a page scrolls in. At its first row it leaves a drag down to the
  * page, and at its last a drag up. Every option is an element of its own, so it suits a list of
- * a dozen or so; a longer one belongs in a `GlassSelect`.
+ * tens, as the minutes of an hour are; a longer one belongs in a `GlassSelect`.
  */
 export class GlassWheelPicker extends StatefulComponent<GlassWheelPickerViewModel, GlassWheelPickerState> {
   state: GlassWheelPickerState = {};
@@ -119,7 +119,7 @@ export class GlassWheelPicker extends StatefulComponent<GlassWheelPickerViewMode
     <view
       ref={this.keys}
       width="100%"
-      height={HEIGHT}
+      height={WHEEL_PICKER_HEIGHT}
       opacity={disabled ? theme.disabledOpacity : undefined}
       touchEnabled={!disabled}
       accessibilityCategory="input"
@@ -132,7 +132,7 @@ export class GlassWheelPicker extends StatefulComponent<GlassWheelPickerViewMode
       <GlassPlatter
         position="absolute"
         left={0}
-        top={(HEIGHT - BAND_HEIGHT) / 2}
+        top={(WHEEL_PICKER_HEIGHT - BAND_HEIGHT) / 2}
         width="100%"
         height={BAND_HEIGHT}
         borderRadius={pillRadius(BAND_HEIGHT)}
