@@ -733,10 +733,10 @@ private readonly selectStore = new GlassSelectStore();
 
 ### `GlassSwipeRow`、`GlassSwipeRowViewModel`、`GlassSwipeSide`
 
-包着一行内容，横向滑开，露出旁边的操作。字段：`leading` / `trailing`（`GlassAction[]`，靠边的在前）、`fullSwipe`（滑过大半行直接执行靠边的那个；不能撤销的操作不要开）、`revealed`（哪一侧开着，`GlassSwipeSide`：`leading` 或 `trailing`）、`onReveal(side)`、`enabled`、`theme`。
+包着一行内容，横向滑开，露出旁边的操作。字段：`leading` / `trailing`（`GlassAction[]`，靠边的在前）、`fullSwipe`（滑过大半行直接执行靠边的那个；不能撤销的操作不要开）、`revealed`（哪一侧开着，`GlassSwipeSide`：`leading` 或 `trailing`）、`onReveal(side)`、`closeLabel`（必填：开着时内容整个是一颗关上它的按钮，读屏这样叫它）、`enabled`、`theme`。
 
 ```tsx
-<GlassSwipeRow trailing={[{ title: '归档', icon: 'archive', role: 'destructive', onTap: this.onArchive }]} fullSwipe={true}>
+<GlassSwipeRow trailing={[{ title: '归档', icon: 'archive', role: 'destructive', onTap: this.onArchive }]} fullSwipe={true} closeLabel="关闭操作">
   <GlassListRow title="周报" icon="mail" />
 </GlassSwipeRow>;
 ```

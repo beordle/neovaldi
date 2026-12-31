@@ -35,6 +35,11 @@ export interface GlassSwipeRowViewModel {
   revealed?: GlassSwipeSide;
   /** Called with the side that comes to show its actions, or with undefined as the row closes. */
   onReveal?: (side: GlassSwipeSide | undefined) => void;
+  /**
+   * What a screen reader calls the content while the row is open: it is one button then, which
+   * closes the row, and what is in it is out of reach.
+   */
+  closeLabel: string;
   /** False leaves the row where it is, closed. Its content is the owner's to take out of use. Defaults to true. */
   enabled?: boolean;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
@@ -210,7 +215,17 @@ export class GlassSwipeRow extends StatefulComponent<GlassSwipeRowViewModel, Gla
         <slot />
         {offset !== 0 && this.side !== undefined ? (
           // Over the content, so that a tap on it closes the row and does nothing else.
-          <view key="cover" position="absolute" left={0} top={0} width="100%" height="100%" accessibilityNavigation="ignored" onTap={this.close} />
+          <view
+            key="cover"
+            position="absolute"
+            left={0}
+            top={0}
+            width="100%"
+            height="100%"
+            accessibilityCategory="button"
+            accessibilityLabel={this.viewModel.closeLabel}
+            onTap={this.close}
+          />
         ) : undefined}
       </view>
     </view>;

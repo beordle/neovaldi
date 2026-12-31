@@ -377,13 +377,25 @@ export class GlassColorPicker extends StatefulComponent<GlassColorPickerViewMode
   }
 }
 
-/** The cells of the grid. A component of its own with nothing to follow, so they are rendered once. */
+/**
+ * The cells of the grid. A component of its own with nothing to follow, so they are rendered once.
+ * Each reaches on under the ones after it: cells that only met would show what is behind them
+ * along an edge that falls between two pixels.
+ */
 class GlassColorGrid extends Component {
   onRender(): void {
     COLOR_GRID.forEach((row, index) => {
-      <layout key={`row${index}`} flexDirection="row" width="100%" flexGrow={1} flexShrink={1} flexBasis={0}>
+      <layout key={`row${index}`} position="absolute" left={0} right={0} top={`${(index * 100) / COLOR_GRID_ROWS}%`} bottom={0}>
         {row.forEach((color, column) => {
-          <view key={`${column}`} height="100%" flexGrow={1} flexShrink={1} flexBasis={0} backgroundColor={color} />;
+          <view
+            key={`${column}`}
+            position="absolute"
+            left={`${(column * 100) / COLOR_GRID_COLUMNS}%`}
+            right={0}
+            top={0}
+            bottom={0}
+            backgroundColor={color}
+          />;
         })}
       </layout>;
     });

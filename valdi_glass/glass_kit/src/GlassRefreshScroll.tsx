@@ -148,6 +148,8 @@ class GlassRefreshMark extends Component<GlassRefreshMarkViewModel> {
       bottom={0}
       width="100%"
       height={INDICATOR_HEIGHT}
+      // Over the top of the content, where the scroll takes nothing to be in sight.
+      limitToViewport={false}
       justifyContent="center"
       alignItems="center"
       touchEnabled={false}

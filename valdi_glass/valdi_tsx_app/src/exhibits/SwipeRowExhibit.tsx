@@ -85,7 +85,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
         accessibilityNavigation={archived ? 'ignored' : undefined}
       >
         <view width="100%" height="100%" borderRadius={radius.card} slowClipping={true}>
-          <GlassSwipeRow trailing={actions} fullSwipe={true} revealed={revealed} onReveal={this.onReveal}>
+          <GlassSwipeRow trailing={actions} fullSwipe={true} revealed={revealed} onReveal={this.onReveal} closeLabel="收起">
             <GlassListRow
               title={pinned ? '已置顶 · 列表行' : 'GlassSwipeRow 列表行'}
               subtitle="向左滑动露出操作，滑到底直接归档"

@@ -116,14 +116,14 @@ export class GlassSwipeRowSpecimen extends StatefulComponent<{}, SwipeRowSpecime
     const { revealed, last } = this.state;
     <SpecimenRow height={double}>
       <SpecimenCase caption={`两侧都有 · fullSwipe · 上一个：${last}`} height={double} last={true}>
-        <GlassSwipeRow leading={this.leading} trailing={this.trailing} fullSwipe={true}>
+        <GlassSwipeRow leading={this.leading} trailing={this.trailing} fullSwipe={true} closeLabel="关闭">
           <GlassListRow title="左右都能滑" subtitle="滑到底直接执行" icon="mail" />
         </GlassSwipeRow>
       </SpecimenCase>
     </SpecimenRow>;
     <SpecimenRow height={double} last={true}>
       <SpecimenCase caption={`revealed=${revealed ?? 'undefined'}`} height={double} last={true}>
-        <GlassSwipeRow trailing={this.trailing} revealed={revealed} onReveal={this.onReveal}>
+        <GlassSwipeRow trailing={this.trailing} revealed={revealed} onReveal={this.onReveal} closeLabel="关闭">
           <GlassListRow title="按钮也能打开" subtitle="同时只有一行开着" icon="folder">
             <GlassPillButton label={revealed === undefined ? '操作' : '关闭'} onTap={this.onToggle} />
           </GlassListRow>
@@ -169,7 +169,7 @@ export class GlassRefreshScrollSpecimen extends StatefulComponent<{}, { refreshi
       </SpecimenCase>
     </SpecimenRow>;
     <layout flexDirection="row" height={height.pill}>
-      <GlassPillButton label="刷新" icon="refresh" onTap={this.onRefresh} />
+      <GlassPillButton label="刷新" icon="refresh" accessibilityLabel="目录样品：刷新" onTap={this.onRefresh} />
     </layout>;
   }
 }
