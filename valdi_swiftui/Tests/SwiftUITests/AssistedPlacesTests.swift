@@ -253,4 +253,22 @@ import Testing
         func filters(_ isInverted: Bool) -> Int { english { Page(isInverted: isInverted) }.all.count { $0.attributes["colorMatrix"] != nil } }
         #expect(filters(true) == 1 && filters(false) == 0)
     }
+    @Observable final class RotorRows { var ids = [6, 8] }
+    /// Who goes somewhere else no longer waits for a place that was not there.
+    @Test func aPlaceThatComesTooLateTakesNobodyThere() {
+        struct Page: View {
+            let model: RotorRows
+            var body: some View { VStack { ForEach(model.ids, id: \.self) { Text(verbatim: "row \($0)") } }.accessibilityElement(children: .contain).accessibilityLabel("rows").accessibilityRotor("All") { AccessibilityRotorEntry("seven", id: 7) } }
+        }
+        for goesOn in [true, false] {
+            let model = RotorRows(), screen = english { Page(model: model) }
+            screen.session.focus(on: element(screen, "row 8"))
+            #expect(act(screen, "rows", 0))
+            screen.settle()
+            if goesOn { screen.session.focus(on: element(screen, "row 6")); screen.session.update() }
+            model.ids = [6, 7, 8]
+            screen.session.update(); screen.settle()
+            #expect(said(screen, "row 7").contains("arrival") == !goesOn)
+        }
+    }
 }

@@ -213,24 +213,27 @@ struct SpokenLink {
     private var last = 0
     /// Whether the page was told where that is.
     private var isFound = false
+    /// Whether all was done to bring it in sight. Whoever goes elsewhere from then on no longer waits for it.
+    private var isAsked = false
     /// The scroll views of the window, as they were laid out last.
     var scrolls: [ScrollReader.Entry] = []
 
     /// Takes it there, once the views show what `prepare` changed. Of what is not made yet, a scroll view may know where it will be.
     func go(to place: Place, _ range: Range<Int>?, _ graph: ViewGraph) {
         last += 1
-        (now, isFound) = (Goal(number: last, place: place, range: range), false)
+        (now, isFound, isAsked) = (Goal(number: last, place: place, range: range), false, false)
         graph.invalidateLayout()
         graph.afterUpdate { [weak self] in
             guard let self, now?.place == place else { return }
             let id: AnyHashable = if case .identity(let id) = place { id } else { AnyHashable(place) }
+            isAsked = true
             _ = scrolls.contains { $0.scroll?.scroll(to: id, nil) == true }
         }
         graph.backend.requestUpdate()
     }
     func found() { isFound = true }
     /// The user is somewhere now: there, or where they went from there. What is heard before the page knew of the place is of the one before.
-    func arrive() { if isFound { now = nil } }
+    func arrive() { if isFound || isAsked { now = nil } }
 }
 extension ModifierItem {
     /// Has the first thing in what was just drawn taken for the goal, if that is this place.

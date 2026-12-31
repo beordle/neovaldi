@@ -95,6 +95,9 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     /// And one that grew out of a view.
     private var pull: ZoomPull?
     private var finger = PageDrag()
+    /// The page that lies in front: what a finger does to it is not done to the next.
+    private weak var front: AnyObject?
+    private var isMirrored = false
     private var extent = CGSize.zero
     private var width: CGFloat { extent.width }
 
@@ -239,7 +242,10 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         // On glass no page covers another: the one below fades away instead.
         let isOnGlass = node.environment.isInGlassColumn
         if let lastCount, lastCount != pages.count, graph.animateUnlessSet(lastCount < pages.count ? animation(pages.last) : lastAnimation) { graph.layOutAgain() }
-        if lastCount != pages.count {
+        isMirrored = pass.window.isMirrored
+        let front: AnyObject = pages[pages.count - 1].node ?? pages[pages.count - 1].item
+        if lastCount != pages.count || self.front !== front {
+            self.front = front
             (drag, pull) = (nil, nil)
             finger.stop()
         }
@@ -326,7 +332,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     /// The page follows a finger that moves to the right, wherever it lies on it.
     private func swipe(_ event: ElementEvent) {
         if case .zoom = transition(known?.pages.last) {
-            let (next, ends, goes) = ZoomPull.after(event, pull, &finger, extent)
+            let (next, ends, goes) = ZoomPull.after(event, pull, &finger, extent, isMirrored: isMirrored)
             guard next != pull else { return }
             pull = next
             // It goes from where it was drawn last: where the finger has let go of it.

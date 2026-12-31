@@ -347,9 +347,9 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
             }
             switch arrival {
             case .zoom(let key):
-                let size = window.size
+                let size = window.size, isMirrored = pass.window.isMirrored
                 pass.addZoomed(self, window, key, zoomPull, handlers: ["onTap": { _ in }, "onDrag": { [unowned self] event in
-                    let (next, ends, goes) = ZoomPull.after(event, zoomPull, &zoomDrag, size)
+                    let (next, ends, goes) = ZoomPull.after(event, zoomPull, &zoomDrag, size, isMirrored: isMirrored)
                     guard next != zoomPull else { return }
                     zoomPull = next
                     // Back again, unless it goes: it may ask first.

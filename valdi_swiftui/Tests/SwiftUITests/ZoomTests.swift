@@ -102,7 +102,7 @@ import Testing
         screen.settle()
         func drag(_ state: Int, _ x: Double, _ y: Double) {
             let element = screen.all.last { $0.attributes["onDrag"] != nil }!
-            screen.session.event(element: element.id, name: "onDrag", arguments: "[{\"state\":\(state),\"deltaX\":\(x),\"deltaY\":\(y),\"velocityX\":0,\"velocityY\":0}]")
+            screen.session.event(element: element.id, name: "onDrag", arguments: "[{\"state\":\(state),\"deltaX\":\(x),\"deltaY\":\(y),\"x\":\(200 + x),\"y\":\(400 + y),\"absoluteX\":\(200 + x),\"absoluteY\":\(400 + y),\"velocityX\":0,\"velocityY\":0}]")
             screen.session.update()
         }
         // The engine counts from where it knew of the drag: its first event is of no way.
@@ -165,5 +165,102 @@ import Testing
         words.word = "two"
         screen.session.update()
         #expect(screen.texts.contains("two") && !screen.texts.contains("one"))
+    }
+    @Observable final class Places { var ids = [1, 2, 3]; var path: [Int] = []; var tab = 0; var isCovered = false; var direction = LayoutDirection.leftToRight }
+    struct Grid: View {
+        let places: Places
+        @Namespace private var space
+        var body: some View {
+            NavigationStack(path: Binding(get: { places.path }, set: { places.path = $0 })) {
+                // By their places, so that a card is another one when one before it goes.
+                VStack(alignment: .leading, spacing: 0) { ForEach(places.ids.indices, id: \.self) { Color.red.frame(width: 100, height: 50).matchedTransitionSource(id: places.ids[$0], in: space) } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).toolbar(.hidden)
+                    .navigationDestination(for: Int.self) { id in Text("page \(id)").navigationTransition(.zoom(sourceID: id, in: space)) }
+            }.environment(\.layoutDirection, places.direction)
+        }
+    }
+    private func large(_ screen: Screen) -> RecordingBackend.Node? { screen.backend.root!.all.first { $0.attributes["slowClipping"] as? Bool == true && $0.children.count > 0 } }
+    /// The view in a place may be called otherwise than before; then what grew out of the one it was has no way back into it.
+    @Test func aSourceHasOnlyTheNameThatItHasNow() throws {
+        for (ids, frame) in [([2, 3], nil), ([3, 2, 1], CGRect(x: 0, y: 100, width: 100, height: 50)), ([4, 1, 2], CGRect(x: 0, y: 50, width: 100, height: 50)), ([], nil)] as [([Int], CGRect?)] {
+            let places = Places(), screen = Screen(Self.phone) { Grid(places: places) }
+            withAnimation { places.path = [1] }
+            screen.session.update(); screen.settle()
+            places.ids = ids
+            screen.session.update(); screen.settle()
+            withAnimation { places.path = [] }
+            screen.session.update()
+            let shape = try #require(large(screen))
+            if let frame { #expect(shape.frame == frame && shape.attributes["opacity"] as? Double ?? 1 != 0, "\(ids)") } else { #expect(shape.frame.size == Self.phone && shape.number("opacity") == 0, "\(ids)") }
+        }
+    }
+    /// A view on a tab that is away is not where it was drawn last.
+    @Test func nothingGoesBackIntoWhatNobodySees() throws {
+        struct Page: View {
+            let places: Places
+            @Namespace private var space
+            var body: some View {
+                TabView(selection: Binding(get: { places.tab }, set: { places.tab = $0 })) {
+                    Tab("a", systemImage: "star", value: 0) { Color.red.frame(width: 100, height: 50).matchedTransitionSource(id: 1, in: space) }
+                    Tab("b", systemImage: "star", value: 1) { Text("other") }
+                }.fullScreenCover(isPresented: Binding(get: { places.isCovered }, set: { places.isCovered = $0 })) { Text("cover").navigationTransition(.zoom(sourceID: 1, in: space)) }
+            }
+        }
+        for tab in [0, 1] {
+            let places = Places(), screen = Screen(Self.phone) { Page(places: places) }, card = screen.boxes(.red)[0]
+            withAnimation { places.isCovered = true }
+            screen.session.update(); screen.settle()
+            places.tab = tab
+            screen.session.update(); screen.settle()
+            withAnimation { places.isCovered = false }
+            screen.session.update()
+            let shape = try #require(large(screen))
+            if tab == 0 { #expect(shape.frame == card) } else { #expect(shape.frame.size == Self.phone && shape.number("opacity") == 0) }
+        }
+    }
+    private func drag(_ screen: Screen, _ state: Int, from start: CGPoint, _ x: Double, _ y: Double = 0, isMirrored: Bool = false) {
+        let element = screen.all.last { $0.attributes["onDrag"] != nil }!, at = CGPoint(x: start.x + (isMirrored ? -x : x), y: start.y + y)
+        screen.session.event(element: element.id, name: "onDrag",
+                             arguments: "[{\"state\":\(state),\"deltaX\":\(x),\"deltaY\":\(y),\"x\":\(at.x),\"y\":\(at.y),\"absoluteX\":\(at.x),\"absoluteY\":\(at.y),\"velocityX\":0,\"velocityY\":0}]")
+        screen.session.update()
+    }
+    /// The page gets smaller, and the finger stays on the place that it took hold of: else it would slip off the page near an edge.
+    @Test func theFingerKeepsThePlaceThatItTouched() throws {
+        for isMirrored in [false, true] {
+            for x in [4.0, 100, 200, 396] {
+                let places = Places()
+                places.direction = isMirrored ? .rightToLeft : .leftToRight
+                let screen = Screen(Self.phone) { Grid(places: places) }
+                withAnimation { places.path = [2] }
+                screen.session.update(); screen.settle()
+                for (index, way) in [0.0, 20, 150, 300].enumerated() {
+                    drag(screen, index == 0 ? 0 : 1, from: CGPoint(x: x, y: 500), way, way / 10, isMirrored: isMirrored)
+                    guard way > 0 else { continue }
+                    let shape = try #require(large(screen)), scale = shape.number("scaleX"), side = isMirrored ? -1.0 : 1
+                    // The engine turns the way to the side with the language.
+                    let there = 200 + (x - 200) * scale + shape.number("translationX") * side, below = 400 + 100 * scale + shape.number("translationY")
+                    #expect(abs(there - (x + side * way)) < 0.01 && abs(below - (500 + way / 10)) < 0.01 && scale < 1, "from \(x) by \(way), mirrored \(isMirrored)")
+                }
+                drag(screen, 2, from: CGPoint(x: x, y: 500), 300, 30, isMirrored: isMirrored)
+                #expect(places.path == [])
+            }
+        }
+    }
+    /// What a finger did to a page is not done to the one that takes its place.
+    @Test func aPullEndsWithItsPage() {
+        for next in [[2], [1, 2], [3], []] {
+            let places = Places(), screen = Screen(Self.phone) { Grid(places: places) }
+            withAnimation { places.path = [1] }
+            screen.session.update(); screen.settle()
+            for (state, way) in [(0, 0.0), (1, 200)] { drag(screen, state, from: CGPoint(x: 100, y: 400), way) }
+            #expect(large(screen)?.number("translationX") != 0)
+            places.path = next
+            screen.session.update(); screen.settle()
+            #expect(!screen.all.contains { $0.number("translationX") > 1 }, "\(next)")
+            guard !next.isEmpty else { continue }
+            drag(screen, 2, from: CGPoint(x: 100, y: 400), 200)
+            screen.settle()
+            #expect(places.path == next)
+        }
     }
 }

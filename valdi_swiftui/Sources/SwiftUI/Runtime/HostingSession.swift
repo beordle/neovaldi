@@ -37,6 +37,7 @@ import Foundation
     /// The views go with their window: their tasks end, and what they said to each other holds none of them.
     isolated deinit {
         root.unmount()
+        graph.ghosts.close()
         PastValues.isShown(in: graph)
     }
 

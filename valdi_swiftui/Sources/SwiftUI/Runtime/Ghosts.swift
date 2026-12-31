@@ -98,6 +98,12 @@ import Foundation
         defer { arrivals = [] }
         return arrivals
     }
+    /// The window is gone, and with it what was on its way out: no animation will ever end that.
+    func close() {
+        let going = all
+        (all, arrivals, departures, mayLeave, couldLeave, last) = ([], [], [], [:], [:], nil)
+        for ghost in going { ghost.node.unmount() }
+    }
     func end(_ ghost: Ghost) {
         guard !ghost.isOver else { return }
         ghost.isOver = true
@@ -437,7 +443,7 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         let stands = stands(of: node)
         guard stands.isEmpty else { return leave(node, Ghost(node, key: slot.key, slot.places, stands: stands, outer, graph.transactionNumber) { [weak self] ghost in self?.ghosts.removeAll { $0 === ghost } }) }
         weak var going: Ghost?
-        let end = AnimationCompletion(.removed) { [ghosts = graph.ghosts] in going.map(ghosts.end) }
+        let end = AnimationCompletion(.removed) { [weak ghosts = graph.ghosts] in if let going { ghosts?.end(going) } }
         graph.wait(for: [end])
         func awaited(_ transaction: Transaction) -> Transaction {
             var transaction = transaction

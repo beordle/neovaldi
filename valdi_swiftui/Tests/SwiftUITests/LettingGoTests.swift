@@ -117,4 +117,25 @@ import Testing
         #expect(session == nil)
         #expect(alive.count == 0)
     }
+    /// It is closed while what was on it is on its way out or in: nothing will ever end that way.
+    @Test(arguments: Way.allCases, [0.0, 0.05]) func aSessionEndsInTheMiddleOfAnAnimation(_ way: Way, after: Double) async {
+        for leaves in [true, false] {
+            let alive = Alive()
+            weak var session: HostingSession?
+            do {
+                let shown = Shown()
+                let screen = Screen(CGSize(width: 390, height: 844)) { Page(way: way, shown: shown, alive: alive) }
+                if leaves {
+                    shown.isShown = true
+                    screen.session.update(); screen.settle()
+                }
+                withAnimation(.linear(duration: 1)) { shown.isShown = !leaves }
+                screen.session.update()
+                if after > 0 { screen.pass(after) }
+                session = screen.session
+            }
+            for _ in 0..<5 { await Task.yield() }
+            #expect(session == nil && alive.count == 0, "\(way), leaves \(leaves)")
+        }
+    }
 }

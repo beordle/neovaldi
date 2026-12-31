@@ -105,10 +105,14 @@ struct ZoomSourceModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { ZoomSourceItem(self, inner, node) }
 }
 @MainActor private final class ZoomSourceItem: ModifierItem<ZoomSourceModifier> {
+    /// By which name it is known. The view in its place may have got another one.
+    private var key: MatchKey?
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         var look = modifier.look
         if modifier.isCapsule { look.corner = min(frame.width, frame.height) / 2 }
-        graph.zooms.put(modifier.key, self, pass.place(of: frame), look, node.environment)
+        if let key, key != modifier.key { graph.zooms.leave(key, self) }
+        key = modifier.key
+        graph.zooms.put(modifier.key, self, of: node, pass.place(of: frame), look)
         // Out of sight while something has grown out of it: that has taken it along. It goes once that covers it, and is back at once, below what comes back to it.
         let isAway = graph.zooms.isOpen(modifier.key), outer = pass.transaction
         if pass.transaction.animation != nil { pass.transaction.animation = isAway ? ZoomFlight.leave : nil }
@@ -120,6 +124,6 @@ struct ZoomSourceModifier: PrimitiveModifier {
     }
     override func unmount() {
         super.unmount()
-        graph.zooms.leave(modifier.key, self)
+        if let key { graph.zooms.leave(key, self) }
     }
 }

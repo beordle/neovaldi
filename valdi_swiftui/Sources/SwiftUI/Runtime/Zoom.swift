@@ -3,16 +3,19 @@ import Foundation
 /// The views that pages grow out of, and which of them have one now.
 @MainActor final class ZoomSources {
     struct Source { let place: WindowPlace; let look: _MatchedTransitionSourceLook; let environment: EnvironmentValues }
-    private var sources: [MatchKey: (item: ObjectIdentifier, source: Source)] = [:]
+    /// Where each was drawn last, and by which node: it may be on a page or a tab that is away since.
+    private struct Entry { let item: ObjectIdentifier; weak var node: _ViewNode?; let source: Source }
+    private var sources: [MatchKey: Entry] = [:]
     private var opened: [ObjectIdentifier: Set<MatchKey>] = [:]
 
-    func put(_ key: MatchKey, _ item: LayoutItem, _ place: WindowPlace, _ look: _MatchedTransitionSourceLook, _ environment: EnvironmentValues) {
-        sources[key] = (ObjectIdentifier(item), Source(place: place, look: look, environment: environment))
+    func put(_ key: MatchKey, _ item: LayoutItem, of node: _ViewNode, _ place: WindowPlace, _ look: _MatchedTransitionSourceLook) {
+        sources[key] = Entry(item: ObjectIdentifier(item), node: node, source: Source(place: place, look: look, environment: node.environment))
     }
     func leave(_ key: MatchKey, _ item: LayoutItem) { if sources[key]?.item == ObjectIdentifier(item) { sources[key] = nil } }
-    /// Nil for one that is not there, or that nobody sees: scrolled away.
+    /// Nil for one that is not there, or that nobody would see if what grew out of it were gone: scrolled away, or on a tab that is away.
     func source(_ key: MatchKey) -> Source? {
-        guard let source = sources[key]?.source else { return nil }
+        guard let entry = sources[key], entry.node?.isInPlace == true else { return nil }
+        let source = entry.source
         let frame = source.place.now.frame
         return frame.width > 0 && frame.height > 0 && source.place.isShown(at: CGPoint(x: frame.midX, y: frame.midY)) ? source : nil
     }
@@ -51,17 +54,25 @@ struct ZoomFlight {
         content = ["scaleX": .number(scale), "scaleY": .number(scale), "translationX": .number((window.isMirrored ? -1 : 1) * Double(there.width - frame.width) / 2), "translationY": .number((scale - 1) * Double(frame.height) / 2)]
     }
 }
-/// How a finger pulls it away: it follows, and gets smaller the farther it is.
+/// How a finger pulls it away: it gets smaller the farther it is, and the finger stays on the place of it that it touched.
 struct ZoomPull: Equatable {
     var way = CGSize.zero
+    /// Where it was touched, from its middle.
+    var touched = CGSize.zero
     func attributes(_ size: CGSize) -> [String: AttributeValue] {
         let far = hypot(way.width, way.height), scale = Double(max(1 - far / max(size.width + size.height, 1), 0.5))
-        return ["translationX": .number(Double(way.width)), "translationY": .number(Double(way.height)), "scaleX": .number(scale), "scaleY": .number(scale), "borderRadius": .number(Double(min(far, 40)))]
+        // It is made smaller around its middle.
+        return ["translationX": .number(Double(way.width) + (1 - scale) * Double(touched.width)), "translationY": .number(Double(way.height) + (1 - scale) * Double(touched.height)), "scaleX": .number(scale), "scaleY": .number(scale), "borderRadius": .number(Double(min(far, 40)))]
     }
     /// What becomes of a pull with this event: nothing, before it is one to the right or down; and at its end whether it goes on.
-    @MainActor static func after(_ event: ElementEvent, _ pull: ZoomPull?, _ drag: inout PageDrag, _ size: CGSize) -> (pull: ZoomPull?, ends: Bool, goes: Bool) {
+    @MainActor static func after(_ event: ElementEvent, _ pull: ZoomPull?, _ drag: inout PageDrag, _ size: CGSize, isMirrored: Bool) -> (pull: ZoomPull?, ends: Bool, goes: Bool) {
         guard let way = drag.follow(event, isWanted: { max($0, $1) >= max(-$0, -$1) }) else { return (pull, false, false) }
-        if event.state != 2 { return (ZoomPull(way: CGSize(width: way.x, height: way.y)), false, false) }
+        if event.state != 2 {
+            // The way is counted as the language is read, and the place in the window from the left.
+            let origin = event.place.origin, side: CGFloat = isMirrored ? -1 : 1
+            let touched = pull?.touched ?? CGSize(width: side * (event.number("absoluteX") - origin.x - size.width / 2) - way.x, height: event.number("absoluteY") - origin.y - size.height / 2 - way.y)
+            return (ZoomPull(way: CGSize(width: way.x, height: way.y), touched: touched), false, false)
+        }
         return (nil, true, way.endX > size.width / 3 || way.endY > size.height / 4)
     }
 }
