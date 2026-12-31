@@ -321,6 +321,10 @@ TEST_F(HoverDispatcherTest, releasesListenerOfLayerFreedWhileHovered) {
 
     child->removeFromParent();
     child = nullptr;
+#ifdef SNAP_DRAWING_BACKEND_GLASS
+    // The root holds a layer that has left until the next frame, in case it is only being moved (Layer::removeFromParent).
+    settle();
+#endif
     ASSERT_EQ(1, token.use_count());
 }
 
