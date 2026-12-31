@@ -686,6 +686,7 @@ interface ViewAttributes {
    * Use `"linear-gradient(color1, color2, color3...)"` to set a gradient with evenly-spaced stops.
    * Use `"linear-gradient(color1 stop1, color2 stop2, color3 stop3...)"` to set a color with custom stops.
    * Colors are mixed as CSS mixes them, by their opacity and in sRGB; begin with `in oklab` for a mix that looks even: `"linear-gradient(45deg in oklab, color1, color2)"`.
+   * The web and SnapDrawing know color spaces; the native views of iOS and Android mix as they do without one.
    */
   background?: string;
 
@@ -1731,6 +1732,7 @@ export interface CommonTextAttributes {
    * Use `"linear-gradient(color1, color2, color3...)"` to set a gradient with evenly-spaced stops.
    * Use `"linear-gradient(color1 stop1, color2 stop2, color3 stop3...)"` to set a color with custom stops.
    * Colors are mixed as CSS mixes them, by their opacity and in sRGB; begin with `in oklab` for a mix that looks even: `"linear-gradient(45deg in oklab, color1, color2)"`.
+   * The web and SnapDrawing know color spaces; the native views of iOS and Android mix as they do without one.
    */
   textGradient?: string;
 
