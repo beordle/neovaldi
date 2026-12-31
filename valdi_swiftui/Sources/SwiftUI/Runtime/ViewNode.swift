@@ -404,6 +404,12 @@ final class CompositeNode<V: View>: _TypedNode<V> {
         PendingChanges.beginMoment()
         didChange(transaction)
     }
+    /// A view of UIKit is another by now. If that was done in an animation, it gets there with it.
+    func liveLayoutChanged() {
+        let transaction = Transaction.current
+        changes.addLiveLayout(transaction, at: PendingChanges.moment)
+        didChange(transaction)
+    }
     private func didChange(_ transaction: Transaction) {
         PastValues.wait(for: self)
         wait(for: transaction.completions)
@@ -495,7 +501,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
             guard let next = changes.takeFirst() else { return false }
             step = next
             hasChange = true
-            if next.movesLayout { invalidateLayout() }
+            if next.movesLayout || next.movesLiveLayout { invalidateLayout() }
         }
         lastMoment = step!.moment
         Self.shownMoment = lastMoment

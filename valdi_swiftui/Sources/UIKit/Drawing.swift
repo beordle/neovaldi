@@ -2,6 +2,7 @@ import CoreGraphics
 
 /// The system's font in a size and a weight.
 open class UIFont: NSObject, @unchecked Sendable {
+    private let mark = AttributeMark()
     public struct Weight: Hashable, Sendable, RawRepresentable {
         public var rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
@@ -28,7 +29,12 @@ open class UIFont: NSObject, @unchecked Sendable {
     public enum _Kind: Sendable { case plain, italic, monospaced, monospacedDigit }
     public let pointSize: CGFloat
     public let _weight: Weight, _kind: _Kind
-    init(size: CGFloat, weight: Weight, kind: _Kind = .plain) { (pointSize, _weight, _kind) = (size, weight, kind) }
+    /// What it is for, if it was asked for by that: its size is the user's.
+    public let _textStyle: TextStyle?
+    /// What its glyphs are changed by. Only who asks for their outlines sees it.
+    public let _matrix: CGAffineTransform
+    init(size: CGFloat, weight: Weight, kind: _Kind = .plain, style: TextStyle? = nil) { (pointSize, _weight, _kind, _textStyle, _matrix) = (size, weight, kind, style, .identity) }
+    public init(_size: CGFloat, weight: Weight, kind: _Kind, matrix: CGAffineTransform) { (pointSize, _weight, _kind, _textStyle, _matrix) = (_size, weight, kind, nil, matrix) }
     /// Those of the system, by the names that iOS has for them. The engine has no others, and so no other name gives a font.
     public convenience init?(name fontName: String, size fontSize: CGFloat) {
         guard let (weight, kind) = Self.names[fontName] else { return nil }
@@ -57,16 +63,21 @@ open class UIFont: NSObject, @unchecked Sendable {
     open class func italicSystemFont(ofSize fontSize: CGFloat) -> UIFont { UIFont(size: fontSize, weight: .regular, kind: .italic) }
     open class func monospacedSystemFont(ofSize fontSize: CGFloat, weight: Weight) -> UIFont { UIFont(size: fontSize, weight: weight, kind: .monospaced) }
     open class func monospacedDigitSystemFont(ofSize fontSize: CGFloat, weight: Weight) -> UIFont { UIFont(size: fontSize, weight: weight, kind: .monospacedDigit) }
-    open class func preferredFont(forTextStyle style: TextStyle) -> UIFont { UIFont(size: TextStyle.sizes[style] ?? 17, weight: style == .headline ? .semibold : .regular) }
-    open override func isEqual(_ object: Any?) -> Bool { (object as? UIFont).map { ($0.pointSize, $0._weight, $0._kind) == (pointSize, _weight, _kind) } ?? false }
+    open class func preferredFont(forTextStyle style: TextStyle) -> UIFont { UIFont(size: TextStyle.sizes[style] ?? 17, weight: style == .headline ? .semibold : .regular, style: style) }
+
+    /// How far the letters of a line, the capitals and the small ones reach above the baseline, and how far below. Of the font that the engine writes English in.
+    open var ascender: CGFloat { pointSize * 0.96875 }
+    open var descender: CGFloat { pointSize * -0.2412109375 }
+    open var capHeight: CGFloat { pointSize * 0.7275390625 }
+    open var xHeight: CGFloat { pointSize * 0.5458984375 }
+    open var lineHeight: CGFloat { ascender - descender }
+    open var leading: CGFloat { 0 }
+
+    open override func isEqual(_ object: Any?) -> Bool { (object as? UIFont).map { ($0.pointSize, $0._weight, $0._kind, $0._matrix) == (pointSize, _weight, _kind, _matrix) } ?? false }
     open override var hash: Int { pointSize.hashValue ^ _weight.hashValue }
 }
 /// The one is the other, as on iOS.
 public typealias CTFont = UIFont
-extension NSAttributedString.Key {
-    public static let font = NSAttributedString.Key("NSFont")
-    public static let foregroundColor = NSAttributedString.Key("NSColor")
-}
 extension NSString {
     /// Draws into the picture that is being made.
     public func draw(at point: CGPoint, withAttributes attrs: [NSAttributedString.Key: Any]? = nil) {

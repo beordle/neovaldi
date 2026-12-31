@@ -29,6 +29,7 @@ import Foundation
         makeRoot = { root().modifier(PageScope()) }
         (shownSizeClass, shownVerticalClass, wasTall) = (sizeClass, verticalSizeClass, isTall)
         tellScreen()
+        UIDisplay._width = { [weak backend] text, font in backend?.measureText(text, font: Font(font).attribute, maxWidth: nil, maxLines: 1, letterSpacing: 0).size.width }
         UIApplication.shared._open = { [weak backend] in backend?.openURL($0) }
         self.root = makeNode(makeRoot(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }

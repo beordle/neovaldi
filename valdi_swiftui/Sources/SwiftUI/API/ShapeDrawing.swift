@@ -3,7 +3,7 @@ import UIKit
 
 /// The pictures that an item shows, each under the name of what it is for.
 @MainActor final class PictureShelf {
-    private var shown: [String: UIImageView] = [:]
+    private var shown: [String: _PixelView] = [:]
     /// Of the paths that are drawn as pixels, which are the same again each time a view is laid out.
     private var paths: [String: (path: Path, color: Color.RGBA, isEvenOdd: Bool, scale: CGFloat, picture: PathPicture)] = [:]
     /// A path as a picture, and where that lies. Nil if it is too large for one.
@@ -16,9 +16,9 @@ import UIKit
     }
     /// The number that the engine knows the picture under.
     func number(_ purpose: String, _ picture: CGImage, shownAs size: CGSize, _ smoothing: CGImage._Smoothing) -> UInt32 {
-        let view = shown[purpose] ?? UIImageView(image: nil)
+        let view = shown[purpose] ?? _PixelView()
         (view.frame.size, view._smoothing) = (size, smoothing)
-        if view.image?.cgImage !== picture { view.image = UIImage(cgImage: picture) }
+        view.image = picture
         if shown[purpose] == nil {
             shown[purpose] = view
             UIDisplay._setShown(view, true)

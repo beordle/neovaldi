@@ -13,13 +13,33 @@ struct TextPiece {
     var underline, strikethrough: Line?
     var background: Color.RGBA?
     var link: URL?
+    /// How the lines are laid out that it is in, if that is said of them and not of the text as a whole.
+    var paragraph: TextParagraph?
 
     /// Whether it looks as another does, whatever it says.
     func isDrawn(as other: TextPiece) -> Bool {
         (font, spacing, baselineOffset, background, link) == (other.font, other.spacing, other.baselineOffset, other.background, other.link)
-            && style == other.style && underline == other.underline && strikethrough == other.strikethrough
+            && style == other.style && underline == other.underline && strikethrough == other.strikethrough && paragraph == other.paragraph
     }
     var string: String { if case .text(let text) = content { text } else { "" } }
+}
+/// How the lines of a paragraph stand: what the first piece of it says, all of it does.
+struct TextParagraph: Equatable {
+    enum Alignment { case left, center, right, justified }
+    var alignment = Alignment.left
+    /// Whether a line may end in the middle of a word.
+    var breaksWords = false
+    var lineSpacing: CGFloat = 0, spacingBefore: CGFloat = 0, spacingAfter: CGFloat = 0
+    /// How far the first line and the others are from the edge where lines begin, and how far from there, or before the other edge if that is not more than 0, they end.
+    var firstIndent: CGFloat = 0, indent: CGFloat = 0, end: CGFloat = 0, isRightToLeft = false
+    /// 0 where nothing is said.
+    var leastHeight: CGFloat = 0, mostHeight: CGFloat = 0, heightFactor: CGFloat = 0
+
+    /// From the left and from the right of a room of that width.
+    func insets(isFirst: Bool, _ width: CGFloat) -> (left: CGFloat, right: CGFloat) {
+        let start = isFirst ? firstIndent : indent, rest = end > 0 ? (width.isFinite ? max(width - end, 0) : 0) : -end
+        return isRightToLeft ? (rest, start) : (start, rest)
+    }
 }
 
 /// What a text comes to in an environment, at a moment.
@@ -38,7 +58,7 @@ struct ResolvedText {
     /// The one way that all of it is drawn, if there is one: then the engine lays it out.
     var isUniform: Bool {
         guard let first = pieces.first else { return true }
-        guard pieces.count == 1, images.isEmpty, first.link == nil, first.background == nil, first.baselineOffset == 0, first.font.width == .standard, first.underline == nil || first.strikethrough == nil else { return false }
+        guard pieces.count == 1, images.isEmpty, first.link == nil, first.paragraph == nil, first.background == nil, first.baselineOffset == 0, first.font.width == .standard, first.underline == nil || first.strikethrough == nil else { return false }
         guard let line = first.underline ?? first.strikethrough else { return true }
         return line.color == nil && line.pattern == .solid
     }
@@ -152,7 +172,7 @@ struct ResolvedText {
         var piece = TextPiece(content: .text(string), font: font(style), style: look)
         // Tracking counts where both are said.
         piece.spacing = style.tracking ?? style.kerning ?? 0
-        piece.baselineOffset = style.baselineOffset ?? 0
+        (piece.baselineOffset, piece.paragraph) = (style.baselineOffset ?? 0, style.paragraph)
         (piece.underline, piece.strikethrough) = (line(style.underline), line(style.strikethrough))
         (piece.background, piece.link) = (style.background?.resolved(in: environment), style.link)
         for (text, isSmall) in Self.split(string, piece.font) {

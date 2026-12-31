@@ -232,6 +232,41 @@ import QuickLook
             }
         }
     }
+    /// Labels, pictures and glass of UIKit, in a stack and between constraints.
+    struct Arranged: UIViewRepresentable {
+        let model: Model
+        func makeUIView(context: Context) -> UIVisualEffectView {
+            let view = UIVisualEffectView(effect: nil), stack = UIStackView()
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            view.contentView.addSubview(stack)
+            NSLayoutConstraint.activate([
+                stack.topAnchor.constraint(equalTo: view.contentView.topAnchor, constant: 2), stack.leadingAnchor.constraint(equalTo: view.contentView.leadingAnchor, constant: 4),
+                stack.trailingAnchor.constraint(lessThanOrEqualTo: view.contentView.trailingAnchor),
+            ])
+            return view
+        }
+        func updateUIView(_ view: UIVisualEffectView, context: Context) {
+            let container = UIGlassContainerEffect()
+            container.spacing = model.spacing
+            view.effect = model.isPlain ? nil : model.isOpen ? container : UIBlurEffect(style: model.isWide ? .systemThickMaterialDark : .regular)
+            let stack = view.contentView.subviews[0] as! UIStackView
+            stack.axis = model.isLarge ? .vertical : .horizontal
+            stack.spacing = model.spacing
+            stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            for row in model.rows {
+                let glass = UIGlassEffect(style: row.isOn ? .clear : .regular), pane = UIVisualEffectView(effect: glass), label = UILabel(), picture = UIImageView(image: UIImage(systemName: row.isOn ? "star" : "plus"))
+                (label.text, label.numberOfLines, label.textAlignment) = (row.name, model.isWide ? 0 : 1, row.isOn ? .right : .natural)
+                label.font = .systemFont(ofSize: 10 + CGFloat(row.level) * 10)
+                label.accessibilityTraits = row.isOn ? .header : .staticText
+                (picture.contentMode, picture.preferredSymbolConfiguration, picture.tintColor) = (row.level < 0.5 ? .scaleAspectFit : .top, .init(pointSize: 10 + CGFloat(row.level) * 9), row.isOn ? .red : nil)
+                pane.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
+                pane.cornerConfiguration = .corners(radius: .fixed(Double(row.level) * 9))
+                for (index, inner) in [label, picture].enumerated() { inner.frame = CGRect(x: 0, y: CGFloat(index) * 15, width: 30, height: 15); pane.contentView.addSubview(inner) }
+                NSLayoutConstraint.activate([pane.widthAnchor.constraint(equalToConstant: 30), pane.heightAnchor.constraint(equalToConstant: 30)])
+                stack.addArrangedSubview(pane)
+            }
+        }
+    }
     /// What is painted, cut and moved, and glass that flows together.
     struct Drawn: View {
         let model: Model
@@ -270,6 +305,7 @@ import QuickLook
             Drawn(model: model)
             Pictures(model: model)
             Layered(model: model).frame(width: 60, height: 20)
+            Arranged(model: model).frame(height: 90)
             PhotosPicker(selection: .constant([]), maxSelectionCount: model.choice + 1, matching: model.isWide ? .images : .videos) { Label(model.title, systemImage: model.isOpen ? "photo" : "camera") }
             PasteButton(payloadType: String.self) { _ in }.sensoryFeedback(.selection, trigger: model.choice).fileMover(isPresented: .constant(false), files: model.isOpen ? Model.files : []) { _ in }.disabled(model.isOpen)
             VideoPlayer(player: model.isWide ? model.player : nil) { if model.isOpen { Text(verbatim: model.title) } }.frame(height: model.isOpen ? 200 : 100)

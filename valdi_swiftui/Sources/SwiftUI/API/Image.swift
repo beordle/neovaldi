@@ -269,7 +269,7 @@ public struct Image: View, Equatable {
             case .symbol(let name): return SymbolDrawing(systemName: name) == nil ? nil : SymbolNames.name(of: name, in: environment.locale)
             case .named(let name, let bundle): return Text(LocalizedStringKey(name), bundle: bundle).spoken(in: environment)
             case .image(let image):
-                guard case .symbol(let name, _) = image._content else { return nil }
+                guard case .symbol(let name, _, _) = image._content else { return nil }
                 return SymbolNames.name(of: name, in: environment.locale)
             case .picture: return nil
             }
@@ -338,12 +338,15 @@ public struct Image: View, Equatable {
             let isTemplate: Bool? = switch image.renderingMode { case .automatic: nil; case .alwaysTemplate: true; case .alwaysOriginal: false }
             switch image._content {
             case .nothing: return .nothing
-            case .symbol(let name, _): return .symbol(name, style)
-            case .picture(let content, let scale): return picture(content, scale, isTemplate: isTemplate == true)
+            case .symbol(let name, let value, _):
+                var style = style
+                if let value { style.value = value }
+                return .symbol(name, style)
+            case .picture(let content, let scale): return picture(content, scale, isTemplate: isTemplate == true || image._tint != nil)
             case .asset(let name, let bundle, let traits):
                 if let symbol = ownSymbol(name, bundle) { return symbol }
                 guard let found = _AssetCatalog.of(bundle).picture(name, traits.map { _AssetCatalog.Surroundings($0) } ?? around) else { return .nothing }
-                return picture(found.image, found.scale, isTemplate: isTemplate ?? (found.isTemplate == true))
+                return picture(found.image, found.scale, isTemplate: image._tint != nil || (isTemplate ?? (found.isTemplate == true)))
             }
         }
     }
@@ -354,17 +357,21 @@ public struct Image: View, Equatable {
 @MainActor private final class ImageNode: _TypedNode<Image> {
     private var item: LayoutItem!
     /// What gives a picture to the renderer, for as long as it is here.
-    private var shown: UIImageView?
+    private var shown: _PixelView?
 
     override init(_ view: Image, _ context: _NodeContext) {
         super.init(view, context)
         graph.evaluate(self)
     }
     override var items: [LayoutItem] { [item] }
+    /// What is around it, with what a `UIImage` says of itself.
+    private(set) var surroundings = EnvironmentValues()
     override func gather<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?) {
         if K.self == SymbolCount.self, let symbol = item as? AnySymbolItem { K.add(symbol.count as! K.Value, to: &value) }
     }
     override func evaluate() {
+        surroundings = environment
+        if case .image(let image) = view.content { image.surround(&surroundings) }
         switch view.resolved(in: environment) {
         case .nothing:
             show(nil)
@@ -377,7 +384,7 @@ public struct Image: View, Equatable {
             show(nil)
             if let item = item as? OwnSymbolItem { (item.symbol, item.style) = (symbol, style) } else { item = OwnSymbolItem(self, symbol, style) }
         case .picture(let picture):
-            let shown = show(UIImage(cgImage: picture.image))!
+            let shown = show(picture.image)!
             shown._smoothing = picture.smoothing
             // The next picture of a camera takes the place of the last: nothing is laid out again for it.
             if let item = item as? PictureItem, item.look == PictureItem.Look(picture, view, environment) { return }
@@ -385,10 +392,10 @@ public struct Image: View, Equatable {
         }
         graph.invalidateLayout()
     }
-    @discardableResult private func show(_ image: UIImage?) -> UIImageView? {
+    @discardableResult private func show(_ image: CGImage?) -> _PixelView? {
         if let shown, image != nil { shown.image = image } else {
             if let shown { UIDisplay._setShown(shown, false) }
-            shown = image.map { UIImageView(image: $0) }
+            shown = image.map { _PixelView(image: $0) }
             if let shown { UIDisplay._setShown(shown, true) }
         }
         return shown
@@ -430,8 +437,8 @@ struct SymbolLayer {
         (self.node, self.style) = (node, style)
         super.init(node.graph)
     }
-    final var fontSize: CGFloat { (node.environment.font ?? .body).pointSize(in: node.environment.dynamicTypeSize) }
-    final var weight: Font.Weight { node.environment.fontWeight ?? node.environment.font?.weight ?? .regular }
+    final var fontSize: CGFloat { (node.surroundings.font ?? .body).pointSize(in: node.surroundings.dynamicTypeSize) }
+    final var weight: Font.Weight { node.surroundings.fontWeight ?? node.surroundings.font?.weight ?? .regular }
     /// What is shown, so that a transition knows another.
     var shown: AnyHashable { fatalError() }
     /// Whether there is something to draw, which the log says if it should be.
@@ -447,18 +454,18 @@ struct SymbolLayer {
     }
 
     final override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        let transition = node.environment.contentTransition, first = pass.elements.count
-        guard isThere, !node.environment.isRedacted else {
-            if isThere { drawPlaceholder(nil, ForegroundStyle()._resolve(in: node.environment), frame, &pass) }
+        let transition = node.surroundings.contentTransition, first = pass.elements.count
+        guard isThere, !node.surroundings.isRedacted else {
+            if isThere { drawPlaceholder(nil, ForegroundStyle()._resolve(in: node.surroundings), frame, &pass) }
             return change.follow(transition, shown, &pass, from: first)
         }
-        guard let motion = node.environment.symbolMotion else {
+        guard let motion = node.surroundings.symbolMotion else {
             draw(nil, transition, frame, &pass)
-            return group(transition, node.environment, frame, &pass, from: first)
+            return group(transition, node.surroundings, frame, &pass, from: first)
         }
         // An effect moves it in an element of its own.
         pass.add(elementID("posed"), "view", frame, Self.attributes(motion.whole, frame.size)) { draw(motion, transition, CGRect(origin: .zero, size: frame.size), &$0) }
-        group(transition, node.environment, frame, &pass, from: first)
+        group(transition, node.surroundings, frame, &pass, from: first)
     }
     private static func attributes(_ pose: SymbolPose, _ size: CGSize) -> [String: AttributeValue] {
         ["opacity": .number(pose.opacity), "scaleX": .number(pose.scale), "scaleY": .number(pose.scale), "rotation": .number(pose.turn),
@@ -518,10 +525,10 @@ struct SymbolLayer {
         super.init(node, style)
     }
     override var shown: AnyHashable { ObjectIdentifier(symbol) }
-    override var spokenName: String? { node.view.spokenName(in: node.environment) }
+    override var spokenName: String? { node.view.spokenName(in: node.surroundings) }
     private var drawing: _AssetCatalog.Symbol.Drawing? { found?.drawing }
     private var found: (drawing: _AssetCatalog.Symbol.Drawing, factor: CGFloat)? {
-        let scale: Character = switch node.environment.imageScale { case .small: "S"; case .medium: "M"; case .large: "L" }
+        let scale: Character = switch node.surroundings.imageScale { case .small: "S"; case .medium: "M"; case .large: "L" }
         return symbol.drawing(weight: weight.rawValue, scale: scale)
     }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
@@ -538,7 +545,7 @@ struct SymbolLayer {
         guard let drawing, drawing.width > 0, drawing.bottom > drawing.top else { return [] }
         let unit = min(size.width / drawing.width, size.height / (drawing.bottom - drawing.top))
         let grid = CGRect(x: size.width / 2 - drawing.width / 2 * unit, y: size.height / 2 - (drawing.top + drawing.bottom) / 2 * unit, width: 24 * unit, height: 24 * unit)
-        let layers = SymbolLayers(drawing.layers.map { layer in layer.color.flatMap { Color(ofSymbol: $0) } }, style, node.environment)
+        let layers = SymbolLayers(drawing.layers.map { layer in layer.color.flatMap { Color(ofSymbol: $0) } }, style, node.surroundings)
         guard layers.areApart, drawing.layers.count > 1 else {
             // Of one color it is one shape: where its parts lie over each other it is not twice as strong.
             let outline = drawing.layers.map(\.path).joined(separator: " ")
@@ -558,14 +565,14 @@ struct SymbolLayer {
         super.init(node, style)
     }
     override var shown: AnyHashable { symbol }
-    override var spokenName: String? { SymbolNames.name(of: name, in: node.environment.locale) }
+    override var spokenName: String? { SymbolNames.name(of: name, in: node.surroundings.locale) }
     /// The size of the font, as the scale of the image has it.
     private var em: CGFloat {
-        let scale: CGFloat = switch node.environment.imageScale { case .small: 0.8; case .medium: 1; case .large: 1.28 }
+        let scale: CGFloat = switch node.surroundings.imageScale { case .small: 0.8; case .medium: 1; case .large: 1.28 }
         return fontSize * scale
     }
     private var symbol: SymbolDrawing? {
-        guard let symbol = SymbolDrawing(systemName: name)?.with(node.environment.symbolVariants), SymbolDrawing.outline(of: symbol.icon) != nil else { return nil }
+        guard let symbol = SymbolDrawing(systemName: name)?.with(node.surroundings.symbolVariants), SymbolDrawing.outline(of: symbol.icon) != nil else { return nil }
         return symbol
     }
     /// The width of the lines, of an em.
@@ -591,14 +598,14 @@ struct SymbolLayer {
         return metrics.ink.width > 0 && metrics.ink.height > 0
     }
     /// Whether what shows a value is moved layer by layer, or lit.
-    private var isMoved: Bool { node.environment.symbolMotion != nil || node.environment.contentTransition.isOfSymbols }
+    private var isMoved: Bool { node.surroundings.symbolMotion != nil || node.surroundings.contentTransition.isOfSymbols }
     override func layers(_ lights: SymbolMotion.Lights?, _ size: CGSize) -> [SymbolLayer] {
         guard let symbol, let outline = SymbolDrawing.outline(of: symbol.icon) else { return [] }
         let metrics = metrics, (ink, room, box) = (metrics.ink, metrics.room, metrics.box), bearing = SymbolDrawing.Metrics.bearing
         // Where an em is drawn as so many points, the drawing is as large as the frame lets it.
         let em = min(size.width / (ink.width + 2 * bearing), size.height / (ink.height + room.above + room.below)), unit = em / SymbolDrawing.em, line = line * em
         let grid = CGRect(x: size.width / 2 - box.midX * unit, y: size.height / 2 + (room.above - room.below) / 2 * em - box.midY * unit, width: 24 * unit, height: 24 * unit)
-        let layers = SymbolLayers(symbol, style, node.environment)
+        let layers = SymbolLayers(symbol, style, node.surroundings)
         func figure(_ purpose: String, _ path: Path, isStroked: Bool = true, isFilled: Bool = false, layer: Int = 0, weight: CGFloat = 1) -> SymbolLayer.Figure {
             .init(purpose: purpose, path: path, style: layers[layer], line: isStroked ? line * weight : nil, isFilled: isFilled)
         }
@@ -623,7 +630,7 @@ struct SymbolLayer {
         }
         var drawn: [SymbolLayer]
         if let steps = symbol.steps, lights != nil || style.value != nil {
-            let isDrawn = lights == nil && (style.variableValue ?? node.environment.symbolVariableValueMode ?? .color) == .draw
+            let isDrawn = lights == nil && (style.variableValue ?? node.surroundings.symbolVariableValueMode ?? .color) == .draw
             drawn = steps.enumerated().map { index, step in
                 let path = SymbolDrawing.path(step, in: grid), part = CGFloat(style.value ?? 1) * CGFloat(steps.count) - CGFloat(index)
                 let isOn = lights?.layers.contains(index) ?? (isDrawn ? part >= 1 : part > 0)

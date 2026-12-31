@@ -137,6 +137,7 @@ struct TextRunStyle: Equatable {
     var underline: Text.LineStyle??
     var strikethrough: Text.LineStyle??
     var kerning, tracking, baselineOffset: CGFloat?
+    var paragraph: TextParagraph?
     var scale: Text.Scale?
     var link: URL?
     /// For those who hear it: how, and whether it waits its turn; and what it is.
@@ -146,7 +147,7 @@ struct TextRunStyle: Equatable {
     static func == (a: TextRunStyle, b: TextRunStyle) -> Bool {
         (a.font, a.weight, a.design, a.isItalic, a.background, a.link) == (b.font, b.weight, b.design, b.isItalic, b.background, b.link)
             && (a.kerning, a.tracking, a.baselineOffset, a.scale) == (b.kerning, b.tracking, b.baselineOffset, b.scale)
-            && (a.speech, a.waits, a.contentType, a.heading) == (b.speech, b.waits, b.contentType, b.heading) && a.width == b.width && a.underline == b.underline && a.strikethrough == b.strikethrough
+            && (a.speech, a.waits, a.contentType, a.heading) == (b.speech, b.waits, b.contentType, b.heading) && a.width == b.width && a.underline == b.underline && a.strikethrough == b.strikethrough && a.paragraph == b.paragraph
             && (a.foreground == nil && b.foreground == nil || a.foreground.flatMap { a in b.foreground.map { isSameValue(a.style, $0.style) } } == true)
     }
     /// With what is said around it, where it says nothing itself.
@@ -154,7 +155,7 @@ struct TextRunStyle: Equatable {
         TextRunStyle(font: font ?? outer.font, weight: weight ?? outer.weight, design: design ?? outer.design, width: width ?? outer.width, isItalic: isItalic ?? outer.isItalic,
                      foreground: foreground ?? outer.foreground, background: background ?? outer.background, underline: underline ?? outer.underline,
                      strikethrough: strikethrough ?? outer.strikethrough, kerning: kerning ?? outer.kerning, tracking: tracking ?? outer.tracking,
-                     baselineOffset: baselineOffset ?? outer.baselineOffset, scale: scale ?? outer.scale, link: link ?? outer.link,
+                     baselineOffset: baselineOffset ?? outer.baselineOffset, paragraph: paragraph ?? outer.paragraph, scale: scale ?? outer.scale, link: link ?? outer.link,
                      speech: speech.inside(outer.speech), waits: waits ?? outer.waits, contentType: contentType ?? outer.contentType, heading: heading ?? outer.heading)
     }
 }

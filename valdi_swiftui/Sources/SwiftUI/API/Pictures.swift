@@ -43,8 +43,8 @@ extension Image.Orientation {
     }
     let look: Look
     private unowned let node: _ViewNode
-    private let shown: UIImageView
-    init(_ node: _ViewNode, _ shown: UIImageView, _ look: Look) {
+    private let shown: _PixelView
+    init(_ node: _ViewNode, _ shown: _PixelView, _ look: Look) {
         (self.node, self.shown, self.look) = (node, shown, look)
         super.init(node.graph)
     }
@@ -89,7 +89,7 @@ extension Image.Orientation {
             for row in rows {
                 for column in columns {
                     let place = CGRect(x: column.at, y: row.at, width: column.length, height: row.length)
-                    var paint = PicturePaint(picture: shown.image!.cgImage!, color: .clear)
+                    var paint = PicturePaint(picture: shown.image!, color: .clear)
                     (paint.number, paint.orientation) = (shown._picture, look.orientation)
                     paint.part = CGRect(x: column.from / size.width, y: row.from / size.height, width: column.own / size.width, height: row.own / size.height)
                     // Only what is between the caps goes on and on.
@@ -101,10 +101,3 @@ extension Image.Orientation {
     }
 }
 
-extension UIImage {
-    /// A symbol, as large as it is beside the text of a body. Nil if there is none of that name.
-    public convenience init?(systemName name: String) {
-        guard let symbol = SymbolDrawing(systemName: name), SymbolDrawing.outline(of: symbol.icon) != nil else { return nil }
-        self.init(_content: .symbol(name, symbol.metrics(line: symbol.line(.regular)).size(em: 17)))
-    }
-}

@@ -71,6 +71,9 @@ open class CALayer: NSObject {
         set { color = newValue.map(UIColor.init(cgColor:)) }
     }
     open var cornerRadius: CGFloat = 0 { didSet { if cornerRadius != oldValue { _changed() } } }
+    /// A line along its edge, within it; black where no color is given.
+    open var borderWidth: CGFloat = 0 { didSet { if borderWidth != oldValue { _changed() } } }
+    open var borderColor: CGColor? = CGColor(red: 0, green: 0, blue: 0, alpha: 1) { didSet { _changed() } }
     open var opacity: Float = 1 { didSet { if opacity != oldValue { _changed() } } }
     open var isHidden = false { didSet { if isHidden != oldValue { _changed() } } }
     /// Whether what is in it ends where it does.

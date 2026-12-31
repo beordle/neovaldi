@@ -391,6 +391,22 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
         return CGSize(width: (frame.width * pixels - 0.001).rounded(.up) / pixels, height: (frame.height * pixels - 0.001).rounded(.up) / pixels)
     }
 
+    /// How large it is by itself where it may be so wide, and for each side whether that is what is in it, and whether it minds being larger or smaller.
+    public typealias _Wish = (length: CGFloat, isOwn: Bool, hugs: Bool, resists: Bool)
+    public final func _fit(_ width: CGFloat?) -> (width: _Wish, height: _Wish) {
+        if _wrapsWriting { _widthOfLines = width }
+        let own = intrinsicContentSize
+        let other = own.width >= 0 && own.height >= 0 ? .zero : !LayoutSystem.isNeeded(for: self) ? frame.size
+            // As high as it is when it is so wide: the texts in it have more lines in less room.
+            : width.map { systemLayoutSizeFitting(CGSize(width: $0, height: 0), withHorizontalFittingPriority: UILayoutPriority(999), verticalFittingPriority: .fittingSizeLevel) }
+                ?? systemLayoutSizeFitting(Self.layoutFittingCompressedSize)
+        func side(_ own: CGFloat, _ other: CGFloat, _ axis: NSLayoutConstraint.Axis) -> _Wish {
+            (own >= 0 ? own : other, own >= 0, contentHuggingPriority(for: axis).rawValue >= UILayoutPriority.defaultHigh.rawValue,
+             contentCompressionResistancePriority(for: axis).rawValue >= UILayoutPriority.defaultHigh.rawValue)
+        }
+        return (side(own.width, other.width, .horizontal), side(own.height, other.height, .vertical))
+    }
+
     // MARK: Margins and direction
 
     private var margins = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
@@ -497,7 +513,7 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
             context.setFillColor(CGColor(red: color.components![0], green: color.components![1], blue: color.components![2], alpha: color.alpha * alpha))
             context.fill(rect)
         }
-        var isWhole = _picture == nil && !(self is UIWindow) && layer.cornerRadius == 0
+        var isWhole = _picture == nil && _contents() == nil && _effect == nil && !(self is UIWindow) && layer.cornerRadius == 0
         for view in subviews where !view.isHidden {
             let place = CGRect(x: rect.minX + (view.frame.minX - bounds.minX) * across, y: rect.minY + (view.frame.minY - bounds.minY) * down, width: view.frame.width * across, height: view.frame.height * down)
             if !view.drawHierarchy(in: place, afterScreenUpdates: false) { isWhole = false }
@@ -510,6 +526,66 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
         UIDisplay._request()
     }
     private var needsDisplay = true
+
+    // MARK: Contents
+
+    /// What SwiftUI draws in the view, and where: the writing of a label, the picture of an image view.
+    open func _contents() -> (contents: _ViewContents, place: CGRect)? { nil }
+    /// What shows those keeps this here, for as long as the view is there.
+    public final var _host: AnyObject?
+    /// The view that what the engine draws under it comes from: glass, or a blurred pane.
+    open var _effect: UIVisualEffect? { nil }
+
+    // MARK: Corners
+
+    /// How its corners are rounded; a view that has none said is as its layer is.
+    open var cornerConfiguration = UICornerConfiguration._none { didSet { if cornerConfiguration != oldValue { changed() } } }
+    /// How round a corner of it is where it stands now.
+    open func effectiveRadius(corner: UIRectCorner) -> CGFloat {
+        switch corner {
+        case .topLeft: _radii[0]
+        case .topRight: _radii[1]
+        case .bottomRight: _radii[2]
+        case .bottomLeft: _radii[3]
+        // Of several it is that of the roundest.
+        default: [UIRectCorner.topLeft, .topRight, .bottomRight, .bottomLeft].enumerated().filter { corner.contains($1) }.map { _radii[$0.offset] }.max() ?? 0
+        }
+    }
+    /// From the top left on, clockwise.
+    public final var _radii: [CGFloat] {
+        guard cornerConfiguration != ._none else { return Array(repeating: made?.cornerRadius ?? 0, count: 4) }
+        return cornerConfiguration.radii(in: bounds.size) { [self] corner in
+            // The nearest view around it that is round itself.
+            var around = superview, place = frame
+            while let here = around {
+                if here.cornerConfiguration != ._none || here.layer.cornerRadius > 0 {
+                    let (left, top) = (place.minX - here.bounds.minX, place.minY - here.bounds.minY), (right, bottom) = (here.bounds.maxX - place.maxX, here.bounds.maxY - place.maxY)
+                    let (across, down) = [(left, top), (right, top), (right, bottom), (left, bottom)][corner]
+                    return max(here._radii[corner] - max(across, down, 0), 0)
+                }
+                place = place.offsetBy(dx: here.frame.minX - here.bounds.minX, dy: here.frame.minY - here.bounds.minY)
+                around = here.superview
+            }
+            return 0
+        }
+    }
+
+    // MARK: To those who do not see it
+
+    /// Whether it is read as one thing, with all that is in it.
+    open var isAccessibilityElement = false { didSet { if isAccessibilityElement != oldValue { changed() } } }
+    open var accessibilityLabel: String? { didSet { if accessibilityLabel != oldValue { changed() } } }
+    open var accessibilityValue: String? { didSet { if accessibilityValue != oldValue { changed() } } }
+    open var accessibilityHint: String? { didSet { if accessibilityHint != oldValue { changed() } } }
+    open var accessibilityIdentifier: String? { didSet { if accessibilityIdentifier != oldValue { changed() } } }
+    open var accessibilityTraits = UIAccessibilityTraits.none { didSet { if accessibilityTraits != oldValue { changed() } } }
+    /// Whether nothing in it is read.
+    open var accessibilityElementsHidden = false { didSet { if accessibilityElementsHidden != oldValue { changed() } } }
+    /// Does what a tap does. False where it does nothing: then it is tapped.
+    open func accessibilityActivate() -> Bool { false }
+    /// For one that is adjustable.
+    open func accessibilityIncrement() {}
+    open func accessibilityDecrement() {}
 
     /// The number of the picture that the view draws itself, for an `ExternalTextureView`; nil if it draws none.
     open var _picture: UInt32? { nil }
@@ -551,7 +627,7 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
     /// Tells the pictures that are on the screen how many times larger than laid out they are seen, each by its number.
     public static func _magnify(_ pictures: [UInt32: Double]) {
         func tell(_ view: UIView) {
-            if let view = view as? UIImageView, let times = view._picture.flatMap({ pictures[$0] }) { view.magnification = CGFloat(times) }
+            if let view = view as? _PixelView, let times = view._picture.flatMap({ pictures[$0] }) { view.magnification = CGFloat(times) }
             view.subviews.forEach(tell)
         }
         shown.values.forEach { tell($0.view) }

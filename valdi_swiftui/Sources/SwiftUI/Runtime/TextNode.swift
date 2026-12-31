@@ -108,7 +108,7 @@ import Foundation
         // An empty text is one line high and has no width.
         let text = text.string.isEmpty ? " " : text.string
         /// Whether it matters here that the engine would cut the text.
-        let cutsItself = environment.minimumScaleFactor < 1 || environment.allowsTightening || environment.truncationMode != .tail
+        let cutsItself = environment.minimumScaleFactor < 1 || environment.allowsTightening || environment.leavesNoMark || environment.truncationMode != .tail
         func attempt(_ scale: CGFloat, tightening: CGFloat = 0) -> (result: Whole, fits: Bool) {
             var font = piece.font
             font.size *= scale
@@ -128,6 +128,7 @@ import Foundation
         }
         var (result, fits) = attempt(1)
         if !fits { (result, fits) = squeezed(result, attempt: attempt) }
+        if !fits, environment.leavesNoMark { return (result, false) }
         if !fits, environment.truncationMode != .tail {
             guard result.lines == 1, let width else { return (result, false) }
             // One line is found here, and stays one label.
@@ -185,7 +186,8 @@ import Foundation
         setter.lineSpacing = environment.lineSpacing
         setter.lineHeight = environment.lineHeight
         setter.alignment = alignment
-        setter.truncation = environment.truncationMode
+        (setter.truncation, setter.leavesNoMark) = (environment.truncationMode, environment.leavesNoMark)
+        if environment.fillsLines { setter.fills = width }
         let height = proposal.height.flatMap { $0.isFinite ? $0 : nil }
         func attempt(_ scale: CGFloat, _ tightening: CGFloat) -> (result: (Typesetter, Typesetter.Block), fits: Bool) {
             var setter = setter

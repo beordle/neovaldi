@@ -47,8 +47,19 @@ public struct AccessibilityTraits: SetAlgebra, Sendable {
         (.isStaticText, "text"), (.isImage, "image"), (.isHeader, "header"), (.isTabBar, "tab-list"), (.isModal, "dialog"),
         (.isKeyboardKey, "keyboard-key"), (.isLink, "link"), (.isButton, "button"), (.isToggle, "checkbox"),
     ]
+    /// The kind of an element that has these.
+    var category: String? { Self.kinds.last { contains($0.0) }?.1 }
+    init(_ traits: UIAccessibilityTraits) {
+        self.init()
+        let same: [(UIAccessibilityTraits, AccessibilityTraits)] = [
+            (.button, .isButton), (.header, .isHeader), (.selected, .isSelected), (.link, .isLink), (.image, .isImage), (.staticText, .isStaticText), (.keyboardKey, .isKeyboardKey), (.toggleButton, .isToggle),
+            (.tabBar, .isTabBar), (.updatesFrequently, .updatesFrequently), (.searchField, .isSearchField), (.allowsDirectInteraction, .allowsDirectInteraction), (.summaryElement, .isSummaryElement),
+            (.playsSound, .playsSound), (.startsMediaSession, .startsMediaSession),
+        ]
+        for (theirs, own) in same where traits.contains(theirs) { insert(own) }
+    }
     /// What the page is told, where the engine has no word for it.
-    fileprivate var marks: SpokenDetails.Marks {
+    var marks: SpokenDetails.Marks {
         var marks: SpokenDetails.Marks = []
         if contains(.isSearchField) { marks.insert(.searches) }
         if contains(.isSummaryElement) { marks.insert(.sumsUp) }
