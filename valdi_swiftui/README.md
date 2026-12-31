@@ -50,6 +50,14 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
 - **`Sources/StoreKit`**：只有请用户评分。苹果的说明里它也只在合适时才问，不是从 App Store 来的不问；网页就是这样，日志里打印一行。没有内购。
 - **`Sources/SystemScreens`**：系统替 UIKit 显示的画面，现在是 `UIImagePickerController` 的相机、选照片和裁方形，用 SwiftUI 和上面两个模块做成。
 - **把文件交出去**：`fileMover` 在有保存对话框的浏览器里把文件写到用户选的地方，别的浏览器是下载；App 看不到那个地方，结果里的 `URL` 是移走之后 App 还能读的那一份。`ShareLink` 的链接和文字用系统的分享面板，没有时给一个文本文件。
+- **App 的文件**：重新加载网页后还在。规则照苹果的文档：`Documents` 和 `Library`（`Application Support`、`Preferences`）一直留着；`Library/Caches` 也留着，但空间很少时在 App 启动前清空，运行时从不清；`tmp` 只在这一页里有。文件的树只有一份，在页面的 `valdi_glass/web/page_files.mjs`；留到下一页由三个文件做：`page_kept_files.mjs` 把 App 一口气做完的改动作为一次提交，`page_files_worker.mjs` 在浏览器的私有文件系统（OPFS）里写，`page_files_store.mjs` 是写法。
+  - 只往后写，不覆盖：一次改动写完校验过才算数，所以网页在任何时刻关掉，下一页看到的是改动之前或之后的样子，不会是一半，不管 App 是不是用 `.atomic` 写的。网页藏起来或关掉时还没写完的（最多约 4 MB）当场放进 `localStorage`，下一页先补上；再大的，浏览器会先问用户要不要离开。网页正在关掉的那一刻，浏览器什么都不再取：App 在最后一次保存里能写，但读不出还没读过的大文件（4 MB 以上），那次读得到读写错误。
+  - App 从第一行起就能读：启动时只读目录和小文件，大文件在 App 读它时才当场取，一次最多 1 MB，不整个放进内存。OPFS 的同步读写只在 worker 里有，而 App 跑在页面的线程上，页面不许等 worker，所以读走的是对 Blob 的同步请求；不许这样请求的浏览器在启动前全部读进内存。
+  - 一个 App 同时只有一页能改文件（Web Locks 的 `neovaldi-files:<名字>`），先打开的那页有。别的页面照样能用，看到的是它启动时的文件：改 `Documents` 和 `Library` 会得到 `CocoaError.fileWriteVolumeReadOnly`，`Caches` 和 `tmp` 只在它自己的内存里改；页面底部说明这件事，按「改在这里使用」就把文件要过来并重新加载。
+  - 没有空间时写入得到 `CocoaError.fileWriteOutOfSpace`。有的浏览器为了不让网站认出用户，报的剩余空间比实际多：这时头一次写已经成功返回，一会儿才发现写不下，页面告诉用户，之后的写入才得到这个错误；有了空间会自动补上。
+  - 不许网页存文件的浏览器（有的无痕窗口）照常运行，文件只在内存里，日志里说一行。App 存过用户的东西、用户也碰过页面之后，才请浏览器别自动清掉它（`navigator.storage.persist`），只问一次。
+  - 同一个网址下的几个 App 各有各的文件，默认按网页所在的文件夹分；`stage_web.sh` 的 `APP_ID`（网页里的 `neovaldi-app-id`）给一个固定的名字，换了文件夹也找得到。**有了用户之后不要再改它。**
+  - `UserDefaults` 在这里要有人叫才写进文件，页面在 App 做过事后半秒和网页藏起来时叫一次（`swiftui_settle`）。`@SceneStorage` 跟着标签页：重新加载、浏览器恢复标签页时还在，标签页关掉就没了，和苹果说的「窗口关掉，数据也没了」一样。
 - **视频**：`UIKit/Video.swift` 的 `_VideoDecoder`，是页面的 `video` 服务，用浏览器的解码器做。解出来的画面留在页面。
 - **`Sources/NeoValdiHost`**、**`Sources/CNeoValdi`**：和引擎之间的 C 接口。网页上由 `valdi_glass/web/page_native_app.mjs` 接起来。
 - **`web_system`**：Swift 在网页的 wasm 里缺的系统部分，单独一个包，只在为网页编译时用。`WebTasks` 让 Swift 的任务在网页的事件循环里轮流跑（网页只有一个线程，不许等待）；`Dispatch` 是同一条线程上的 `DispatchQueue`、定时器等，等不到结果的等待会带着说明停下；`RunLoops` 补上 Foundation 的 `Timer` 底下缺的几个函数和 `RunLoop.main`，`Timer` 本身是苹果开源的原版（`Timer.publish` 在 `Sources/Combine/RunLoop+Scheduler.swift`），还有 `OperationQueue` 和按名字发、按名字听的通知（wasm 的 Foundation 只有按类型的）；`FoundationNetworking` 是苹果开源的原版，传输由浏览器的 `fetch` 和 `WebSocket` 来做。检查：`tools/check_web_system.sh`。
@@ -97,7 +105,7 @@ UI_TEST_PAGE=http://localhost:8794 swift test --filter MyUITests/testOne   # 一
 - 每次操作前后都等画面停下来：滚动中的列表停下时才报新的位置。
 - 画面只在截图时真画，所以测试不受软件渲染的速度拖累。
 
-App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` 指出清单，App 里从 `Bundle.main` 读；Swift 包的资源是其中的 `<包>_<目标>.bundle` 文件夹。读者的语言在 `UserDefaults` 的 `AppleLanguages` 里。wasm 版的 Foundation 有四处不同：`Locale.current` 不知道读者的地区，不写 `locale` 的 `value.formatted(…)` 按国际英语写（`Text` 和本库的格式不受影响）；`Bundle.main` 的文字总取英文，要自己选 `.lproj`；列目录时会丢掉 `Localizable.strings` 的最后一个字母，要另放一份 `Localizable.string`；往 `UserDefaults` 里存数组会停下。
+App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` 指出清单，App 里从 `Bundle.main` 读；Swift 包的资源是其中的 `<包>_<目标>.bundle` 文件夹。读者的语言在 `UserDefaults` 的 `AppleLanguages` 里。wasm 版的 Foundation 有三处不同：`Locale.current` 不知道读者的地区，不写 `locale` 的 `value.formatted(…)` 按国际英语写（`Text` 和本库的格式不受影响）；`Bundle.main` 的文字总取英文，要自己选 `.lproj`；列目录时会丢掉 `Localizable.strings` 的最后一个字母，要另放一份 `Localizable.string`。
 
 ## 约定
 
@@ -107,7 +115,7 @@ App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` �
 - 新的视图、修饰符或状态加进 `RebuildTests` 的模型：它随机改状态，每一步都要求画面和「同样状态从零建」的一样。改运行时之后用 `REBUILD_SEEDS=200` 多跑一些。
 - `python3 tools/api_coverage.py --missing` 按苹果文档的目录说出还缺哪些声明；iPhone App 用不到的（别的系统、别的框架、小组件）和理由写在 `tools/api_scope.json`。
 - 自动化测试靠无障碍信息找控件：`accessibilityIdentifier`、名称、值、选中和禁用都要到网页的镜像上（`data-testid`、`aria-label`、`data-value`、`aria-pressed`、`aria-disabled`）。新控件要有名称，只有图标的按钮由 `SymbolNames` 命名。
-- 相机、照片和 UIKit 的选择器由 `node tools/system_check.mjs <网址>` 守着：它打开 Demo 的 `--gallery system`，用浏览器自带的假相机拍照、选图、裁图，再试一遍拒绝权限和没有相机。播放、录音、朗读和快速查看由 `tools/media_check.mjs` 守着（`--gallery media`），位置、通知、剪贴板、网络和交出文件由 `tools/device_check.mjs` 守着（`--gallery device`），三者共用 `tools/gallery_checks.mjs`。页面这边的逻辑有 `node --test valdi_glass/tools/page_*test.mjs`。
+- 相机、照片和 UIKit 的选择器由 `node tools/system_check.mjs <网址>` 守着：它打开 Demo 的 `--gallery system`，用浏览器自带的假相机拍照、选图、裁图，再试一遍拒绝权限和没有相机。播放、录音、朗读和快速查看由 `tools/media_check.mjs` 守着（`--gallery media`），位置、通知、剪贴板、网络和交出文件由 `tools/device_check.mjs` 守着（`--gallery device`），前三者共用 `tools/gallery_checks.mjs`。文件留不留得住由 `tools/files_check.mjs` 守着：随机地改文件，随时关掉、重新加载或弄垮网页，再和应有的样子比，然后用 `--gallery files` 试一遍 App；同一个随机模型在 `node --test valdi_glass/tools/page_kept_files_test.mjs` 里配一块随时会断的假磁盘。页面这边的逻辑有 `node --test valdi_glass/tools/page_*test.mjs`。
 - 读屏、按键、快捷键和鼠标悬停由 `node tools/assisted_check.mjs <网址>` 守着：它打开 Demo 的 `--gallery assisted`，用镜像上的元素和真的键盘操作。引擎只把手指碰得到的控件当控件，碰不到的（`accessibilityRepresentation` 里的）它当普通视图，由页面按 `SpokenDetails` 说明它是什么。
 - 控件的外观照 iOS 26：系统颜色、标签栏、导航栏按钮、面板的尺寸和深浅是从真机截图上量的（402×874 的窗口，深浅两色）。玻璃在浅色里另有一套参数（`GlassPaint.isBright`）：白底上看不见边上的光，所以四周有一圈细的影子，融在一起的玻璃则描一条淡边。列表的行高、边距、分隔线、段头段尾、角标、开关和滑块，还有菜单、整页的面板和窗口底部的栏，也照浅色截图量过；浅色的弹窗和浮着的面板用菜单的参数，还没有对过真机。
 - 滚到导航栏后面的内容由引擎的 `ValdiVariableBlurView` 模糊掉（`EdgeBlur`），停在栏下的段头也垫一层；停在开头时不画。窗口底部的按钮和搜索框比顶部的大一圈（48），离三边都是 28，键盘上方和标签页里除外。
