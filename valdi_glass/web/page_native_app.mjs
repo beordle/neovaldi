@@ -355,7 +355,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   let density = 1;
   function resize(viewport) {
     const safe = viewport.readSafeArea();
-    const next = [viewport.w, viewport.h, viewport.dpr, safe.top, safe.right, safe.bottom, safe.left];
+    const next = [viewport.w, viewport.h, viewport.dpr, safe.top, safe.right, safe.bottom, safe.left, safe.coveredBottom];
     const key = `${next}`;
     if (key === shown) return;
     shown = key;

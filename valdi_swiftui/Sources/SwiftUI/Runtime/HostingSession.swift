@@ -34,11 +34,14 @@ import Foundation
         item = OverlapItem(graph) { [unowned self] in self.root.items }
     }
 
-    public func resize(_ size: CGSize, safeArea: EdgeInsets = EdgeInsets(), displayScale: CGFloat? = nil) {
+    /// `coveredBottom` is how much of the window lies under what is not the app's, such as a browser's bars. It is part of the safe
+    /// area, but unlike the rest of that, where a bar of the app lies partly, nothing there can be seen well or touched.
+    public func resize(_ size: CGSize, safeArea: EdgeInsets = EdgeInsets(), coveredBottom: CGFloat = 0, displayScale: CGFloat? = nil) {
         let displayScale = displayScale ?? self.displayScale
-        guard size != self.size || safeArea != self.safeArea || displayScale != self.displayScale else { return }
+        guard size != self.size || safeArea != self.safeArea || coveredBottom != graph.coveredBottom || displayScale != self.displayScale else { return }
         self.size = size
         self.safeArea = safeArea
+        graph.coveredBottom = coveredBottom
         if sizeClass != shownSizeClass || verticalSizeClass != shownVerticalClass || displayScale != self.displayScale {
             self.displayScale = displayScale
             updateEnvironment()

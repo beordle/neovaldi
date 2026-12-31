@@ -42,6 +42,23 @@ import Testing
         #expect(screen.texts.contains("two") && !screen.texts.contains("three") && !screen.texts.contains("more"))
         #expect(screen.all.first { $0.attributes["accessibilityLabel"] as? String == "two" }?.attributes["onTap"] == nil)
     }
+    @Test func theBarStandsAboveWhatCoversTheWindow() {
+        /// Where the bar ends, and the page above it.
+        func ends(_ bottom: CGFloat, covered: CGFloat) -> (bar: CGFloat, page: CGFloat)? {
+            let screen = Screen(Self.phone) { TabView { Tab("one", systemImage: "house") { Color.red }; Tab("two", systemImage: "gear") {} } }
+            screen.session.resize(Self.phone, safeArea: EdgeInsets(top: 50, leading: 0, bottom: bottom, trailing: 0), coveredBottom: covered)
+            screen.session.update()
+            guard let bar = screen.panes.first, let two = screen.texts.contains("two") ? screen.text("two") : nil, let page = screen.boxes(.red).first else { return nil }
+            #expect(bar.contains(two))
+            return (bar.maxY, page.maxY)
+        }
+        // Partly beside the safe area, over the line at the bottom of a phone.
+        #expect(ends(34, covered: 0)! == (779, 717))
+        #expect(ends(0, covered: 0)! == (779, 717))
+        // A browser's bars cover much more, and nothing of the tabs may lie under those.
+        #expect(ends(174, covered: 160)! == (619, 557))
+        #expect(ends(160, covered: 160)! == (619, 557))
+    }
     @Test func aTabThatSearchesStandsApart() {
         struct Tabs: View {
             @State var chosen = 1; @State var text = ""
