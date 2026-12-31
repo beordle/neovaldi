@@ -345,11 +345,12 @@ private struct ZoomPage: View {
                 ToolbarItem(placement: .primaryAction) { Button("全屏", systemImage: "star") { cover = true } }.matchedTransitionSource(id: "cover", in: space)
             }
             .navigationDestination(for: Int.self) { id in
-                ScrollView {
+                VStack {
                     Rectangle().fill(color(id).gradient).frame(height: 300)
                     Text("向右或向下拖，它跟着手指回到卡片里。").padding()
                     // The page goes back into the card that it shows by then.
                     if id < 11 { Button("下一张") { path = [id + 1] }.buttonStyle(.glass) }
+                    Spacer()
                 }
                 .navigationTitle("卡片 \(id + 1)").navigationBarTitleDisplayMode(.inline).navigationTransition(.zoom(sourceID: id, in: space))
             }

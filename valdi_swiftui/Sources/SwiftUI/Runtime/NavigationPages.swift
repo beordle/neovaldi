@@ -94,6 +94,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     private var drag: CGFloat?
     /// And one that grew out of a view.
     private var pull: ZoomPull?
+    private var finger = PageDrag()
     private var extent = CGSize.zero
     private var width: CGFloat { extent.width }
 
@@ -238,7 +239,10 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         // On glass no page covers another: the one below fades away instead.
         let isOnGlass = node.environment.isInGlassColumn
         if let lastCount, lastCount != pages.count, graph.animateUnlessSet(lastCount < pages.count ? animation(pages.last) : lastAnimation) { graph.layOutAgain() }
-        if lastCount != pages.count { (drag, pull) = (nil, nil) }
+        if lastCount != pages.count {
+            (drag, pull) = (nil, nil)
+            finger.stop()
+        }
         (lastCount, lastAnimation) = (pages.count, animation(pages.last))
         // What a page has grown out of is not seen meanwhile. Told before those are drawn.
         let keys = Set(pages.dropFirst().compactMap { if case .zoom(let key) = transition($0) { key } else { nil } })
@@ -322,25 +326,20 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     /// The page follows a finger that moves to the right, wherever it lies on it.
     private func swipe(_ event: ElementEvent) {
         if case .zoom = transition(known?.pages.last) {
-            let (next, ends, goes) = ZoomPull.after(event, pull, extent)
+            let (next, ends, goes) = ZoomPull.after(event, pull, &finger, extent)
             guard next != pull else { return }
             pull = next
             // It goes from where it was drawn last: where the finger has let go of it.
             if goes { return leave((known?.pages.count ?? 0) - 1) }
             return ends ? graph.moveLayout(ZoomFlight.animation) : graph.invalidatePlaces()
         }
-        let x = CGFloat(event.number("deltaX")), y = CGFloat(event.number("deltaY"))
-        if event.state == 0 || drag == nil, event.state != 2 {
-            guard event.state == 0, x > abs(y) else { return }
-        }
-        guard drag != nil || event.state != 2 else { return }
+        guard let way = finger.follow(event, isWanted: { $0 > abs($1) }) else { return }
         if event.state != 2 {
-            drag = max(x, 0)
+            drag = max(way.x, 0)
             return graph.invalidatePlaces()
         }
-        let isGoing = x + CGFloat(event.number("velocityX")) * 0.15 > width / 2
         drag = nil
-        if isGoing { leave((known?.pages.count ?? 0) - 1) } else { graph.moveLayout(.push) }
+        if way.endX > width / 2 { leave((known?.pages.count ?? 0) - 1) } else { graph.moveLayout(.push) }
     }
 }
 extension Element {

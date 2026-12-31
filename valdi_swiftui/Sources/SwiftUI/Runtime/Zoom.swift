@@ -29,9 +29,9 @@ import Foundation
 /// so it covers the shape all the way, whatever the two look like.
 struct ZoomFlight {
     static let animation = Animation.spring(duration: 0.42, bounce: 0)
-    /// The page is there at once and the view under it goes then; on the way back the view is there first, and the page fades over it at the end.
-    static let show = Animation.easeOut(duration: 0.14), leave = Animation.linear(duration: 0.01).delay(0.14)
-    static let fade = Animation.easeIn(duration: 0.14).delay(0.24), back = Animation.linear(duration: 0.01).delay(0.2)
+    /// The page is there soon, and the view that it covers goes more slowly. On the way back the view is there from the start, and the page over it fades most at
+    /// the end. All of these are the engine's to run, as the flight is: they begin with the same frame, however late that comes.
+    static let show = Animation.easeOut(duration: 0.14), leave = Animation.easeIn(duration: 0.28), fade = Animation.easeIn(duration: 0.36)
 
     /// How far from rest the shape, and what is in it, are at the other end.
     let shape, content: [String: AttributeValue]
@@ -59,11 +59,10 @@ struct ZoomPull: Equatable {
         return ["translationX": .number(Double(way.width)), "translationY": .number(Double(way.height)), "scaleX": .number(scale), "scaleY": .number(scale), "borderRadius": .number(Double(min(far, 40)))]
     }
     /// What becomes of a pull with this event: nothing, before it is one to the right or down; and at its end whether it goes on.
-    @MainActor static func after(_ event: ElementEvent, _ pull: ZoomPull?, _ size: CGSize) -> (pull: ZoomPull?, ends: Bool, goes: Bool) {
-        let x = CGFloat(event.number("deltaX")), y = CGFloat(event.number("deltaY"))
-        if pull == nil, event.state != 0 || max(x, y) <= 0 || max(x, y) < max(-x, -y) { return (nil, false, false) }
-        if event.state != 2 { return (ZoomPull(way: CGSize(width: x, height: y)), false, false) }
-        return (nil, true, x + CGFloat(event.number("velocityX")) * 0.15 > size.width / 3 || y + CGFloat(event.number("velocityY")) * 0.15 > size.height / 4)
+    @MainActor static func after(_ event: ElementEvent, _ pull: ZoomPull?, _ drag: inout PageDrag, _ size: CGSize) -> (pull: ZoomPull?, ends: Bool, goes: Bool) {
+        guard let way = drag.follow(event, isWanted: { max($0, $1) >= max(-$0, -$1) }) else { return (pull, false, false) }
+        if event.state != 2 { return (ZoomPull(way: CGSize(width: way.x, height: way.y)), false, false) }
+        return (nil, true, way.endX > size.width / 3 || way.endY > size.height / 4)
     }
 }
 extension RenderPass {

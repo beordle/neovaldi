@@ -105,14 +105,19 @@ import Testing
             screen.session.event(element: element.id, name: "onDrag", arguments: "[{\"state\":\(state),\"deltaX\":\(x),\"deltaY\":\(y),\"velocityX\":0,\"velocityY\":0}]")
             screen.session.update()
         }
-        drag(0, 0, 10); drag(1, 5, 120)
+        // The engine counts from where it knew of the drag: its first event is of no way.
+        drag(0, 0, 0); drag(1, 0, 10); drag(1, 5, 120)
         var zoomed = try #require(shape(screen))
         #expect(zoomed.number("translationY") == 120 && zoomed.number("translationX") == 5 && zoomed.number("scaleX") < 1 && zoomed.number("borderRadius") == 40)
         // Too little to go.
         drag(2, 5, 120); screen.settle()
         zoomed = try #require(shape(screen))
         #expect(zoomed.number("translationY") == 0 && zoomed.attributes["scaleX"] == nil && screen.texts.contains("page 2"))
-        drag(0, 10, 0); drag(1, 200, 50); drag(2, 200, 50)
+        // Not to the left, whatever it does after that.
+        drag(0, 0, 0); drag(1, -20, 5); drag(1, 200, 50)
+        #expect(shape(screen)?.number("translationX") == 0)
+        drag(2, 200, 50)
+        drag(0, 0, 0); drag(1, 200, 50); drag(2, 200, 50)
         zoomed = try #require(shape(screen))
         #expect(zoomed.frame == place && zoomed.number("translationX") == 0)
         screen.settle()

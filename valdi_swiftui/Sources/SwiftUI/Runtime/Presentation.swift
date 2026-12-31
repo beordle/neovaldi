@@ -262,6 +262,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     }
     /// How far a finger has pulled away what grew out of a view and fills the window.
     private var zoomPull: ZoomPull?
+    private var zoomDrag = PageDrag()
     /// What a sheet or something over all of the window grows out of, or whether it only fades.
     private var arrival: _NavigationTransitionKind.Kind {
         switch kind {
@@ -348,7 +349,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
             case .zoom(let key):
                 let size = window.size
                 pass.addZoomed(self, window, key, zoomPull, handlers: ["onTap": { _ in }, "onDrag": { [unowned self] event in
-                    let (next, ends, goes) = ZoomPull.after(event, zoomPull, size)
+                    let (next, ends, goes) = ZoomPull.after(event, zoomPull, &zoomDrag, size)
                     guard next != zoomPull else { return }
                     zoomPull = next
                     // Back again, unless it goes: it may ask first.

@@ -109,9 +109,9 @@ struct ZoomSourceModifier: PrimitiveModifier {
         var look = modifier.look
         if modifier.isCapsule { look.corner = min(frame.width, frame.height) / 2 }
         graph.zooms.put(modifier.key, self, pass.place(of: frame), look, node.environment)
-        // Out of sight while something has grown out of it: that has taken it along. It goes once that covers it, and is back before that has gone.
+        // Out of sight while something has grown out of it: that has taken it along. It goes once that covers it, and is back at once, below what comes back to it.
         let isAway = graph.zooms.isOpen(modifier.key), outer = pass.transaction
-        if pass.transaction.animation != nil { pass.transaction.animation = isAway ? ZoomFlight.leave : ZoomFlight.back }
+        if pass.transaction.animation != nil { pass.transaction.animation = isAway ? ZoomFlight.leave : nil }
         pass.add(elementID("source"), "view", frame, ["opacity": .number(isAway ? 0 : 1)]) { inside in
             inside.transaction = outer
             inner.render(CGRect(origin: .zero, size: frame.size), proposal, &inside)
