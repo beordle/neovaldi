@@ -1832,8 +1832,12 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
             } else {
                 backdrop = FramePyramid::Local;
                 if (content_whole || !local_capture_.contains(region)) {
-                    capture(FramePyramid::Local, region, FrameTarget::Content);
-                    local_capture_ = region;
+                    // Glass that has moved out of what was captured, over content that stays, will move
+                    // on: all of the content is captured, once.
+                    const bool moves = local_capture_.any() && !content_whole && !content_changed;
+                    const PixelRegion& taken = moves ? all : region;
+                    capture(FramePyramid::Local, taken, FrameTarget::Content);
+                    local_capture_ = taken;
                 } else if (content_changed) {
                     // Only where it is stale; beyond `region` nothing reads it, and it is no
                     // longer counted as captured there.

@@ -1250,8 +1250,9 @@ TEST(FramePlanRetained, WhenOnlyTheOverlayChangesTheContentIsKept) {
     // The bar moves up 100 points. Where it was and where it is are one rectangle.
     const Lines plan = brief(planOf(planner, pageUnderBar(pageWith(0.2f, 600.0f)), keeping()));
     EXPECT_EQ(plan, (Lines{
-        // It reads beyond what was captured for it, so its region is captured: from Content.
-        "copy Content>Local.0 [0,544 400,716]",
+        // It has moved out of what was captured for it, and the content stays: from Content, whole, for
+        // wherever it goes on to.
+        "copy Content>Local.0 [0,0 400,800]",
         "copy Content>Composite [31,575 369,785]",
         "glass BgSingle #0x1 +interior reads Local into Composite in [31,575 369,785]",
         "quad #3x1 reads Local into Composite in [31,575 369,785]",
@@ -3611,6 +3612,31 @@ TEST(FramePlan, GlassFarApartIsCapturedForApart) {
         EXPECT_GT(area, 60u * 44u + 320u * 62u);
         EXPECT_LT(area, 400u * 800u / 3u);
     }
+}
+
+// Glass that floats over a page that stays is not captured for again in each frame that it moves.
+TEST(FramePlan, GlassThatMovesOverAStillPageIsCapturedForOnce) {
+    const auto lensAt = [](float y) {
+        GlassScene s = emptyScene();
+        pushOpaqueWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        s.push_quad(quadAt(20, 20, 100, 100));
+        s.active_layer = CompositorLayer::Overlay;
+        pushGlassCard(s, glassAt(40, 700, 320, 62));
+        pushGlassCard(s, glassAt(60, y, 60, 44));
+        return s;
+    };
+    FramePlanner planner;
+    const auto captures = [&](float y) {
+        const auto& steps = planner.plan(lensAt(y), keeping());
+        return std::count_if(steps.begin(), steps.end(), [](const FramePlanStep& s) {
+            return s.kind == static_cast<uint32_t>(FrameStepKind::CopyToPyramid) && s.level == 0;
+        });
+    };
+    captures(500);
+    EXPECT_EQ(captures(400), 1); // All of the page, as the lens leaves what was captured for it.
+    // Up and down, beyond where it has been.
+    for (const float y : {200.0f, 60.0f, 300.0f, 560.0f}) EXPECT_EQ(captures(y), 0) << y;
 }
 
 } // namespace valdi_glass

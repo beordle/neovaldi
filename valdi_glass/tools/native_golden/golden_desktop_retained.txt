@@ -41,7 +41,7 @@ i_seq_dock_moves.f2_dock_up_40 720x1280 mean=179.27,173.95,193.25 hash=c9a4f37b1
 i_seq_dock_moves.f2_dock_up_40 executed steps=13 draws=3 captures=1 blur_passes=3 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=211636 shown=composite
 i_seq_dock_moves.f2_dock_up_40 retained-vs-fresh identical
 i_seq_dock_moves.f3_back 720x1280 mean=179.24,172.70,192.37 hash=388eac06567ffa76
-i_seq_dock_moves.f3_back executed steps=13 draws=3 captures=1 blur_passes=3 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=211636 shown=composite
+i_seq_dock_moves.f3_back executed steps=6 draws=3 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=211636 shown=composite
 i_seq_dock_moves.f3_back retained-vs-fresh identical
 j_seq_content_changes.f1 720x1280 mean=179.24,172.70,192.37 hash=388eac06567ffa76
 j_seq_content_changes.f1 executed steps=23 draws=6 captures=2 blur_passes=6 jfa_fields=0 scene_passes=3 background=drawn target_copies=1 damage_rects=1 damage_px=921600 shown=composite
@@ -87,19 +87,19 @@ o_seq_lens_crosses.f2_y440 720x1280 mean=179.63,174.85,194.13 hash=4c63a3c2f9fe1
 o_seq_lens_crosses.f2_y440 executed steps=12 draws=2 captures=1 blur_passes=3 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
 o_seq_lens_crosses.f2_y440 retained-vs-fresh identical
 o_seq_lens_crosses.f3_y360 720x1280 mean=179.54,174.65,194.05 hash=76f6905b3b16409b
-o_seq_lens_crosses.f3_y360 executed steps=12 draws=2 captures=1 blur_passes=3 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
+o_seq_lens_crosses.f3_y360 executed steps=5 draws=2 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
 o_seq_lens_crosses.f3_y360 retained-vs-fresh identical
 o_seq_lens_crosses.f4_y280 720x1280 mean=179.73,174.68,194.16 hash=4e177423f7de732f
-o_seq_lens_crosses.f4_y280 executed steps=12 draws=2 captures=1 blur_passes=3 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
+o_seq_lens_crosses.f4_y280 executed steps=5 draws=2 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
 o_seq_lens_crosses.f4_y280 retained-vs-fresh identical
 o_seq_lens_crosses.f5_y200 720x1280 mean=179.70,174.69,194.10 hash=ba348682b7e33055
-o_seq_lens_crosses.f5_y200 executed steps=12 draws=2 captures=1 blur_passes=3 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
+o_seq_lens_crosses.f5_y200 executed steps=5 draws=2 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
 o_seq_lens_crosses.f5_y200 retained-vs-fresh identical
 o_seq_lens_crosses.f6_y120 720x1280 mean=179.68,174.80,194.04 hash=12758210e61b897a
-o_seq_lens_crosses.f6_y120 executed steps=12 draws=2 captures=1 blur_passes=3 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
+o_seq_lens_crosses.f6_y120 executed steps=5 draws=2 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
 o_seq_lens_crosses.f6_y120 retained-vs-fresh identical
 o_seq_lens_crosses.f7_y40 720x1280 mean=179.56,174.74,194.01 hash=3796b0e236ee5af7
-o_seq_lens_crosses.f7_y40 executed steps=12 draws=2 captures=1 blur_passes=3 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
+o_seq_lens_crosses.f7_y40 executed steps=5 draws=2 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
 o_seq_lens_crosses.f7_y40 retained-vs-fresh identical
 o_seq_lens_crosses.f8_y40_same 720x1280 mean=179.56,174.74,194.01 hash=3796b0e236ee5af7
 o_seq_lens_crosses.f8_y40_same executed steps=1 draws=0 captures=0 blur_passes=0 jfa_fields=0 scene_passes=0 background=drawn target_copies=0 damage_rects=0 damage_px=0 shown=composite
@@ -107,13 +107,13 @@ o_seq_lens_crosses.f8_y40_same retained-vs-fresh identical
 p_seq_lens_moves_dock_stays.f1_y60 720x1280 mean=179.42,172.79,192.56 hash=e0438ad047c3b780
 p_seq_lens_moves_dock_stays.f1_y60 executed steps=32 draws=8 captures=3 blur_passes=9 jfa_fields=0 scene_passes=3 background=drawn target_copies=1 damage_rects=1 damage_px=921600 shown=composite
 p_seq_lens_moves_dock_stays.f2_y180 720x1280 mean=179.48,172.74,192.63 hash=8e0a8d81525046ac
-p_seq_lens_moves_dock_stays.f2_y180 executed steps=19 draws=2 captures=2 blur_passes=6 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=116532 shown=composite
+p_seq_lens_moves_dock_stays.f2_y180 executed steps=12 draws=2 captures=1 blur_passes=3 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=116532 shown=composite
 p_seq_lens_moves_dock_stays.f2_y180 retained-vs-fresh identical
 p_seq_lens_moves_dock_stays.f3_y300 720x1280 mean=179.45,172.74,192.57 hash=6404a47e3503a8ab
-p_seq_lens_moves_dock_stays.f3_y300 executed steps=19 draws=2 captures=2 blur_passes=6 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=116532 shown=composite
+p_seq_lens_moves_dock_stays.f3_y300 executed steps=5 draws=2 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=116532 shown=composite
 p_seq_lens_moves_dock_stays.f3_y300 retained-vs-fresh identical
 p_seq_lens_moves_dock_stays.f4_y420_near_dock 720x1280 mean=179.35,172.83,192.48 hash=7c19b9b10915a4db
-p_seq_lens_moves_dock_stays.f4_y420_near_dock executed steps=14 draws=4 captures=1 blur_passes=3 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=116532 shown=composite
+p_seq_lens_moves_dock_stays.f4_y420_near_dock executed steps=7 draws=4 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=116532 shown=composite
 p_seq_lens_moves_dock_stays.f4_y420_near_dock retained-vs-fresh identical
 p_seq_lens_moves_dock_stays.f5_y500_on_dock 720x1280 mean=179.36,173.05,193.06 hash=207ccb4a371299ae
 p_seq_lens_moves_dock_stays.f5_y500_on_dock executed steps=8 draws=5 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=97812 shown=composite
