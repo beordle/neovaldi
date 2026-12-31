@@ -57,7 +57,12 @@ public struct MKError: Error, Equatable, Sendable {
     let model = MapModel()
     private let state = MapViewState()
     private let host = UIHostingController(rootView: AnyView(EmptyView()))
-    open weak var delegate: (any MKMapViewDelegate)? { didSet { makeViews() } }
+    open weak var delegate: (any MKMapViewDelegate)? {
+        didSet {
+            isUserAsked = false
+            makeViews()
+        }
+    }
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -67,7 +72,12 @@ public struct MKError: Error, Equatable, Sendable {
         addSubview(host.view)
         state.select = { [weak self] in self?.choose($0 as! ObjectIdentifier?, isByUser: true) }
         state.changes = [CameraListener(frequency: .continuous) { [weak self] _ in self?.cameraMoved() }, CameraListener(frequency: .onEnd) { [weak self] _ in self?.cameraRests() }]
-        state.moved = { [weak self] in self?.willChange(false) }
+        state.moved = { [weak self] in
+            self?.willChange(false)
+            self?.tellMode(false)
+        }
+        dress()
+        model.settled = { [weak self] in self?.settled($0) }
         model.page.heard = { [weak self] in self?.heard($0) }
         model.user.moved = { [weak self] in self?.userMoved() }
     }
@@ -78,16 +88,25 @@ public struct MKError: Error, Equatable, Sendable {
     /// Set, but not yet on the screen.
     private var isPending = true, isAnimated = false, isChanging = false
     private func go(_ position: MapCameraPosition, _ animated: Bool) {
-        willChange(animated)
-        isPending = true
+        let there = trial(position)
+        // Numbers that are none lead nowhere.
+        guard there.target(of: position) != nil else { return }
+        // To where it is already there is no way: nothing changes, and nobody is told that something does.
+        if isPending || isChanging || model.view.size == .zero || there.view != model.view {
+            willChange(animated)
+            isPending = true
+        }
         if animated, model.view.size != .zero { withAnimation(.smooth(duration: 0.5)) { state.position = position } } else { state.position = position }
+        tellMode(animated)
     }
-    private func willChange(_ animated: Bool) {
+    private func tellMode(_ animated: Bool) {
         let mode = userTrackingMode
         if mode != toldMode {
             toldMode = mode
             delegate?.mapView(self, didChange: mode, animated: animated)
         }
+    }
+    private func willChange(_ animated: Bool) {
         guard !isChanging else { return }
         (isChanging, isAnimated) = (true, animated)
         delegate?.mapView(self, regionWillChangeAnimated: animated)
@@ -97,6 +116,12 @@ public struct MKError: Error, Equatable, Sendable {
         isPending = false
         willChange(isAnimated)
         delegate?.mapViewDidChangeVisibleRegion(self)
+    }
+    /// The camera is where the app has sent it, though that may have been where it was.
+    private func settled(_ position: MapCameraPosition) {
+        guard isPending, position == state.position else { return }
+        isPending = false
+        cameraRests()
     }
     private func cameraRests() {
         guard isChanging else { return }
@@ -172,7 +197,8 @@ public struct MKError: Error, Equatable, Sendable {
 
     // MARK: How it looks, and what the user can do
 
-    open var preferredConfiguration: MKMapConfiguration = MKStandardMapConfiguration() { didSet { state.style = (preferredConfiguration as? MKStandardMapConfiguration)?.style ?? .standard } }
+    open var preferredConfiguration: MKMapConfiguration = MKStandardMapConfiguration() { didSet { dress() } }
+    private func dress() { state.style = standard.style(hasHighBuildings: showsBuildings) }
     private var standard: MKStandardMapConfiguration { preferredConfiguration as? MKStandardMapConfiguration ?? MKStandardMapConfiguration() }
     private func configure(_ change: (MKStandardMapConfiguration) -> Void) {
         let next = MKStandardMapConfiguration(elevationStyle: standard.elevationStyle, emphasisStyle: standard.emphasisStyle)
@@ -186,7 +212,8 @@ public struct MKError: Error, Equatable, Sendable {
         get { pointOfInterestFilter != .excludingAll }
         set { pointOfInterestFilter = newValue ? nil : .excludingAll }
     }
-    open var showsBuildings: Bool { get { standard.elevationStyle == .realistic } set { configure { $0.elevationStyle = newValue ? .realistic : .flat } } }
+    /// Buildings stand up once the camera leans.
+    open var showsBuildings = true { didSet { dress() } }
     private func allow(_ mode: MapInteractionModes, _ isAllowed: Bool) { if isAllowed { state.settings.modes.insert(mode) } else { state.settings.modes.remove(mode) } }
     open var isZoomEnabled: Bool { get { state.settings.modes.contains(.zoom) } set { allow(.zoom, newValue) } }
     open var isScrollEnabled: Bool { get { state.settings.modes.contains(.pan) } set { allow(.pan, newValue) } }
@@ -206,10 +233,19 @@ public struct MKError: Error, Equatable, Sendable {
             guard newValue != showsUserLocation else { return }
             state.settings.showsUser = newValue
             userLocation.isUpdating = newValue
+            isUserAsked = false
+            makeViews()
             if newValue { delegate?.mapViewWillStartLocatingUser(self) } else { delegate?.mapViewDidStopLocatingUser(self) }
         }
     }
-    open var isUserLocationVisible: Bool { userLocation.location.map { visibleMapRect.contains(MKMapPoint($0.coordinate)) } ?? false }
+    /// Whether the user may be somewhere in the picture, as far as the place is known.
+    open var isUserLocationVisible: Bool {
+        guard let location = userLocation.location, location.coordinate.isFinite else { return false }
+        let seen = visibleMapRect, reach = max(location.horizontalAccuracy, 0) * MKMapPointsPerMeterAtLatitude(location.coordinate.latitude), near = seen.insetBy(dx: -reach, dy: -reach)
+        var place = MKMapPoint(location.coordinate)
+        place.x = near.midX + remainder(place.x - near.midX, World.width)
+        return near.contains(place)
+    }
     open var userTrackingMode: MKUserTrackingMode {
         get { state.position.followsUserLocation ? (state.position.followsUserHeading ? .followWithHeading : .follow) : .none }
         set { setUserTrackingMode(newValue, animated: false) }
@@ -221,6 +257,7 @@ public struct MKError: Error, Equatable, Sendable {
     }
     private func userMoved() {
         (userLocation.location, userLocation.heading) = (model.user.location, model.user.heading)
+        makeViews()
         delegate?.mapView(self, didUpdate: userLocation)
     }
     private func heard(_ told: String) {
@@ -251,7 +288,7 @@ public struct MKError: Error, Equatable, Sendable {
         for one in annotations {
             if state.selected == ObjectIdentifier(one) { choose(nil, isByUser: false) }
             self.annotations.removeAll { $0 === one }
-            (one as? MKPointAnnotation)?.moved = nil
+            (one as? MKShape)?.shown[ObjectIdentifier(self)] = nil
             if let view = views.removeValue(forKey: ObjectIdentifier(one)), let kind = view.reuseIdentifier { unused[kind, default: []].append(view) }
         }
         show()
@@ -271,14 +308,28 @@ public struct MKError: Error, Equatable, Sendable {
         let least = 1000 * MKMapPointsPerMeterAtLatitude(MKMapPoint(x: rect.midX, y: rect.midY).coordinate.latitude), more = rect.width < least && rect.height < least ? rect.insetBy(dx: (rect.width - least) / 2, dy: (rect.height - least) / 2) : rect
         setVisibleMapRect(more, edgePadding: UIEdgeInsets(top: min(72, bounds.height / 5), left: min(48, bounds.width / 6), bottom: min(48, bounds.height / 6), right: min(48, bounds.width / 6)), animated: animated)
     }
+    /// The delegate has said whether it has a view of its own for the user. Without one there is the blue dot, which is no view.
+    private var isUserAsked = false
+    private var userView: MKAnnotationView? { views[ObjectIdentifier(userLocation)] }
     private func makeViews() {
         var added: [MKAnnotationView] = []
+        if !showsUserLocation { views[ObjectIdentifier(userLocation)] = nil } else if !isUserAsked, let delegate, userLocation.location != nil {
+            isUserAsked = true
+            let view = delegate.mapView(self, viewFor: userLocation)
+            views[ObjectIdentifier(userLocation)] = view
+            if let view {
+                view.annotation = userLocation
+                view.redraw = { [weak self] in self?.show() }
+                view.prepareForDisplay()
+                added.append(view)
+            }
+        }
         for annotation in annotations where views[ObjectIdentifier(annotation)] == nil {
             let view = delegate?.mapView(self, viewFor: annotation) ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: nil)
             view.annotation = annotation
             view.redraw = { [weak self] in self?.show() }
             view.prepareForDisplay()
-            (annotation as? MKPointAnnotation)?.moved = { [weak self] in self?.show() }
+            (annotation as? MKShape)?.shown[ObjectIdentifier(self)] = { [weak self] in self?.show() }
             views[ObjectIdentifier(annotation)] = view
             added.append(view)
         }
@@ -287,7 +338,7 @@ public struct MKError: Error, Equatable, Sendable {
     }
 
     open var selectedAnnotations: [any MKAnnotation] {
-        get { annotations.filter { ObjectIdentifier($0) == state.selected } }
+        get { (annotations + [userLocation]).filter { ObjectIdentifier($0) == state.selected } }
         set { choose(newValue.first.map { ObjectIdentifier($0) }, isByUser: false) }
     }
     open func selectAnnotation(_ annotation: any MKAnnotation, animated: Bool) { choose(ObjectIdentifier(annotation), isByUser: false) }
@@ -296,7 +347,7 @@ public struct MKError: Error, Equatable, Sendable {
         guard id != state.selected else { return }
         if let id, isByUser, views[id]?.isEnabled == false { return }
         func tell(_ id: ObjectIdentifier?, _ isSelected: Bool) {
-            guard let id, let annotation = annotations.first(where: { ObjectIdentifier($0) == id }), let view = views[id] else { return }
+            guard let id, let annotation = (annotations + [userLocation]).first(where: { ObjectIdentifier($0) == id }), let view = views[id] else { return }
             view.setSelected(isSelected, animated: isByUser)
             if isSelected {
                 delegate?.mapView(self, didSelect: view)
@@ -363,26 +414,27 @@ public struct MKError: Error, Equatable, Sendable {
         }
         for annotation in annotations {
             let id = ObjectIdentifier(annotation)
-            guard let view = views[id] else { continue }
-            var look = (view as? MKMarkerAnnotationView)?.look ?? MapLook()
-            look.tag = AnyHashable(id)
-            items.append(MapItem(id: MapIdentity(steps: [AnyHashable(id)]), content: .place(view.place(at: annotation.coordinate)), look: look))
+            guard let view = views[id], !view.isHidden else { continue }
+            items.append(MapItem(id: MapIdentity(steps: [AnyHashable(id)]), content: .place(view.place(at: annotation.coordinate)), look: look(view, id)))
+        }
+        if let view = userView {
+            let id = ObjectIdentifier(userLocation), mark = view.isHidden ? nil : view.place(at: userLocation.coordinate)
+            items.append(MapItem(id: MapIdentity(steps: [AnyHashable(id)]), content: .user(MapUserPlace(anchor: .center, content: { _ in AnyView(EmptyView()) }, mark: mark)), look: look(view, id)))
         }
         state.items = items
     }
 
+    private func look(_ view: MKAnnotationView, _ id: ObjectIdentifier) -> MapLook {
+        var look = (view as? MKMarkerAnnotationView)?.look ?? MapLook()
+        look.tag = AnyHashable(id)
+        return look
+    }
+
     // MARK: Points
 
+    /// From another view to this one; from the window, without one.
     private func away(_ view: UIView?) -> CGPoint {
-        func corner(_ view: UIView) -> CGPoint {
-            var (at, one) = (CGPoint.zero, Optional(view))
-            while let view = one, let above = view.superview {
-                (at, one) = (CGPoint(x: at.x + view.frame.minX - above.bounds.minX, y: at.y + view.frame.minY - above.bounds.minY), above)
-            }
-            return at
-        }
-        guard let view, view !== self else { return .zero }
-        let (own, other) = (corner(self), corner(view))
+        let own = _windowCorner, other = view?._windowCorner ?? .zero
         return CGPoint(x: own.x - other.x, y: own.y - other.y)
     }
     open func convert(_ coordinate: CLLocationCoordinate2D, toPointTo view: UIView?) -> CGPoint {

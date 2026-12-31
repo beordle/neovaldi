@@ -21,7 +21,7 @@ open class MKStandardMapConfiguration: MKMapConfiguration, @unchecked Sendable {
         self.init()
         (self.elevationStyle, self.emphasisStyle) = (elevationStyle, emphasisStyle)
     }
-    var style: MapStyle {
-        .standard(elevation: elevationStyle == .realistic ? .realistic : .flat, emphasis: emphasisStyle == .muted ? .muted : .automatic, pointsOfInterest: pointOfInterestFilter?.categories ?? .all)
+    func style(hasHighBuildings: Bool) -> MapStyle {
+        .standard(elevation: hasHighBuildings || elevationStyle == .realistic ? .realistic : .flat, emphasis: emphasisStyle == .muted ? .muted : .automatic, pointsOfInterest: pointOfInterestFilter?.categories ?? .all)
     }
 }

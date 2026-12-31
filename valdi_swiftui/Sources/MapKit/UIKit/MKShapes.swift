@@ -22,9 +22,12 @@ extension MKOverlay {
 
 open class MKShape: NSObject, MKAnnotation, @unchecked Sendable {
     public override init() { super.init() }
-    open var title: String?
-    open var subtitle: String?
+    open var title: String? { didSet { if title != oldValue { tell() } } }
+    open var subtitle: String? { didSet { if subtitle != oldValue { tell() } } }
     open var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D() }
+    /// The maps that show it, each of which shows what it is now.
+    var shown: [ObjectIdentifier: () -> Void] = [:]
+    func tell() { shown.values.forEach { $0() } }
 }
 open class MKPointAnnotation: MKShape, @unchecked Sendable {
     private var place = CLLocationCoordinate2D()
@@ -34,15 +37,14 @@ open class MKPointAnnotation: MKShape, @unchecked Sendable {
         self.init()
         (place, self.title, self.subtitle) = (coordinate, title, subtitle)
     }
-    /// A map that shows it moves it there.
+    /// The maps that show it move it there.
     open override var coordinate: CLLocationCoordinate2D {
         get { place }
         set {
             place = newValue
-            moved?()
+            tell()
         }
     }
-    var moved: (() -> Void)?
 }
 
 open class MKMultiPoint: MKShape, @unchecked Sendable {

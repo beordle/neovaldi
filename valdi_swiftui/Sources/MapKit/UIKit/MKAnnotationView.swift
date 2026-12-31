@@ -26,8 +26,13 @@ open class MKUserLocation: NSObject, MKAnnotation, @unchecked Sendable {
             if picture.superview == nil, image != nil { insertSubview(picture, at: 0) }
             picture.frame = CGRect(origin: .zero, size: image?.size ?? .zero)
             frame.size = image?.size ?? .zero
+            redraw()
         }
     }
+    /// Of whatever size the app makes it, its middle is what stands at the place.
+    open override var bounds: CGRect { didSet { if bounds.size != oldValue.size { redraw() } } }
+    open override var isHidden: Bool { didSet { if isHidden != oldValue { redraw() } } }
+    open override var alpha: CGFloat { didSet { if alpha != oldValue { redraw() } } }
     private let picture = UIImageView(image: nil)
     /// Where the middle of the view is, from the place that it stands for.
     open var centerOffset = CGPoint.zero { didSet { redraw() } }
@@ -52,10 +57,18 @@ open class MKUserLocation: NSObject, MKAnnotation, @unchecked Sendable {
         let size = bounds.size, anchor = size.width > 0 && size.height > 0 ? UnitPoint(x: 0.5 - centerOffset.x / size.width, y: 0.5 - centerOffset.y / size.height) : .center
         return MapPlace(coordinate: coordinate, anchor: anchor, isMarker: false, content: AnyView(Shown(view: self).frame(width: size.width, height: size.height).overlay(alignment: .top) { callout }), title: AnyView(EmptyView()), isNamed: false)
     }
-    fileprivate struct Shown: UIViewRepresentable {
+    struct Shown: UIViewRepresentable {
         let view: UIView
-        func makeUIView(context: Context) -> UIView { view }
-        func updateUIView(_ view: UIView, context: Context) {}
+        /// How large the view is, the app says. What is laid out is around it.
+        final class Room: UIView {
+            override func layoutSubviews() { for view in subviews { view.frame.origin = .zero } }
+        }
+        func makeUIView(context: Context) -> Room {
+            let room = Room()
+            room.addSubview(view)
+            return room
+        }
+        func updateUIView(_ room: Room, context: Context) {}
     }
     var hasCallout: Bool { canShowCallout && isSelected && annotation?.title?.isEmpty == false }
     @ViewBuilder fileprivate var callout: some View {
@@ -92,17 +105,23 @@ open class MKUserLocation: NSObject, MKAnnotation, @unchecked Sendable {
     override func place(at coordinate: CLLocationCoordinate2D) -> MapPlace {
         let title = annotation?.title ?? "", image = isSelected ? selectedGlyphImage ?? glyphImage : glyphImage
         var content: AnyView?
-        if let image { content = AnyView(Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()) } else if let glyphText { content = AnyView(Text(verbatim: glyphText)) }
+        // Of the two, the text is what is shown.
+        if let glyphText { content = AnyView(Text(verbatim: glyphText)) } else if let image { content = AnyView(Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()) }
         // The subtitle is there for the one that is selected, unless the app wants it always or it is in the callout.
         let subtitle = subtitleVisibility == .visible || subtitleVisibility == .adaptive && isSelected && !hasCallout ? annotation?.subtitle : nil
         var place = MapPlace(coordinate: coordinate, anchor: .bottom, isMarker: true, content: content, title: AnyView(Text(verbatim: title)), subtitle: subtitle, glyph: glyphTintColor.map { AnyShapeStyle(Color(uiColor: $0)) },
                         isNamed: !title.isEmpty && titleVisibility != .hidden)
         if hasCallout { place.callout = AnyView(callout) }
+        place.opacity = alpha
+        // The balloon is drawn, and what the app has put into the view lies over it.
+        if !subviews.isEmpty { place.over = AnyView(Shown(view: self).frame(width: bounds.width, height: bounds.height)) }
         return place
     }
     var look: MapLook {
         var look = MapLook()
         look.tint = markerTintColor.map { AnyShapeStyle(Color(uiColor: $0)) }
+        // The view has decided on it already.
+        look.subtitles = .visible
         return look
     }
 }
