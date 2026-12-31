@@ -31,6 +31,7 @@ import { Photos } from './page_photos.mjs';
 import { Pictures, PictureWork } from './page_pictures.mjs';
 import { Players } from './page_player.mjs';
 import { Recorders } from './page_recorder.mjs';
+import { SCENE, SceneValues, SCENE_VALUES } from './page_scene_values.mjs';
 import { Services } from './page_services.mjs';
 import { Sound } from './page_sound.mjs';
 import { Speech } from './page_speech.mjs';
@@ -47,7 +48,9 @@ const PROGRAM = '/app/app';
 const HOME = '/home', LIBRARY = `${HOME}/Library`;
 /** The folders of an app as Apple documents them: by these names Foundation finds them where they are not its own system's. */
 const CACHES = `${LIBRARY}/Caches`, PREFERENCES = `${LIBRARY}/Preferences`;
-const ENVIRONMENT = { HOME, TMPDIR: '/tmp', TZ: readersTimeZone(), XDG_CACHE_HOME: CACHES, XDG_CONFIG_HOME: PREFERENCES, XDG_DATA_HOME: `${LIBRARY}/Application Support` };
+const ENVIRONMENT = { HOME, TMPDIR: '/tmp', TZ: readersTimeZone(), XDG_CACHE_HOME: CACHES, XDG_CONFIG_HOME: PREFERENCES, XDG_DATA_HOME: `${LIBRARY}/Application Support`,
+  // Foundation finds defaults by a name, from where all of them are.
+  SCENE_STORAGE: `${PREFERENCES.replace(/[^/]+/g, '..').slice(1)}${SCENE_VALUES}` };
 
 /** What a Swift module asks of its system: a clock, random numbers, somewhere to write, and files. */
 function wasiImports(memory, files, options, environment) {
@@ -207,39 +210,30 @@ function writePreferences(files) {
 `);
   // As it mostly is, also in the files that are kept.
   try { if (files.read(path).join() === content.join()) return; } catch { /* There is none. */ }
-  files.write(path, content);
+  // They are the page's to say, also in one that only reads the app's files.
+  files.place(path, content);
 }
 
 const NOTICES = {
   elsewhere: { zh: '这个 App 已在另一个页面中打开，在这里所做的更改不会保存。', en: 'This app is open in another page. Changes made here are not saved.' },
   full: { zh: '储存空间不足，最近的更改还没有保存。', en: 'Storage is full. The latest changes are not saved yet.' },
+  left: { zh: '另一个页面已经关闭。重新加载这个页面后，在这里所做的更改才会保存。', en: 'The other page was closed. What you change here is saved once this page is reloaded.' },
+  unopened: { zh: '无法打开这个 App 的文件，在这里所做的更改不会保存。', en: 'The files of this app cannot be opened. Changes made here are not saved.' },
   failed: { zh: '最近的更改没能保存。', en: 'The latest changes could not be saved.' },
 };
+const RELOAD = { zh: '重新加载', en: 'Reload', run: () => location.reload() };
 /** What earlier pages of the app have left of its files, as they are before it starts. */
-async function restore(files, id, scene) {
+async function restore(files, id) {
   const notice = new Notice();
   const kept = await keepFiles(files, {
     home: HOME, id, caches: CACHES,
     notify(what) {
       if (!what) notice.hide();
-      else notice.show(NOTICES[what], [...(what === 'elsewhere' ? [{ zh: '改在这里使用', en: 'Use Here', run: () => kept.takeOver() }] : []), { zh: '好', en: 'OK' }]);
+      else notice.show(NOTICES[what], [...{ elsewhere: [{ zh: '改在这里使用', en: 'Use Here', run: () => kept.takeOver() }], left: [RELOAD], unopened: [RELOAD] }[what] ?? [], { zh: '好', en: 'OK' }]);
     },
   });
   // They are there before the app starts, as on a device.
   for (const folder of [`${HOME}/Documents`, PREFERENCES]) files.makeDirectory(folder);
-  // What belongs to a window is gone with it. The app keeps it by the name of the scene.
-  for (const path of files.list(PREFERENCES)) if (/\/SceneStorage[^/]*\.plist$/.test(path) && !path.endsWith(`/${scene}.plist`)) files.remove(path);
-}
-/** A name for the window's scene, which a tab has until it is closed. */
-function sceneName() {
-  const key = 'neovaldi-scene';
-  // One test goes on with the files of the one before.
-  if (window.__neovaldiHooks?.appLaunch?.contents) return 'SceneStorage';
-  try {
-    const name = sessionStorage.getItem(key) ?? `SceneStorage-${crypto.randomUUID()}`;
-    sessionStorage.setItem(key, name);
-    return name;
-  } catch { return 'SceneStorage'; }
 }
 
 /** What the app is delivered with: `list` is the address of a JSON list of files, each by its path beside the list. */
@@ -268,11 +262,12 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
   let app;
   const files = new MemoryFiles();
   files.write(PROGRAM, new Uint8Array(0));
-  const scene = sceneName();
   for (const name of timeZoneNames()) files.provide(`/usr/share/zoneinfo/${name}`, () => timeZoneFile(name));
-  const coming = Promise.all([compile(url), list && deliver(list, files), restore(files, id || new URL('.', document.baseURI).pathname, scene)]);
+  const name = id || new URL('.', document.baseURI).pathname;
+  const scene = new SceneValues(files, name);
+  const coming = Promise.all([compile(url), list && deliver(list, files), restore(files, name)]);
   // A test starts the app with options and with files of its own, and can take over what the app keeps.
-  if (window.__neovaldiHooks) window.__neovaldiHooks.appKept = () => files.list(HOME).map((path) => [path, files.read(path)]);
+  if (window.__neovaldiHooks) window.__neovaldiHooks.appKept = () => [HOME, SCENE].flatMap((folder) => files.list(folder)).map((path) => [path, files.read(path)]);
   const { options = [], contents = {} } = window.__neovaldiHooks?.appLaunch ?? {};
   const bytes = (at, size) => new Uint8Array(app.memory.buffer, at, size);
   const text = (at, size) => new TextDecoder().decode(bytes(at, size));
@@ -377,6 +372,7 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
     clearTimeout(settling);
     settling = undefined;
     app.swiftui_settle();
+    scene.keep();
   };
   const settleSoon = () => { settling ??= setTimeout(settle, SETTLES_AFTER); };
   turns.port1.onmessage = ({ data }) => { if (data === turn) runTasks(); };
@@ -390,11 +386,11 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension, id) {
     },
   };
 
-  const wasi = wasiImports(() => app.memory, files, options, { ...ENVIRONMENT, SCENE_STORAGE: scene });
+  const wasi = wasiImports(() => app.memory, files, options, ENVIRONMENT);
   // The browser takes a moment to say what it knows. It has that while the app comes, which mostly takes longer.
   const [[module]] = await Promise.all([coming, services.prepare()]);
   writePreferences(files);
-  for (const [path, content] of Object.entries(contents)) files.write(path, Uint8Array.from(atob(content), (letter) => letter.charCodeAt(0)));
+  for (const [path, content] of Object.entries(contents)) files.place(path, Uint8Array.from(atob(content), (letter) => letter.charCodeAt(0)));
   const imports = { neovaldi: engine, web_system: system, wasi_snapshot_preview1: {} };
   for (const { module: from, name } of WebAssembly.Module.imports(module)) {
     if (from === 'wasi_snapshot_preview1') imports[from][name] = wasi[name];

@@ -166,8 +166,8 @@ extension AppStorage {
 }
 
 enum SceneValues {
-    /// The app has one window. Its values are not among the app's defaults, for they go with the window: the host, which knows when it is
-    /// closed, says by which name they are kept.
+    /// The app has one window. Its values are not among the app's defaults, for they go with the window: the host, which keeps them
+    /// with that, says by which name they are found.
     nonisolated(unsafe) static let store = UserDefaults(suiteName: ProcessInfo.processInfo.environment["SCENE_STORAGE"] ?? "SceneStorage")
 }
 

@@ -51,13 +51,13 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
 - **`Sources/SystemScreens`**：系统替 UIKit 显示的画面，现在是 `UIImagePickerController` 的相机、选照片和裁方形，用 SwiftUI 和上面两个模块做成。
 - **把文件交出去**：`fileMover` 在有保存对话框的浏览器里把文件写到用户选的地方，别的浏览器是下载；App 看不到那个地方，结果里的 `URL` 是移走之后 App 还能读的那一份。`ShareLink` 的链接和文字用系统的分享面板，没有时给一个文本文件。
 - **App 的文件**：重新加载网页后还在。规则照苹果的文档：`Documents` 和 `Library`（`Application Support`、`Preferences`）一直留着；`Library/Caches` 也留着，但空间很少时在 App 启动前清空，运行时从不清；`tmp` 只在这一页里有。文件的树只有一份，在页面的 `valdi_glass/web/page_files.mjs`；留到下一页由三个文件做：`page_kept_files.mjs` 把 App 一口气做完的改动作为一次提交，`page_files_worker.mjs` 在浏览器的私有文件系统（OPFS）里写，`page_files_store.mjs` 是写法。
-  - 只往后写，不覆盖：一次改动写完校验过才算数，所以网页在任何时刻关掉，下一页看到的是改动之前或之后的样子，不会是一半，不管 App 是不是用 `.atomic` 写的。网页藏起来或关掉时还没写完的（最多约 4 MB）当场放进 `localStorage`，下一页先补上；再大的，浏览器会先问用户要不要离开。网页正在关掉的那一刻，浏览器什么都不再取：App 在最后一次保存里能写，但读不出还没读过的大文件（4 MB 以上），那次读得到读写错误。
-  - App 从第一行起就能读：启动时只读目录和小文件，大文件在 App 读它时才当场取，一次最多 1 MB，不整个放进内存。OPFS 的同步读写只在 worker 里有，而 App 跑在页面的线程上，页面不许等 worker，所以读走的是对 Blob 的同步请求；不许这样请求的浏览器在启动前全部读进内存。
-  - 一个 App 同时只有一页能改文件（Web Locks 的 `neovaldi-files:<名字>`），先打开的那页有。别的页面照样能用，看到的是它启动时的文件：改 `Documents` 和 `Library` 会得到 `CocoaError.fileWriteVolumeReadOnly`，`Caches` 和 `tmp` 只在它自己的内存里改；页面底部说明这件事，按「改在这里使用」就把文件要过来并重新加载。
-  - 没有空间时写入得到 `CocoaError.fileWriteOutOfSpace`。有的浏览器为了不让网站认出用户，报的剩余空间比实际多：这时头一次写已经成功返回，一会儿才发现写不下，页面告诉用户，之后的写入才得到这个错误；有了空间会自动补上。
-  - 不许网页存文件的浏览器（有的无痕窗口）照常运行，文件只在内存里，日志里说一行。App 存过用户的东西、用户也碰过页面之后，才请浏览器别自动清掉它（`navigator.storage.persist`），只问一次。
+  - 只往后写，不覆盖：一次改动写完校验过才算数，所以网页在任何时刻关掉，下一页看到的是改动之前或之后的样子，不会是一半，不管 App 是不是用 `.atomic` 写的。网页藏起来或关掉时还没写完的（最多约 4 MB）当场放进 `localStorage`，下一页接着做，就像是它自己改的：还是写不下时，那些内容照样读得到，用户也会再听到一次；再大的，浏览器会先问用户要不要离开。网页正在关掉的那一刻，浏览器什么都不再取：App 在最后一次保存里能写，但读不出还没读过的大文件（4 MB 以上），那次读得到读写错误。
+  - App 从第一行起就能读：启动时只读目录和小文件，大文件在 App 读它时才当场取，一次最多 1 MB，不整个放进内存。OPFS 的同步读写只在 worker 里有，而 App 跑在页面的线程上，页面不许等 worker，所以读走的是对 Blob 的同步请求；不许这样请求的浏览器在启动前全部读进内存，App 自己写的也留在内存里。在大文件里零散地改几个字节，只取、只写那几处。交给用户的文件（共享、下载）是当时的样子，App 随后删了它也不影响。
+  - 一个 App 同时只有一页能改文件（Web Locks 的 `neovaldi-files:<名字>`），先打开的那页有。别的页面照样能用，看到的是它启动时的文件：改 `Documents` 和 `Library` 会得到 `CocoaError.fileWriteVolumeReadOnly`，`Caches` 和 `tmp` 只在它自己的内存里改；页面底部说明这件事，按「改在这里使用」就把文件要过来并重新加载，别的页面不动；拿着文件的那页如果还有存不下的东西就不给，仍这样提示。那页关掉后，剩下的页面会说一声，重新加载就能保存；它不会自己接着写，因为它看到的可能已经是旧的。
+  - 没有空间时写入得到 `CocoaError.fileWriteOutOfSpace`，算上还没写完的所有改动；从 `tmp` 移进来、把文件加长也一样。第一次打开就没有空间时也是这样。有的浏览器为了不让网站认出用户，报的剩余空间比实际多：这时头一次写已经成功返回，一会儿才发现写不下，页面告诉用户（一次），之后的写入才得到这个错误；有了空间会自动补上，下次启动前也会先清空 `Caches` 腾地方。
+  - 不许网页存文件的浏览器（有的无痕窗口）照常运行，文件只在内存里，日志里说一行。能存却打不开时（读写出错、一直没有回答）不当作没有文件：`Documents` 和 `Library` 只读，页面底部说明。App 存过用户的东西、用户也碰过页面之后，才请浏览器别自动清掉它（`navigator.storage.persist`），只问一次。
   - 同一个网址下的几个 App 各有各的文件，默认按网页所在的文件夹分；`stage_web.sh` 的 `APP_ID`（网页里的 `neovaldi-app-id`）给一个固定的名字，换了文件夹也找得到。**有了用户之后不要再改它。**
-  - `UserDefaults` 在这里要有人叫才写进文件，页面在 App 做过事后半秒和网页藏起来时叫一次（`swiftui_settle`）。`@SceneStorage` 跟着标签页：重新加载、浏览器恢复标签页时还在，标签页关掉就没了，和苹果说的「窗口关掉，数据也没了」一样。
+  - `UserDefaults` 在这里要有人叫才写进文件，页面在 App 做过事后半秒和网页藏起来时叫一次（`swiftui_settle`）。`@SceneStorage` 是每个标签页自己的，不在 App 的文件里，而在浏览器的 `sessionStorage`（`page_scene_values.mjs`）：重新加载、离开再回来、浏览器恢复标签页时还在，不能改文件的那一页也一样；标签页关掉就没了，和苹果说的「窗口关掉，数据也没了」一样。
 - **视频**：`UIKit/Video.swift` 的 `_VideoDecoder`，是页面的 `video` 服务，用浏览器的解码器做。解出来的画面留在页面。
 - **`Sources/NeoValdiHost`**、**`Sources/CNeoValdi`**：和引擎之间的 C 接口。网页上由 `valdi_glass/web/page_native_app.mjs` 接起来。
 - **`web_system`**：Swift 在网页的 wasm 里缺的系统部分，单独一个包，只在为网页编译时用。`WebTasks` 让 Swift 的任务在网页的事件循环里轮流跑（网页只有一个线程，不许等待）；`Dispatch` 是同一条线程上的 `DispatchQueue`、定时器等，等不到结果的等待会带着说明停下；`RunLoops` 补上 Foundation 的 `Timer` 底下缺的几个函数和 `RunLoop.main`，`Timer` 本身是苹果开源的原版（`Timer.publish` 在 `Sources/Combine/RunLoop+Scheduler.swift`），还有 `OperationQueue` 和按名字发、按名字听的通知（wasm 的 Foundation 只有按类型的）；`FoundationNetworking` 是苹果开源的原版，传输由浏览器的 `fetch` 和 `WebSocket` 来做。检查：`tools/check_web_system.sh`。

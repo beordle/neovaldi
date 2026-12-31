@@ -151,6 +151,37 @@ await step('a second page of the app reads the files, changes none, and has them
   await second.close();
 });
 
+await step('the files go to the page where they are asked for, and no other page is loaded again', async () => {
+  for (let round = 0; round < 3; round++) {
+    const pages = [];
+    for (let i = 0; i < 3; i++) pages.push(await open('three'));
+    const loads = [0, 0, 0];
+    pages.forEach((page, i) => page.on('load', () => { loads[i] += 1; }));
+    await Promise.all([pages[2].waitForEvent('load'), pages[2].evaluate(() => kept.takeOver())]);
+    await start(pages[2], 'three', 1);
+    // A page that waits looks after a while.
+    await sleep(4000);
+    check(loads.join() === '0,0,1', `They were loaded again: ${loads}`);
+    const said = await Promise.all(pages.map((page) => page.evaluate(() => `${kept.isReadOnly} ${notes}`)));
+    check(said.join() === 'true elsewhere,true elsewhere,false ', said.join());
+    for (const page of pages) await page.close();
+  }
+});
+
+await step('a page is told when the one that had the files is gone, and not when that is only loaded again', async () => {
+  const first = await open('left'), second = await open('left');
+  await first.reload();
+  await start(first, 'left', 1);
+  await sleep(5000);
+  check(await second.evaluate(() => notes.join()) === 'elsewhere' && !await first.evaluate(() => kept.isReadOnly), 'It took them for left');
+  await first.close();
+  await second.waitForFunction(() => notes.at(-1) === 'left', undefined, { timeout: 10000 });
+  await second.reload();
+  await start(second, 'left', 1);
+  check(await second.evaluate(() => !kept.isReadOnly), 'It does not have them');
+  await second.close();
+});
+
 await step('each app has files of its own', async () => {
   const [one, two] = [await open('/one/'), await open('/two/')];
   await one.evaluate(() => files.write('/home/a', new Uint8Array([1])));
@@ -194,6 +225,75 @@ await step('a full disk is an error of the app, and what is removed makes room',
   return `${first}, then ${second}`;
 });
 
+/** Lets the origin have only so many bytes more than it has, or as many as ever. */
+async function leaveRoom(page, more) {
+  const cdp = await context.newCDPSession(page);
+  const { usage } = await cdp.send('Storage.getUsageAndQuota', { origin: new URL(site).origin });
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin: new URL(site).origin, ...(more === undefined ? {} : { quotaSize: Math.max(1, Math.round(usage + more)) }) });
+}
+await step('what found no room is not lost when the page is loaded again, and the caches make room for it', async () => {
+  const page = await open('full again');
+  await page.evaluate(() => { files.write('/home/note', new Uint8Array(10)); files.write('/home/Library/Caches/c', new Uint8Array(6 << 20)); });
+  await rest(page);
+  await leaveRoom(page, 200000);
+  await page.evaluate(() => files.write('/home/note', new Uint8Array(2 << 20).fill(5)));
+  await page.waitForFunction(() => notes.includes('full'));
+  await page.reload();
+  await start(page, 'full again', 1);
+  await rest(page);
+  check(await page.evaluate(() => [files.list('/home'), files.read('/home/note').length, files.read('/home/note').at(-1), notes.length].join()) === '/home/note,2097152,5,0', 'It is not there');
+  // Where nothing can make room, it goes on being there and the user is told again.
+  await leaveRoom(page, 1000);
+  await page.evaluate(() => files.write('/home/more', new Uint8Array(2 << 20).fill(6)));
+  await page.waitForFunction(() => notes.includes('full'));
+  await page.reload();
+  await start(page, 'full again', 1);
+  await page.waitForFunction(() => notes.includes('full'));
+  check(await page.evaluate(() => files.read('/home/more').at(-1)) === 6, 'It is gone');
+  await leaveRoom(page);
+  await page.reload();
+  await start(page, 'full again', 1);
+  await rest(page);
+  check(await page.evaluate(() => files.read('/home/more').at(-1) === 6 && notes.length === 0 && localStorage.getItem('neovaldi-files:full again') === null), 'It is not kept');
+  await page.close();
+});
+await step('an app that starts for the first time on a full disk is told', async () => {
+  const page = await context.newPage();
+  await page.goto(`${site}/checks/page.html`);
+  await leaveRoom(page, -1e12);
+  await start(page, 'full from the start', 1);
+  await page.waitForFunction(() => notes.includes('full'));
+  check(await page.evaluate(() => { const { descriptor } = app.open('home/a', 1); return app.put(descriptor, new Uint8Array(1000), 0); }) === 51, 'The app is told nothing');
+  await leaveRoom(page);
+  await page.close();
+});
+await step('files that cannot be opened are not taken for none', async () => {
+  const page = await context.newPage();
+  await page.route('**/page_files_worker.mjs', (route) => route.abort());
+  await page.goto(`${site}/checks/page.html`);
+  await start(page, 'unopened', 1);
+  check(await page.evaluate(() => `${notes} ${app.open('home/a', 1).error} ${app.open('tmp/a', 1).error}`) === 'unopened 69 undefined', 'It is not told');
+  await page.close();
+});
+await step('what was given to the user can be read whatever becomes of the file', async () => {
+  const page = await open('lent');
+  await page.evaluate(() => files.write('/home/film', new Uint8Array(5 << 20).fill(3)));
+  await rest(page);
+  await page.reload();
+  await start(page, 'lent', 1);
+  check(await page.evaluate(async () => {
+    const { blob, giveBack } = files.lend('/home/film'), file = new File([blob], 'film');
+    files.remove('/home/film');
+    files.write('/home/other', new Uint8Array(100));
+    await new Promise((later) => { setTimeout(later, 1000); });
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    giveBack();
+    return bytes.length === 5 << 20 && bytes.at(-1) === 3 && kept.isKept;
+  }), 'It is gone');
+  await rest(page);
+  await page.close();
+});
+
 await step('a browser that keeps nothing runs the app in memory, and says so once', async () => {
   const page = await context.newPage();
   page.on('console', (message) => (page.logs ??= []).push(message.text()));
@@ -218,6 +318,10 @@ await step('a browser in which nothing may wait has it all in memory', async () 
   await page.reload();
   await start(page, 'no waiting', 1);
   check(await page.evaluate(() => files.read('/home/large').at(-1) === 8), 'It is not read');
+  // Nor what this page writes itself.
+  await page.evaluate(() => files.write('/home/second', new Uint8Array(5 << 20).fill(9)));
+  await rest(page);
+  check(await page.evaluate(() => files.read('/home/second').at(-1) === 9), 'What it wrote is not read');
   await page.close();
 });
 
@@ -347,6 +451,81 @@ await step('what belongs to the window is gone with it, and the rest is not', as
   check(await session.page.getByRole('status').count() === 1, 'The first page does not say that it keeps nothing any more');
   await session.page.close();
   await second.page.close();
+});
+await step('a second page starts whatever the first one has done by then, and in another language', async () => {
+  let isLate = true;
+  await context.route('**/app.wasm', async (route) => {
+    if (isLate) { isLate = false; await sleep(5000); }
+    await route.continue().catch(() => {});
+  });
+  // Nothing was kept yet.
+  await context.route('**/index.html', async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replace('name="neovaldi-app-id" content=""', 'name="neovaldi-app-id" content="never started"') });
+  });
+  const page = await context.newPage();
+  const first = openApp(page);
+  await sleep(2000);
+  const other = await context.newPage();
+  await other.addInitScript(() => Object.defineProperty(navigator, 'languages', { get: () => ['de-DE', 'en'] }));
+  for (const session of [await openApp(other), await first]) isClean(session);
+  check(await other.getByRole('status').count() === 1 && await page.getByRole('status').count() === 0, 'The first does not have the files');
+  await context.unroute('**/index.html');
+  await context.unroute('**/app.wasm');
+  await page.close();
+  await other.close();
+});
+await step('what belongs to a window stays with its tab, whatever other pages do', async () => {
+  const count = async (session, to) => { for (let i = 1; i <= to; i++) { await tap(session, /^Counted/); await shows(session, `Counted in this window: ${i}`); } await sleep(800); };
+  const again = async (session, there) => { await there(); await comes(session); };
+  const first = await openApp();
+  await count(first, 2);
+  const second = await openApp();
+  await shows(second, 'Counted in this window: 0');
+  await count(second, 1);
+  await again(second, () => second.page.reload());
+  await shows(second, 'Counted in this window: 1');
+  await first.page.goto('about:blank');
+  await again(second, () => second.page.reload());
+  await shows(second, 'Counted in this window: 1');
+  await second.page.close();
+  await again(first, () => first.page.goBack());
+  await shows(first, 'Counted in this window: 2');
+  await first.page.close();
+});
+await step('the keys reach what the page says, and come back to the app', async () => {
+  const first = await openApp(), second = await openApp();
+  const { page } = second;
+  const at = () => page.evaluate(() => (document.activeElement.closest('[data-page-notice]') ? document.activeElement.textContent : document.activeElement.closest('#accessibility') ? 'app' : 'page'));
+  /** The browser's focus follows the engine's with a frame. */
+  const press = async (key) => {
+    await page.keyboard.press(key);
+    await second.waitFor(async () => await at() !== 'page', 5000, 50, `the focus after ${key}`);
+  };
+  await press('Tab');
+  check(await at() === 'Use Here', `It is at ${await at()}`);
+  await press('Tab');
+  await second.settle(undefined, { atLeastMs: 500 });
+  check(await at() === 'OK', `It is at ${await at()}`);
+  const seen = [];
+  for (let i = 0; i < 60 && !(seen.includes('app') && seen.at(-1) === 'Use Here'); i++) { await press('Tab'); seen.push(await at()); }
+  check(seen.includes('app') && seen.at(-1) === 'Use Here', `It went to ${seen}`);
+  // Backwards from the first of the app.
+  while (await at() !== 'app') await press('Tab');
+  await press('Shift+Tab');
+  check(await at() === 'OK', `Back it is at ${await at()}`);
+  await page.keyboard.press('Enter');
+  check(await page.getByRole('status').count() === 0, 'It is still there');
+  isClean(second);
+  await first.page.close();
+  // It is said again once there is something to do about it.
+  await page.getByRole('button', { name: 'Reload' }).waitFor({ timeout: 15000 });
+  await shot(second, 'files-after-the-other-page');
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Reload' }).click()]);
+  await comes(second);
+  await sleep(1000);
+  check(await page.getByRole('status').count() === 0, 'It does not have the files');
+  await page.close();
 });
 await step('a new version of the app finds the files of the old one', async () => {
   // The same address with another program.
