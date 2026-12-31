@@ -35,6 +35,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - name: Install what the tools for catalogs run on
+        run: apt-get update && apt-get install -y python3
       - name: Run the tests
         run: swift test --package-path valdi_swiftui
 

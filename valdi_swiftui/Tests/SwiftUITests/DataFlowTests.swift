@@ -155,7 +155,10 @@ extension FocusedValues {
     #if !canImport(Darwin)
     /// Foundation writes them only when it is told to: a host does that for all that the app has.
     @Test func whatIsSetInAnyDefaultsComesIntoTheirFiles() throws {
-        let own = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config")
+        // Foundation puts them below the HOME of the environment, which its own home directory does not follow.
+        let environment = ProcessInfo.processInfo.environment
+        let home = environment["HOME"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser
+        let own = environment["XDG_CONFIG_HOME"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent(".config")
         let names = ["one", "two"].map { "whatIsSetInAnyDefaults-\($0)-\(UUID().uuidString)" }
         defer { for name in names { UserDefaults.standard.removePersistentDomain(forName: name) } }
         for (number, name) in names.enumerated() { UserDefaults(suiteName: name)!.set([number, 2], forKey: "list") }
