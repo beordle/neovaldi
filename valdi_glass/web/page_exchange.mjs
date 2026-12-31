@@ -31,7 +31,7 @@ export class FileExchange {
   /** To another app where the system can and `shares` asks for it, else as a download. */
   async handOver({ path, shares }) {
     const name = path.slice(path.lastIndexOf('/') + 1);
-    const file = new File([this._files.read(path)], name);
+    const file = new File([this._files.blob(path)], name);
     if (shares && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file] });
@@ -52,7 +52,7 @@ export class FileExchange {
   }
 
   async move({ paths }) {
-    const files = paths.map((path) => new File([this._files.read(path)], path.slice(path.lastIndexOf('/') + 1)));
+    const files = paths.map((path) => new File([this._files.blob(path)], path.slice(path.lastIndexOf('/') + 1)));
     const isOne = files.length === 1;
     const choose = isOne ? globalThis.showSaveFilePicker : globalThis.showDirectoryPicker;
     if (!choose) {
