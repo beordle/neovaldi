@@ -30,8 +30,9 @@ public final class CTRun: @unchecked Sendable {
     /// A glyph before it has its place in the line.
     struct Piece {
         var glyph: Int, cluster: Int, advance: Double, x = 0.0, y = 0.0
-        /// Whether the line may end after it, and grow and shrink there; and whether it is a space.
-        var isSpace = false
+        /// Whether the line may end after it, and grow and shrink there; whether it is a space, and whether it is a mark that
+        /// may hang over the end of the line.
+        var isSpace = false, hangs = false
     }
     init(_ pieces: [Piece], _ attributes: [NSAttributedString.Key: Any], _ font: CTFont, _ range: CFRange, isRightToLeft: Bool, shift: CGFloat, from start: Double) {
         (self.pieces, self.attributes, self.font, self.range, self.shift) = (pieces, attributes, font, range, shift)

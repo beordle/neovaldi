@@ -19,7 +19,8 @@ public enum CTLineTruncationType: UInt32, Sendable { case start = 0, end = 1, mi
 public struct CTLineBoundsOptions: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
-    public static let excludeTypographicLeading = Self(rawValue: 1), excludeTypographicShifts = Self(rawValue: 1 << 1), useGlyphPathBounds = Self(rawValue: 1 << 3)
+    public static let excludeTypographicLeading = Self(rawValue: 1), excludeTypographicShifts = Self(rawValue: 1 << 1), useHangingPunctuation = Self(rawValue: 1 << 2)
+    public static let useGlyphPathBounds = Self(rawValue: 1 << 3), useOpticalBounds = Self(rawValue: 1 << 4)
 }
 
 /// A text in one line.
@@ -27,7 +28,7 @@ public final class CTLine: @unchecked Sendable {
     let runs: [CTRun], range: CFRange
     /// Where each character that is written for itself begins and ends, from left to right.
     let clusters: [Cluster]
-    struct Cluster { let start: Int, end: Int, left: Double, right: Double, isRightToLeft: Bool, isSpace: Bool }
+    struct Cluster { let start: Int, end: Int, left: Double, right: Double, isRightToLeft: Bool, isSpace: Bool, hangs: Bool }
     let width: Double
     /// What the characters of the text are, by which it is cut.
     let ends: [Int: Int]
@@ -39,8 +40,8 @@ public final class CTLine: @unchecked Sendable {
             var found: [Cluster] = [], at = run.start
             for piece in run.pieces {
                 let right = at + piece.advance
-                if let last = found.last, last.start == piece.cluster { found[found.count - 1] = Cluster(start: last.start, end: last.end, left: last.left, right: right, isRightToLeft: last.isRightToLeft, isSpace: last.isSpace && piece.isSpace) } else {
-                    found.append(Cluster(start: piece.cluster, end: ends[piece.cluster] ?? piece.cluster + 1, left: at, right: right, isRightToLeft: run.status.contains(.rightToLeft), isSpace: piece.isSpace))
+                if let last = found.last, last.start == piece.cluster { found[found.count - 1] = Cluster(start: last.start, end: last.end, left: last.left, right: right, isRightToLeft: last.isRightToLeft, isSpace: last.isSpace && piece.isSpace, hangs: last.hangs && piece.hangs) } else {
+                    found.append(Cluster(start: piece.cluster, end: ends[piece.cluster] ?? piece.cluster + 1, left: at, right: right, isRightToLeft: run.status.contains(.rightToLeft), isSpace: piece.isSpace, hangs: piece.hangs))
                 }
                 at = right
             }
@@ -59,7 +60,7 @@ public func CTLineCreateWithAttributedString(_ attrString: CFAttributedString) -
 
 /// Works out where the glyphs of a text stand.
 private struct LineWriter {
-    private struct Letter { let start: Int, end: Int, scalars: [Unicode.Scalar], isHeld: Bool, isSpace: Bool; var level: Int }
+    private struct Letter { let start: Int, end: Int, scalars: [Unicode.Scalar], isHeld: Bool, isSpace: Bool, hangs: Bool; var level: Int }
     let line: CTLine
     init(_ text: NSAttributedString) {
         let string = text.string
@@ -72,7 +73,7 @@ private struct LineWriter {
             let end = at + character.utf16.count
             while span + 1 < spans.count, spans[span].range.location + spans[span].range.length <= at { span += 1 }
             let own = spans[span].font.face?.file.written(character)
-            letters.append(Letter(start: at, end: end, scalars: own ?? FontFile.seen(character), isHeld: own != nil, isSpace: character.isWhitespace, level: Self.direction(character)))
+            letters.append(Letter(start: at, end: end, scalars: own ?? FontFile.seen(character), isHeld: own != nil, isSpace: character.isWhitespace, hangs: character.hangs, level: Self.direction(character)))
             ends[at] = end
             at = end
         }
@@ -120,11 +121,16 @@ private struct LineWriter {
             }
             let tracking = number(kCTTrackingAttributeName).flatMap { $0 == 0 ? nil : $0 }, kern = number(kCTKernAttributeName), room = tracking ?? kern ?? 0
             var pieces: [CTRun.Piece] = []
+            // The font's matrix makes its glyphs larger, and so the way from one to the next. The line itself goes on straight.
+            let matrix = font._matrix, shape = CGAffineTransform(a: matrix.a, b: 0, c: matrix.c, d: matrix.d, tx: 0, ty: 0)
             if part.isHeld, let face = font.face {
                 let text = here.flatMap { letter in letter.scalars.map { (scalar: $0, cluster: letter.start) } }, unit = font.unit
                 let shaped = face.shape(text, size: Double(font.pointSize), isLoose: number(kCTLigatureAttributeName).map { $0 == 0 } ?? (tracking != nil), isKerned: tracking != nil || kern != 0,
                                         hasTabularDigits: font._kind == .monospacedDigit)
-                pieces = shaped.map { CTRun.Piece(glyph: $0.glyph, cluster: $0.cluster, advance: $0.advance * unit, x: $0.x * unit, y: $0.y * unit) }
+                pieces = shaped.map { glyph in
+                    let place = CGPoint(x: glyph.x * unit, y: glyph.y * unit).applying(shape)
+                    return CTRun.Piece(glyph: glyph.glyph, cluster: glyph.cluster, advance: glyph.advance * unit * Double(shape.a), x: Double(place.x), y: Double(place.y))
+                }
                 // A character without anything to be seen, such as the end of a line, has the glyph of a space, and no width.
                 let space = file(font)?.glyph(" ") ?? 0, seen = Set(text.map(\.cluster))
                 for letter in here where !seen.contains(letter.start) {
@@ -133,13 +139,13 @@ private struct LineWriter {
             } else {
                 pieces = here.map { letter in
                     let text = String(String.UnicodeScalarView(letter.scalars))
-                    return CTRun.Piece(glyph: 0, cluster: letter.start, advance: HeldFonts.width(text, font) ?? font.face.map { $0.advance(0) * font.unit } ?? Double(font.pointSize))
+                    return CTRun.Piece(glyph: 0, cluster: letter.start, advance: (HeldFonts.width(text, font) ?? font.face.map { $0.advance(0) * font.unit } ?? Double(font.pointSize)) * Double(shape.a))
                 }
             }
-            let spaces = Set(here.lazy.filter(\.isSpace).map(\.start)), tabs = Set(here.lazy.filter { $0.scalars == ["\t"] }.map(\.start))
+            let spaces = Set(here.lazy.filter(\.isSpace).map(\.start)), marks = Set(here.lazy.filter(\.hangs).map(\.start)), tabs = Set(here.lazy.filter { $0.scalars == ["\t"] }.map(\.start))
             for index in pieces.indices {
                 let isLast = index + 1 == pieces.count || pieces[index + 1].cluster != pieces[index].cluster
-                pieces[index].isSpace = spaces.contains(pieces[index].cluster)
+                (pieces[index].isSpace, pieces[index].hangs) = (spaces.contains(pieces[index].cluster), marks.contains(pieces[index].cluster))
                 if isLast { pieces[index].advance += room }
                 // To the next of the stops that a paragraph has where it says nothing of them.
                 if tabs.contains(pieces[index].cluster) {
@@ -288,26 +294,49 @@ public func CTLineGetTypographicBounds(_ line: CTLine, _ ascent: UnsafeMutablePo
     leading?.pointee = line.runs.map { CTFontGetLeading($0.font) }.max() ?? 0
     return line.width
 }
-/// From the bottom left up, with the line's own beginning at 0.
+/// From the bottom left up, with the line's own beginning at 0. No font here says where the optical edges of its glyphs are: then they are those of the
+/// font's height and of the way that each glyph takes. The language extents (`includeLanguageExtents`) nobody says, and so they are not there.
 public func CTLineGetBoundsWithOptions(_ line: CTLine, _ options: CTLineBoundsOptions) -> CGRect {
-    if options.contains(.useGlyphPathBounds) {
+    let isOptical = options.contains(.useOpticalBounds), hangs = options.contains(.useHangingPunctuation)
+    // What hangs at either end is in the margin.
+    let shown = hangs ? line.withoutHanging : 0...line.width
+    func shift(_ run: CTRun) -> CGFloat { options.contains(.excludeTypographicShifts) ? 0 : run.shift }
+    if options.contains(.useGlyphPathBounds), !isOptical {
         var all = CGRect.null
         for run in line.runs {
-            for (glyph, place) in zip(run.glyphs.all, run.positions.all) {
-                guard let path = CTFontCreatePathForGlyph(run.font, glyph, nil) else { continue }
-                all = all.union(tightBox(path).offsetBy(dx: place.x, dy: place.y - (options.contains(.excludeTypographicShifts) ? run.shift : 0)))
+            var at = run.start
+            for (glyph, (place, piece)) in zip(run.glyphs.all, zip(run.positions.all, run.pieces)) {
+                defer { at += piece.advance }
+                guard at >= shown.lowerBound - 1e-6, at + piece.advance <= shown.upperBound + 1e-6, let path = CTFontCreatePathForGlyph(run.font, glyph, nil) else { continue }
+                all = all.union(tightBox(path).offsetBy(dx: place.x, dy: place.y - run.shift + shift(run)))
             }
         }
         return all
     }
     guard !line.runs.isEmpty else { return .zero }
-    var (up, down, gap): (CGFloat, CGFloat, CGFloat) = (-.infinity, -.infinity, 0)
-    for run in line.runs {
-        let shift = options.contains(.excludeTypographicShifts) ? 0 : run.shift
-        (up, down, gap) = (max(up, CTFontGetAscent(run.font) + shift), max(down, CTFontGetDescent(run.font) - shift), max(gap, CTFontGetLeading(run.font)))
+    let up = line.runs.map { CTFontGetAscent($0.font) + shift($0) }.max()!, down = line.runs.map { CTFontGetDescent($0.font) - shift($0) }.max()!
+    let gap = isOptical || options.contains(.excludeTypographicLeading) ? 0 : max(line.runs.map { CTFontGetLeading($0.font) }.max()!, 0)
+    return CGRect(x: CGFloat(shown.lowerBound), y: -down - gap, width: CGFloat(shown.upperBound - shown.lowerBound), height: up + down + gap)
+}
+extension CTLine {
+    /// From where to where the line goes without the marks at its ends that may stand in the margin: one at the start, and one before the spaces at the end.
+    fileprivate var withoutHanging: ClosedRange<Double> {
+        var (left, right) = (0.0, width)
+        guard clusters.contains(where: { !$0.isSpace && !$0.hangs }) else { return left...right }
+        if let first = clusters.first, first.hangs { left = first.right }
+        if let last = clusters.last(where: { !$0.isSpace }), last.hangs { right = last.left }
+        return left...max(left, right)
     }
-    if options.contains(.excludeTypographicLeading) { gap = 0 }
-    return CGRect(x: 0, y: -down - gap, width: CGFloat(line.width), height: up + down + gap)
+}
+extension Character {
+    /// Periods, commas, hyphens, dashes, quotation marks and asterisks.
+    fileprivate var hangs: Bool {
+        guard let scalar = unicodeScalars.first, unicodeScalars.count == 1 else { return false }
+        switch scalar.properties.generalCategory {
+        case .dashPunctuation, .initialPunctuation, .finalPunctuation: return true
+        default: return ".,*\"'\u{201A}\u{201E}\u{2026}\u{3001}\u{3002}\u{FF0C}\u{FF0E}\u{300C}\u{300D}\u{300E}\u{300F}\u{FF0A}".unicodeScalars.contains(scalar)
+        }
+    }
 }
 public func CTLineGetTrailingWhitespaceWidth(_ line: CTLine) -> Double {
     guard let last = line.clusters.map(\.end).max() else { return 0 }

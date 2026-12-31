@@ -194,4 +194,39 @@ import UIKit
         CTFontGetAdvancesForGlyphs(font(10, "Menlo"), .horizontal, &glyphs, &widths, 2)
         #expect(widths[0].width > 0 && widths[0] == widths[1])
     }
+    /// All that a font says of itself, of its glyphs and of a line goes by its matrix alike.
+    @Test(arguments: ["Regular", "Menlo"], [(2.0, 2.0), (1, 3), (0.5, 1)]) func aMatrixIsForAllThatAFontSays(name: String, by: (across: Double, down: Double)) {
+        var matrix = CGAffineTransform(a: by.across, b: 0, c: 0.2, d: by.down, tx: 0, ty: 0)
+        let plain = font(20, name), other = CTFontCreateWithName(name, 20, &matrix), (across, down) = (CGFloat(by.across), CGFloat(by.down))
+        func isNear(_ one: CGFloat, _ two: CGFloat) -> Bool { abs(one - two) < 1e-4 }
+        for (index, tell) in [CTFontGetAscent, CTFontGetDescent, CTFontGetLeading, CTFontGetCapHeight, CTFontGetXHeight, CTFontGetUnderlinePosition, CTFontGetUnderlineThickness].enumerated() {
+            #expect(isNear(tell(other), tell(plain) * down) && (tell(plain) != 0 || index == 2), "\(index)")
+        }
+        #expect(isNear(CTFontGetBoundingBox(other).height, CTFontGetBoundingBox(plain).height * down))
+        var glyphs = ["A", "B", "i"].map { CTFontGetGlyphWithName(plain, $0) }, advances = [CGSize](repeating: .zero, count: 3)
+        for (orientation, times) in [(CTFontOrientation.horizontal, across), (.vertical, down)] {
+            let sum = CTFontGetAdvancesForGlyphs(other, orientation, &glyphs, &advances, 3)
+            #expect(isNear(CGFloat(sum), orientation == .horizontal ? advances.reduce(0) { $0 + $1.width } : advances.reduce(0) { $0 - $1.height }))
+            #expect(isNear(CGFloat(sum), CGFloat(CTFontGetAdvancesForGlyphs(plain, orientation, &glyphs, nil, 3)) * times))
+        }
+        // An accent goes with its letter, and what the browser writes is as much larger.
+        for text in ["AB i", "x\u{328}\u{301}", "a中"] {
+            func made(_ font: CTFont) -> CTLine { CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName): font])) }
+            func places(_ line: CTLine) -> [CGPoint] { (CTLineGetGlyphRuns(line) as! [CTRun]).flatMap { Array($0.positions.all) } }
+            var (up, plainUp): (CGFloat, CGFloat) = (0, 0)
+            #expect(isNear(CGFloat(CTLineGetTypographicBounds(made(other), &up, nil, nil)), CGFloat(CTLineGetTypographicBounds(made(plain), &plainUp, nil, nil)) * across) && isNear(up, plainUp * down))
+            for (one, two) in zip(places(made(other)), places(made(plain))) { #expect(isNear(one.x, two.x * across + two.y * 0.2) && isNear(one.y, two.y * down)) }
+        }
+    }
+    @Test func howTheBoundsOfALineAreTaken() {
+        let quoted = line("\u{201C}Oh, no.\u{201D}  "), inside = CTLineGetBoundsWithOptions(quoted, [])
+        func width(_ text: String) -> CGFloat { CGFloat(CTLineGetTypographicBounds(line(text), nil, nil, nil)) }
+        let hanging = CTLineGetBoundsWithOptions(quoted, .useHangingPunctuation)
+        // The mark at either end is in the margin, and that within the line is not.
+        #expect(abs(hanging.minX - CTLineGetOffsetForStringIndex(quoted, 1, nil)) < 1e-6 && abs(hanging.maxX - CTLineGetOffsetForStringIndex(quoted, 8, nil)) < 1e-6 && hanging.height == inside.height)
+        #expect(CTLineGetBoundsWithOptions(quoted, [.useHangingPunctuation, .useGlyphPathBounds]).minX > hanging.minX)
+        #expect(CTLineGetBoundsWithOptions(line("Oh"), .useHangingPunctuation) == CTLineGetBoundsWithOptions(line("Oh"), []) && CTLineGetBoundsWithOptions(line("..."), .useHangingPunctuation).width == width("..."))
+        // Without edges that the font says for the eye they are those of its height and of the glyphs' ways, whatever is said of outlines.
+        #expect(CTLineGetBoundsWithOptions(quoted, [.useOpticalBounds, .useGlyphPathBounds]) == CTLineGetBoundsWithOptions(quoted, .excludeTypographicLeading))
+    }
 }

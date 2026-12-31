@@ -63,8 +63,6 @@ public func CTFontCreateCopyWithSymbolicTraits(_ font: CTFont, _ size: CGFloat, 
     let kind: UIFont._Kind = traits.contains(.traitMonoSpace) ? .monospaced : traits.contains(.traitItalic) ? .italic : font._kind == .monospacedDigit ? .monospacedDigit : .plain
     return CTFont(_size: size == 0 ? font.pointSize : size, weight: isBold == wasBold ? font._weight : isBold ? .bold : .regular, kind: kind, matrix: matrix?.pointee ?? font._matrix)
 }
-/// The font itself: the engine has no other for what this one has no glyphs for. The browser writes that, and its fonts are not told.
-public func CTFontCreateForString(_ currentFont: CTFont, _ string: CFString, _ range: CFRange) -> CTFont { currentFont }
 
 extension UIFont {
     public convenience init(_ name: CFString, size: CGFloat) {
@@ -85,12 +83,14 @@ public func CTFontGetSymbolicTraits(_ font: CTFont) -> CTFontSymbolicTraits {
 }
 public func CTFontCopyPostScriptName(_ font: CTFont) -> CFString { font.fontName }
 
-/// From the font's file where it is there, else what the views count with.
-private func length(_ font: CTFont, _ units: (FontFile) -> Int, _ other: CGFloat) -> CGFloat { font.face.map { CGFloat(Double(units($0.file)) * font.unit) } ?? other }
-public func CTFontGetAscent(_ font: CTFont) -> CGFloat { length(font, { $0.ascender }, font.ascender) }
+/// A height from the font's file where it is there, else what the views count with; as large as the font's matrix makes it.
+private func height(_ font: CTFont, _ units: (FontFile) -> Int, _ other: CGFloat) -> CGFloat {
+    (font.face.map { CGFloat(Double(units($0.file)) * font.unit) } ?? other) * font._matrix.d
+}
+public func CTFontGetAscent(_ font: CTFont) -> CGFloat { height(font, { $0.ascender }, font.ascender) }
 /// How far the letters reach below the baseline.
-public func CTFontGetDescent(_ font: CTFont) -> CGFloat { length(font, { -$0.descender }, -font.descender) }
-public func CTFontGetLeading(_ font: CTFont) -> CGFloat { length(font, { $0.lineGap }, font.leading) }
+public func CTFontGetDescent(_ font: CTFont) -> CGFloat { height(font, { -$0.descender }, -font.descender) }
+public func CTFontGetLeading(_ font: CTFont) -> CGFloat { height(font, { $0.lineGap }, font.leading) }
 public func CTFontGetUnitsPerEm(_ font: CTFont) -> UInt32 { UInt32(font.face?.file.unitsPerEm ?? 0) }
 public func CTFontGetGlyphCount(_ font: CTFont) -> CFIndex { font.face?.file.glyphCount ?? 0 }
 /// Around all of its glyphs.
@@ -99,12 +99,14 @@ public func CTFontGetBoundingBox(_ font: CTFont) -> CGRect {
     let unit = font.unit
     return CGRect(x: Double(box.left) * unit, y: Double(box.bottom) * unit, width: Double(box.right - box.left) * unit, height: Double(box.top - box.bottom) * unit).applying(font._matrix)
 }
-public func CTFontGetUnderlinePosition(_ font: CTFont) -> CGFloat { length(font, { $0.underlinePosition }, 0) }
-public func CTFontGetUnderlineThickness(_ font: CTFont) -> CGFloat { length(font, { $0.underlineThickness }, 0) }
+public func CTFontGetUnderlinePosition(_ font: CTFont) -> CGFloat { height(font, { $0.underlinePosition }, 0) }
+public func CTFontGetUnderlineThickness(_ font: CTFont) -> CGFloat { height(font, { $0.underlineThickness }, 0) }
 /// How tall an H and an x are.
-public func CTFontGetCapHeight(_ font: CTFont) -> CGFloat { length(font, { file in height(file, 88) }, font.capHeight) }
-public func CTFontGetXHeight(_ font: CTFont) -> CGFloat { length(font, { file in height(file, 86) }, font.xHeight) }
-private func height(_ file: FontFile, _ offset: Int) -> Int { file["OS/2"].map { file.read.i16($0 + offset) } ?? 0 }
+public func CTFontGetCapHeight(_ font: CTFont) -> CGFloat { height(font, { $0.letterHeight(88) }, font.capHeight) }
+public func CTFontGetXHeight(_ font: CTFont) -> CGFloat { height(font, { $0.letterHeight(86) }, font.xHeight) }
+extension FontFile {
+    fileprivate func letterHeight(_ offset: Int) -> Int { self["OS/2"].map { read.i16($0 + offset) } ?? 0 }
+}
 
 // MARK: Glyphs
 
@@ -161,8 +163,9 @@ public func CTFontGetAdvancesForGlyphs(_ font: CTFont, _ orientation: CTFontOrie
     var all = 0.0
     for index in 0..<count {
         let length = orientation == .vertical ? Double(face.file.ascender - face.file.descender) * font.unit : face.advance(Int(glyphs[index])) * font.unit
-        advances?[index] = CGSize(width: orientation == .vertical ? 0 : length, height: orientation == .vertical ? -length : 0).applying(font._matrix)
-        all += length
+        let advance = CGSize(width: orientation == .vertical ? 0 : length, height: orientation == .vertical ? -length : 0).applying(font._matrix)
+        advances?[index] = advance
+        all += Double(orientation == .vertical ? -advance.height : advance.width)
     }
     return all
 }
