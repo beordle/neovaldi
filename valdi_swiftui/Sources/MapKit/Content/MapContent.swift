@@ -127,6 +127,8 @@ struct MapPlace {
     var subtitle: String?
     /// The color of what is in the balloon, if it is not white.
     var glyph: AnyShapeStyle?
+    /// What stands over it while it is selected.
+    var callout: AnyView?
     /// Whether the title has something that is read.
     var isNamed = true
 }

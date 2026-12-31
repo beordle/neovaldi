@@ -202,7 +202,7 @@ import UIKit
     private struct Hold {
         var points: [CGPoint], view: Viewpoint, place: MKMapPoint
         enum Way { case open, pinch, tilt }
-        var way = Way.open, turned = 0.0, isOwn = false
+        var way = Way.open, turned = 0.0
     }
     private struct Coast { var speed: CGVector, zoom: Double, at: CGPoint }
     @ObservationIgnored private var hold: Hold?
@@ -212,7 +212,7 @@ import UIKit
     @ObservationIgnored private var trigger: CameraKeyframes?
     @ObservationIgnored private var lastFrame: Double?
     /// Whether the map has the finger, and not what is around it or something on it.
-    @ObservationIgnored var hasFinger = false
+    @ObservationIgnored private var hasFinger = false
     @ObservationIgnored private var touch = MapTouch()
 
     /// The camera moves by the user's hand from here on.
@@ -254,6 +254,12 @@ import UIKit
         return inner.rect
     }
 
+    /// The finger is the map's from here on: what it went before that is not made up for.
+    func claim() {
+        guard !hasFinger else { return }
+        hasFinger = true
+        if hold?.points.count == 1 { hold = Hold(points: [touch.last], view: view, place: view.unproject(touch.last) ?? view.center) }
+    }
     func touched(_ event: SpatialEventCollection) {
         guard event.allSatisfy({ $0.phase != .cancelled }) else {
             (hold, hasFinger, touch) = (nil, false, MapTouch())
@@ -265,9 +271,6 @@ import UIKit
         // A finger more or less: the others go on from where they are.
         if points.count != hold?.points.count {
             hold = points.isEmpty ? nil : Hold(points: points, view: view, place: view.unproject(points.center) ?? view.center)
-        } else if hasFinger, points.count == 1, let own = hold?.isOwn, !own {
-            // It is the map's from here on: what the finger went before that is not made up for.
-            hold = Hold(points: points, view: view, place: view.unproject(points[0]) ?? view.center, isOwn: true)
         } else if var hold, hasFinger || points.count > 1 || touch.isSecond {
             drag(&hold, points)
             self.hold = hold

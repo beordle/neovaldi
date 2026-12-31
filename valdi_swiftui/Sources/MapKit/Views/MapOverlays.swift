@@ -162,7 +162,7 @@ private struct CompassFace: View {
             ForEach(0..<12) { index in
                 Capsule().fill(index == 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).frame(width: 1.5, height: index % 3 == 0 ? 5 : 3).offset(y: -17).rotationEffect(.degrees(Double(index) * 30 - heading))
             }
-            Text(verbatim: north).font(.system(size: 13, weight: .bold)).foregroundStyle(.primary)
+            Text(verbatim: north).font(.system(size: 13, weight: .bold)).foregroundStyle(Color.primary)
         }
         .frame(width: 40, height: 40)
     }

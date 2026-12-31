@@ -86,7 +86,7 @@ export function readAttribution(html) {
 
 class Ground {
   constructor(address, look, tell) {
-    Object.assign(this, { _address: new URL(address, document.baseURI).href, _look: look, _tell: tell, _steps: [], _missed: false, _tries: 0, _end: new AbortController() });
+    Object.assign(this, { _address: new URL(address, document.baseURI).href, _look: look, _tell: tell, _steps: [], _missed: false, _missing: new Map(), _tries: 0, _end: new AbortController() });
     window.addEventListener('online', () => this._tryAgain(), { signal: this._end.signal });
     this._start();
   }
@@ -124,7 +124,9 @@ class Ground {
       if (!this._isStarting) this._start();
     } else if (this._missed) {
       this._missed = false;
-      for (const id of Object.keys(this._map.getStyle()?.sources ?? {})) if (this._map.getSource(id)?.type === 'vector') this._map.refreshTiles(id);
+      // Each by its number: asked for all of a source, the renderer waits for those that did not come and asks nobody.
+      for (const [id, tiles] of this._missing) if (this._map.getSource(id)) this._map.refreshTiles(id, tiles);
+      this._missing.clear();
       this._sayWhole = true;
       this._wantDraw();
     }
@@ -177,8 +179,11 @@ class Ground {
     map.setVerticalFieldOfView(ANGLE);
     // It draws when the app asks for a picture, and at no other time: what else it wants to draw, the app is told.
     map.triggerRepaint = () => this._wantDraw();
-    map.on('error', ({ error, sourceId }) => this._miss(error, sourceId));
-    map.on('idle', () => this._tell({ state: 'idle' }));
+    map.on('error', ({ error, sourceId, tile }) => this._miss(error, sourceId, tile));
+    map.on('idle', () => {
+      this._sayIfWhole();
+      this._tell({ state: 'idle' });
+    });
     map.setMissingStyleImageResolver(async (id) => {
       const picture = dot(id);
       if (picture && !map.hasImage(id)) map.addImage(id, picture, { pixelRatio: 1 });
@@ -200,13 +205,16 @@ class Ground {
   }
   _tellWanted() { if (this._isWanted && this._map) this._tell({ state: 'changed' }); }
 
-  _miss(error, sourceId) {
+  _miss(error, sourceId, tile) {
     // A server that has nothing for a place where there is nothing says so. That is an answer.
     if (error?.status === 404 || error?.name === 'AbortError') return;
     if (sourceId === undefined && !error?.status && !(error instanceof TypeError)) return void console.warn(`[map] ${error?.message}`);
+    if (tile) this._missing.set(sourceId, [...(this._missing.get(sourceId) ?? []), tile.tileID.canonical]);
     this._sayWhole = false;
-    if (!this._missed) this._tell({ state: 'partial', reason: reasonOf(error) });
+    // Many tiles miss at once, which is one time that it tries again.
+    if (this._missed) return;
     this._missed = true;
+    this._tell({ state: 'partial', reason: reasonOf(error) });
     this._later();
   }
 
@@ -227,12 +235,14 @@ class Ground {
       map.jumpTo({ center: [longitude, latitude], zoom, bearing: heading, pitch });
       map.redraw();
     } finally { this._isDrawing = false; }
-    if (this._sayWhole && !this._missed && map.areTilesLoaded()) {
-      this._sayWhole = false;
-      this._tell({ state: 'whole' });
-    }
+    this._sayIfWhole();
     if (this._isWanted) queueMicrotask(() => this._tellWanted());
     return map.getCanvas();
+  }
+  _sayIfWhole() {
+    if (!this._sayWhole || this._missed || !this._map?.areTilesLoaded()) return;
+    [this._sayWhole, this._tries] = [false, 0];
+    this._tell({ state: 'whole' });
   }
   /** Buildings stand up when the map is seen from the side. */
   _stand(isLeaning) {

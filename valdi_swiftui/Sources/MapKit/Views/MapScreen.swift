@@ -97,8 +97,8 @@ private struct MapHands: ViewModifier {
     }
     /// They only say that the fingers are the map's; where these are, it hears from each of them.
     private var claims: some Gesture {
-        let drag = DragGesture(minimumDistance: modes.contains(.pan) ? 10 : 100_000).onChanged { [weak model] _ in model?.hasFinger = true }
-        let pinch = MagnifyGesture().onChanged { [weak model] _ in model?.hasFinger = true }, turn = RotateGesture().onChanged { [weak model] _ in model?.hasFinger = true }
+        let drag = DragGesture(minimumDistance: modes.contains(.pan) ? 10 : 100_000).onChanged { [weak model] _ in model?.claim() }
+        let pinch = MagnifyGesture().onChanged { [weak model] _ in model?.claim() }, turn = RotateGesture().onChanged { [weak model] _ in model?.claim() }
         return drag.simultaneously(with: pinch.simultaneously(with: turn))
     }
 }
@@ -248,7 +248,9 @@ private struct MapMarks: View, @preconcurrency Equatable {
             if place.isMarker { MapBalloon(content: place.content, tint: item.look.tint, isSelected: isSelected, glyph: place.glyph) } else { place.content }
         }
         .tint(item.look.tint)
-        .modifier(MapMarkVoice(title: place.isMarker ? place.title : nil, isSelected: isSelected, select: tag == nil ? nil : { [weak model, id = item.id] in model?.select(id) }))
+        .modifier(MapMarkVoice(title: place.isMarker ? place.title : nil, subtitle: place.subtitle, isSelected: isSelected, select: tag == nil ? nil : { [weak model, id = item.id] in model?.select(id) }))
+        // Above the balloon, which is larger while it is selected.
+        .overlay(alignment: .top) { place.callout.offset(y: -38 * (MapBalloon.grown - 1)) }
         .layoutValue(key: MapSpot.self, value: MapSpot(place: point, anchor: place.anchor, part: .content(item.id)))
         .zIndex(isSelected ? 2 : 1)
         if hasTitle {
@@ -275,10 +277,10 @@ private struct MapHalo: ViewModifier {
 }
 /// A marker is told of by its title, and what can be selected is a button.
 private struct MapMarkVoice: ViewModifier {
-    let title: AnyView?, isSelected: Bool, select: (() -> Void)?
+    let title: AnyView?, subtitle: String?, isSelected: Bool, select: (() -> Void)?
     func body(content: Content) -> some View {
         if let title {
-            content.accessibilityRepresentation { if let select { Button(action: select) { title }.accessibilityAddTraits(isSelected ? .isSelected : []) } else { title } }
+            content.accessibilityRepresentation { if let select { Button(action: select) { title }.accessibilityValue(subtitle ?? "").accessibilityAddTraits(isSelected ? .isSelected : []) } else { title.accessibilityValue(subtitle ?? "") } }
         } else if let select {
             content.accessibilityElement(children: .combine).accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton).accessibilityAction { select() }
         } else { content }
@@ -289,6 +291,7 @@ private struct MapMarkVoice: ViewModifier {
 struct MapBalloon: View {
     let content: AnyView?, tint: AnyShapeStyle?, isSelected: Bool
     var glyph: AnyShapeStyle?
+    static let grown: CGFloat = 1.6
     var body: some View {
         ZStack(alignment: .top) {
             Balloon().fill(tint ?? AnyShapeStyle(Color.red)).shadow(color: .black.opacity(0.3), radius: 2, y: 1)
@@ -297,7 +300,7 @@ struct MapBalloon: View {
                 .frame(width: 22, height: 22).padding(.top, 4)
         }
         .frame(width: 30, height: 38)
-        .scaleEffect(isSelected ? 1.6 : 1, anchor: .bottom)
+        .scaleEffect(isSelected ? Self.grown : 1, anchor: .bottom)
         .animation(.spring(duration: 0.35, bounce: 0.35), value: isSelected)
     }
     private struct Balloon: Shape {

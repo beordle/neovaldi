@@ -204,13 +204,13 @@ extension SystemModules {
             do { window.screen.session.event(element: window.screen.all.first { $0.attributes["onDrag"] != nil }!.id, name: "onDrag", arguments: "[{\"state\": 0, \"x\": 200, \"y\": 300, \"absoluteX\": 200, \"absoluteY\": 300, \"deltaX\": 0, \"deltaY\": 20}]") }
             window.touch(1, [CGPoint(x: 200, y: 300)])
             for step in 1...10 {
-                window.touch(1, [CGPoint(x: 200 + 10 * step, y: 300)])
+                window.touch(1, [CGPoint(x: 200 + 6 * step, y: 300)])
                 #expect(isTogether(window, model))
             }
-            #expect(near(model.proxy!.convert(there, to: .local), CGPoint(x: 290, y: 300), 1) && model.position.positionedByUser && model.moved.count > 5)
+            #expect(near(model.proxy!.convert(there, to: .local), CGPoint(x: 260, y: 300), 1) && model.position.positionedByUser && model.moved.count > 5)
             // It goes on for a while, and tells once that it rests.
             let before = model.rested.count, last = model.proxy!.convert(there, to: .local)!
-            window.touch(2, [CGPoint(x: 300, y: 300)])
+            window.touch(2, [CGPoint(x: 260, y: 300)])
             window.frame(10)
             #expect(model.proxy!.convert(there, to: .local)!.x > last.x + 20 && isTogether(window, model) && model.rested.count == before)
             window.frame(300)

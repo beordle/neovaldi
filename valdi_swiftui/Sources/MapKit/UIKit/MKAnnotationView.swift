@@ -57,8 +57,9 @@ open class MKUserLocation: NSObject, MKAnnotation, @unchecked Sendable {
         func makeUIView(context: Context) -> UIView { view }
         func updateUIView(_ view: UIView, context: Context) {}
     }
-    @ViewBuilder private var callout: some View {
-        if canShowCallout, isSelected, let title = annotation?.title, !title.isEmpty {
+    var hasCallout: Bool { canShowCallout && isSelected && annotation?.title?.isEmpty == false }
+    @ViewBuilder fileprivate var callout: some View {
+        if hasCallout, let title = annotation?.title {
             HStack(spacing: 8) {
                 accessory(leftCalloutAccessoryView)
                 VStack(alignment: .leading, spacing: 1) {
@@ -92,10 +93,12 @@ open class MKUserLocation: NSObject, MKAnnotation, @unchecked Sendable {
         let title = annotation?.title ?? "", image = isSelected ? selectedGlyphImage ?? glyphImage : glyphImage
         var content: AnyView?
         if let image { content = AnyView(Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()) } else if let glyphText { content = AnyView(Text(verbatim: glyphText)) }
-        // The subtitle is there for the one that is selected, unless the app wants it always.
-        let subtitle = subtitleVisibility == .visible || subtitleVisibility == .adaptive && isSelected ? annotation?.subtitle : nil
-        return MapPlace(coordinate: coordinate, anchor: .bottom, isMarker: true, content: content, title: AnyView(Text(verbatim: title)), subtitle: subtitle, glyph: glyphTintColor.map { AnyShapeStyle(Color(uiColor: $0)) },
+        // The subtitle is there for the one that is selected, unless the app wants it always or it is in the callout.
+        let subtitle = subtitleVisibility == .visible || subtitleVisibility == .adaptive && isSelected && !hasCallout ? annotation?.subtitle : nil
+        var place = MapPlace(coordinate: coordinate, anchor: .bottom, isMarker: true, content: content, title: AnyView(Text(verbatim: title)), subtitle: subtitle, glyph: glyphTintColor.map { AnyShapeStyle(Color(uiColor: $0)) },
                         isNamed: !title.isEmpty && titleVisibility != .hidden)
+        if hasCallout { place.callout = AnyView(callout) }
+        return place
     }
     var look: MapLook {
         var look = MapLook()
