@@ -108,7 +108,7 @@ struct TabSettings {
 typealias TabDressing = @MainActor (_ view: AnyView, _ isInSidebar: Bool) -> AnyView
 /// The section that a tab is in.
 struct _TabSection {
-    var path: [Int] = []
+    var path: [AnyHashable] = []
     nonisolated(unsafe) let header: (any View)?
     nonisolated(unsafe) var actions: AnyView?
     var settings = TabSettings()
@@ -138,7 +138,7 @@ extension TabContent {
         }
     }
     nonisolated public func tabPlacement(_ placement: TabPlacement) -> some TabContent<TabValue> { set { $0.placement = $0.placement ?? placement } }
-    nonisolated public func defaultSectionExpansion(_ expansion: TabSectionExpansion) -> some TabContent<TabValue> { changed { $0.section?.expansion = expansion } }
+    nonisolated public func defaultSectionExpansion(_ expansion: TabSectionExpansion) -> some TabContent<TabValue> { changed { if $0.section != nil { $0.section!.expansion = expansion } else { $0.expansionAround = expansion } } }
     /// Below the tabs of a section in the sidebar.
     nonisolated public func sectionActions<Content: View>(@ViewBuilder content: () -> Content) -> some TabContent<TabValue> {
         let actions = AnyView(content())

@@ -166,7 +166,10 @@ private struct ArrangedToolbar<Contents: CustomizableToolbarContent>: ViewModifi
             entry.custom!.toolbar = ToolbarCustom.Arranged(id: id, isShown: custom.isShown(known), changes: known, change: change)
             return entry
         }
-        return content.modifier(BarModifier(entries: arranged(entries, by: known.order) { $0.custom?.toolbar == nil || $0.custom?.behavior.canMove == false ? nil : $0.custom?.id }))
+        // Those that stay come before the others that the user arranges, wherever the code has them.
+        let mine = entries.filter { $0.custom?.toolbar != nil }, moves = { (entry: _ToolbarEntry) in entry.custom!.behavior.canMove }
+        var placed = (mine.filter { !moves($0) } + arranged(mine.filter(moves), by: known.order) { $0.custom?.id })[...]
+        return content.modifier(BarModifier(entries: entries.map { $0.custom?.toolbar == nil ? $0 : placed.removeFirst() }))
     }
 }
 

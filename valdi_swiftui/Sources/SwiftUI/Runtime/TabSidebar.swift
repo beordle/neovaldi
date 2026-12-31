@@ -148,11 +148,13 @@ struct TabSidebar: View {
     @ViewBuilder private func header(_ section: _TabSection) -> some View {
         let title = section.dressings.reduce(section.header.map { AnyView(anyView: $0) } ?? AnyView(EmptyView())) { $1($0, true) }
         if edge.isEditing, let id = section.settings.id, section.settings.behavior(inSidebar: true).canMove {
-            HStack(spacing: 4) {
-                title
-                Spacer(minLength: 8)
-                mover(id, -1, "chevron.up", isChinese ? "上移" : "Move Up")
-                mover(id, 1, "chevron.down", isChinese ? "下移" : "Move Down")
+            Named(title) { name in
+                HStack(spacing: 4) {
+                    title
+                    Spacer(minLength: 8)
+                    mover(id, -1, "chevron.up", isChinese ? "上移“\(name ?? id)”" : "Move \(name ?? id) Up")
+                    mover(id, 1, "chevron.down", isChinese ? "下移“\(name ?? id)”" : "Move \(name ?? id) Down")
+                }
             }
         } else { title }
     }
@@ -173,7 +175,7 @@ struct TabSidebar: View {
     private func label(_ tab: TabArrangement.Tab) -> some View { AnyView(anyView: tab.entry.label).labelStyle(.titleAndIcon).lineLimit(1) }
     private func row(_ tab: TabArrangement.Tab) -> some View {
         let entry = tab.entry, view = entry.dressings.reduce(AnyView(label(tab).frame(maxWidth: .infinity, alignment: .leading))) { $1($0, true) }
-        return view.badge(entry.badge.map { Text(verbatim: $0) }).modifier(TabWords(entry: entry)).disabled(entry.isDisabled).selectionDisabled(entry.isDisabled)
+        return view.badge(entry.badge.map { Text(verbatim: $0) }).modifier(TabWords(entry: entry)).accessibilityAddTraits(entry.isDisabled ? .isButton : []).disabled(entry.isDisabled).selectionDisabled(entry.isDisabled)
     }
     /// With whether it is shown here, and whether it stands in the bar as well.
     private func edited(_ tab: TabArrangement.Tab, _ group: TabArrangement.Group) -> some View {

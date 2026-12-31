@@ -278,6 +278,12 @@ private struct SearchField: View {
                         .buttonStyle(.plain).accessibilityHint(isChinese ? "移除" : "Removes it")
                 }
                 field(prompt.isEmpty ? (isChinese ? "搜索" : "Search") : prompt).submitLabel(.search).environment(\.isSearchField, true).focused(isFocused)
+                    // Before the caret there is no letter to delete, but a token.
+                    .onKeyPress(.delete) {
+                        guard text.wrappedValue.isEmpty, let last = tokens.last else { return .ignored }
+                        last.act()
+                        return .handled
+                    }
                 if !text.wrappedValue.isEmpty {
                     Button { text.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").imageScale(.small).foregroundStyle(Color.secondary) }.accessibilityLabel(isChinese ? "清除" : "Clear")
                 }

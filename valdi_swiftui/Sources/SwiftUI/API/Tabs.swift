@@ -12,7 +12,7 @@ extension TabContent where Body == Self { public var body: Self { self } }
 public struct _TabEntry {
     /// Its value, or where it stands among the others when it has none.
     var value: AnyHashable?
-    var path: [Int] = []
+    var path: [AnyHashable] = []
     let label: any View
     var content: any View = EmptyView()
     var role: TabRole?
@@ -26,9 +26,11 @@ public struct _TabEntry {
     /// The section that it is in, of which it may only tell that there is one, without any tab.
     var section: _TabSection?
     var isOnlySection = false
+    /// How the section around it is to stand at first, which is not known here.
+    var expansionAround: TabSectionExpansion?
     var id: AnyHashable { value ?? AnyHashable(path) }
     var isThere: Bool { !isHidden && !isOnlySection }
-    func under(_ index: Int) -> _TabEntry {
+    func under(_ index: AnyHashable) -> _TabEntry {
         var tab = self
         tab.path.insert(index, at: 0)
         tab.section?.path.insert(index, at: 0)
@@ -77,10 +79,13 @@ extension TabSection: TabContent where Header: View, Content: TabContent, Footer
     public typealias TabValue = SelectionValue
     public typealias Body = Self
     public var _tabs: [_TabEntry] {
-        let section = _TabSection(header: header is EmptyView ? nil : header), tabs = content._tabs
+        var section = _TabSection(header: header is EmptyView ? nil : header), tabs = content._tabs
+        // Any of its tabs may say it, or what is around some of them.
+        section.expansion = tabs.lazy.compactMap(\.expansionAround).first ?? .automatic
         // Without a tab there is still what can be done with it.
         guard !tabs.isEmpty else { return [_TabEntry(label: EmptyView(), section: section, isOnlySection: true)] }
-        return tabs.map { var tab = $0; tab.section = section; return tab }
+        for index in tabs.indices { (tabs[index].section, tabs[index].expansionAround) = (section, nil) }
+        return tabs
     }
 }
 
@@ -98,8 +103,10 @@ extension ForEach: TabContent where Content: TabContent {
     nonisolated public init<V: Hashable>(_ data: Data, id: KeyPath<Data.Element, ID>, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where Content.TabValue == V { self.init(data: data, content: content) { $0[keyPath: id] } }
     nonisolated public init<V: Hashable>(_ data: Range<Int>, @TabContentBuilder<V> content: @escaping (Int) -> Content) where Data == Range<Int>, ID == Int, Content.TabValue == V { self.init(data: data, content: content) { $0 } }
     public var _tabs: [_TabEntry] {
-        data.enumerated().flatMap { index, element in
-            PartStorage.within(id(element)) { content(element)._tabs }.map { $0.under(index) }
+        // Known by what they stand for: others may come in before them.
+        data.flatMap { element in
+            let id = AnyHashable(id(element))
+            return PartStorage.within(id) { content(element)._tabs }.map { $0.under(id) }
         }
     }
 }
@@ -117,11 +124,11 @@ public struct AnyTabContent<TabValue: Hashable>: TabContent {
 extension TabContent {
     nonisolated public func badge(_ count: Int) -> some TabContent<TabValue> { changed { $0.badge = count == 0 ? nil : "\(count)" } }
     nonisolated public func badge(_ label: Text?) -> some TabContent<TabValue> { changed { $0.badge = label?.text } }
-    nonisolated public func badge(_ key: LocalizedStringKey?) -> some TabContent<TabValue> { changed { $0.badge = key.map { Text($0).text } } }
+    nonisolated public func badge(_ key: LocalizedStringKey) -> some TabContent<TabValue> { badge(Text(key)) }
     @_disfavoredOverload
-    nonisolated public func badge(_ resource: LocalizedStringResource?) -> some TabContent<TabValue> { changed { $0.badge = resource.map { Text($0).text } } }
+    nonisolated public func badge(_ resource: LocalizedStringResource) -> some TabContent<TabValue> { badge(Text(resource)) }
     @_disfavoredOverload
-    nonisolated public func badge<S: StringProtocol>(_ label: S?) -> some TabContent<TabValue> { changed { $0.badge = label.map { String($0) } } }
+    nonisolated public func badge<S: StringProtocol>(_ label: S) -> some TabContent<TabValue> { badge(Text(label)) }
     nonisolated public func disabled(_ disabled: Bool) -> some TabContent<TabValue> { changed { $0.isDisabled = $0.isDisabled || disabled } }
     nonisolated public func hidden(_ hidden: Bool = true) -> some TabContent<TabValue> {
         changed { $0.isHidden = $0.isHidden || hidden }

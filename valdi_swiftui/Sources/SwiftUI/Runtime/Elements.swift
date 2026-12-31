@@ -187,6 +187,23 @@ struct Element {
         return textsAround.contains { !control.contains($0) } ? spokenText : nil
     }
     private var controlInside: Element? { isIgnored || isText ? nil : isControl ? self : children.lazy.compactMap(\.controlInside).first }
+    /// What a row of these is called: what stands in it besides its controls, or else what the first of them is.
+    static func nameOfRow(_ elements: ArraySlice<Element>) -> String? {
+        let texts = elements.flatMap(\.textsOfRow).filter { !$0.isEmpty }
+        return texts.isEmpty ? elements.lazy.compactMap { $0.controlInside?.controlName }.first : texts.joined(separator: ", ")
+    }
+    /// As `textsAround`, also where all of a row is read as one, or can be carried, with controls in it.
+    private var textsOfRow: [String] {
+        if isIgnored { return [] }
+        if isText { return [spokenText ?? ""] }
+        guard isControl else { return children.flatMap(\.textsOfRow) }
+        guard children.contains(where: { $0.controlCount > 0 }) else { return [] }
+        // What the app itself calls it goes first.
+        var bare = self
+        bare.attributes["accessibilityLabel"] = nil
+        if let name = attributes["accessibilityLabel"], case .string(let words) = name, words != bare.controlName { return [words] }
+        return children.flatMap(\.textsOfRow)
+    }
     private var textsAround: [String] { isIgnored || isControl ? [] : isText ? [spokenText ?? ""] : children.flatMap(\.textsAround) }
     /// Takes over what is said of what is in it, and what can be done to that: it is read as one with it.
     mutating func combine() {

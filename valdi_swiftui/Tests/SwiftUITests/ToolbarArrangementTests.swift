@@ -62,7 +62,7 @@ import Testing
         next.send("onTap", toNamed: "完成"); next.settle()
         #expect(place(next, "bold") != nil && place(next, "rare") == nil)
     }
-    @Test func whatIsMovedKeepsThoseThatStayInTheirPlaces() {
+    @Test func whatIsMovedSaysNothingOfThoseThatStay() {
         func item(_ id: String, _ behavior: ToolbarCustomizationBehavior = .default, isShown: Bool = true) -> ToolbarEditor.Item { .init(id: id, custom: ToolbarCustom(id: id, behavior: behavior), isShown: isShown, view: AnyView(EmptyView())) }
         let editor = ToolbarEditor(id: "x", items: [item("a"), item("b", .disabled), item("c", .reorderable), item("d", isShown: false)], changes: ToolbarChanges(), change: { _ in })
         #expect(editor.moving([2], 0).order == ["c", "a", "d"])
@@ -122,5 +122,26 @@ import Testing
         screen.send("onTap", to: "count 0"); screen.settle()
         screen.send("onTap", toNamed: "更多"); screen.settle()
         #expect(screen.texts.contains("count 1"))
+    }
+    /// Those that the user can neither move nor take out come first, wherever the code has them and whatever the user does with the others.
+    @Test func whatStaysStandsBeforeWhatCanBeMoved() {
+        func order(_ screen: Screen) -> [String] {
+            ["bold", "size", "fixed", "rare", "always"].compactMap { name in place(screen, name).map { (name, $0.minX) } }.sorted { $0.1 < $1.1 }.map(\.0)
+        }
+        let screen = screen(Self.wide)
+        #expect(order(screen) == ["fixed", "bold", "size", "always"])
+        screen.send("onTap", toNamed: "更多"); screen.settle()
+        screen.send("onTap", to: "自定工具栏…"); screen.settle()
+        for name in ["加上“rare”", "移除“bold”", "加上“bold”"] { screen.send("onTap", toNamed: name); screen.settle() }
+        screen.send("onTap", toNamed: "完成"); screen.settle()
+        #expect(order(screen).first == "fixed" && Set(order(screen)) == ["fixed", "bold", "size", "rare", "always"])
+        // Where there is nothing to choose, they stand as they are written.
+        struct Plain: View {
+            var body: some View {
+                NavigationStack { Text("x").toolbar { ToolbarItem { Button("one") {} }; ToolbarItem { Button("two") {} } } }
+            }
+        }
+        let plain = Screen(Self.wide) { Plain() }
+        #expect(plain.text("one").minX < plain.text("two").minX)
     }
 }

@@ -65,8 +65,8 @@ import Testing
     }
     @Test func anEditedListDeletesInTwoSteps() {
         let screen = Screen { Names() }
-        #expect(screen.all.filter { $0.attributes["accessibilityLabel"] as? String == "移除" }.count == 3)
-        screen.send("onTap", toNamed: "移除")
+        #expect(["a", "c", "d"].allSatisfy { screen.names.contains("移除“row \($0)”") } && !screen.names.contains("移除“row b”"))
+        screen.send("onTap", toNamed: "移除“row a”")
         let swipe = screen.all.first { $0.attributes["horizontal"] as? Bool == true }!
         #expect((swipe.attributes["contentOffsetX"] as? NSNumber)!.doubleValue > 60)
         screen.send("onTap", toNamed: "删除")
@@ -74,12 +74,12 @@ import Testing
     }
     @Test func aGripMovesARow() {
         let screen = Screen { Names() }
-        #expect(screen.all.filter { $0.attributes["accessibilityLabel"] as? String == "重新排序" }.count == 3)
+        #expect(["a", "b", "c"].allSatisfy { screen.names.contains("重新排序“row \($0)”") } && !screen.names.contains("重新排序“row d”"))
         let first = screen.text("row a"), second = screen.text("row b")
-        screen.send("onDrag", toNamed: "重新排序", #"{"deltaX":0,"deltaY":58,"state":1}"#)
+        screen.send("onDrag", toNamed: "重新排序“row a”", #"{"deltaX":0,"deltaY":58,"state":1}"#)
         // The next one has made room for it.
         #expect(screen.text("row b").minY == first.minY)
-        screen.send("onDrag", toNamed: "重新排序", #"{"deltaX":0,"deltaY":58,"state":2}"#, 2)
+        screen.send("onDrag", toNamed: "重新排序“row a”", #"{"deltaX":0,"deltaY":58,"state":2}"#)
         #expect(rows(screen) == ["row b", "row a", "row c", "row d"] && screen.text("row a").minY == second.minY)
     }
     @Test func aRowIsNotMovedOutOfItsCollection() {
@@ -88,9 +88,9 @@ import Testing
             var body: some View { List { Text(verbatim: "row 0"); ForEach(names, id: \.self) { Text(verbatim: "row \($0)") }.onMove { names.move(fromOffsets: $0, toOffset: $1) }; Text(verbatim: "row 9") }.environment(\.editMode, .constant(.active)) }
         }
         let screen = Screen { Rows() }
-        screen.send("onDrag", toNamed: "重新排序", #"{"deltaY":-200,"state":2}"#, 1)
+        screen.send("onDrag", toNamed: "重新排序“row b”", #"{"deltaY":-200,"state":2}"#)
         #expect(rows(screen) == ["row 0", "row b", "row a", "row 9"])
-        screen.send("onDrag", toNamed: "重新排序", #"{"deltaY":300,"state":2}"#, 0)
+        screen.send("onDrag", toNamed: "重新排序“row b”", #"{"deltaY":300,"state":2}"#)
         #expect(rows(screen) == ["row 0", "row a", "row b", "row 9"])
     }
     @Test func aSwipeToEitherSideHasItsActions() {

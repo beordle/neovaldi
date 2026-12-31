@@ -299,16 +299,22 @@ struct SectionID: Hashable { let element: UInt32 }
                                                                          "borderRadius": .number(min(environment.listLook.chosenCorner, row.frame.height / 2)), "squircleN": .number(2)])
             }
             let shown = CGRect(x: 0, y: 0, width: whole.width, height: whole.height)
-            show(row, shown, isChosen, environment, &inside)
-            if row.moves { grip(row, index, rows, environment, &inside) }
+            let name = show(row, shown, isChosen, environment, &inside)
+            if row.moves { grip(row, index, rows, name, environment, &inside) }
         }
         if tap != nil, attributes["accessibilityLabel"] == nil, let index = card.elements.indices.last, let name = card.elements[index].controlName { card.elements[index].attributes["accessibilityLabel"] = .string(name) }
     }
 
     // MARK: Editing
 
+    /// Every row has these buttons, so each says which row it is for.
+    private static func title(_ chinese: String, _ english: String, _ name: String?, _ environment: EnvironmentValues) -> String {
+        let isChinese = environment.locale.identifier.hasPrefix("zh")
+        guard let name else { return isChinese ? chinese : english }
+        return isChinese ? "\(chinese)“\(name)”" : "\(english) \(name)"
+    }
     private func mark(_ row: Row, _ isChosen: Bool, _ environment: EnvironmentValues, _ pass: inout RenderPass) {
-        let isChinese = environment.locale.identifier.hasPrefix("zh"), place = CGRect(x: side, y: row.frame.height / 2 - 11, width: 22, height: 22)
+        let place = CGRect(x: side, y: row.frame.height / 2 - 11, width: 22, height: 22)
         let color = row.deletes ? Color.red.resolved(in: environment).css : isChosen ? TintShapeStyle().css(in: environment) : Color.clear.resolved(in: environment).css
         var attributes: [String: AttributeValue] = ["background": .string(color), "borderRadius": .number(11), "squircleN": .number(2)]
         if row.selects, !isChosen {
@@ -319,7 +325,6 @@ struct SectionID: Hashable { let element: UInt32 }
         if row.deletes {
             // It uncovers the button that deletes.
             attributes["accessibilityCategory"] = .string("button")
-            attributes["accessibilityLabel"] = .string(isChinese ? "移除" : "Remove")
             handlers["onTap"] = { [unowned self] _ in send(row, to: .infinity) }
         } else { attributes["touchEnabled"] = .bool(false) }
         pass.add(row.item.elementID("mark"), "view", place, attributes, handlers: handlers, entering: ["opacity": .number(0)]) {
@@ -332,9 +337,9 @@ struct SectionID: Hashable { let element: UInt32 }
         }
     }
     /// Three lines to take hold of a row by.
-    private func grip(_ row: Row, _ index: Int, _ rows: [Row], _ environment: EnvironmentValues, _ pass: inout RenderPass) {
+    private func grip(_ row: Row, _ index: Int, _ rows: [Row], _ name: String?, _ environment: EnvironmentValues, _ pass: inout RenderPass) {
         let id = row.item.elementID("row"), place = CGRect(x: row.frame.width - Self.gripRoom - 12, y: 0, width: Self.gripRoom + 12, height: row.frame.height)
-        pass.add(row.item.elementID("grip"), "view", place, ["accessibilityCategory": .string("button"), "accessibilityLabel": .string(environment.locale.identifier.hasPrefix("zh") ? "重新排序" : "Reorder")], handlers: ["onDrag": { [unowned self] event in
+        pass.add(row.item.elementID("grip"), "view", place, ["accessibilityCategory": .string("button"), "accessibilityLabel": .string(Self.title("重新排序", "Reorder", name, environment))], handlers: ["onDrag": { [unowned self] event in
             let by = CGFloat(event.number("deltaY"))
             guard event.state == 2 else {
                 moved = (id, by, target(index, by, rows))
@@ -365,14 +370,22 @@ struct SectionID: Hashable { let element: UInt32 }
     // MARK: Swiping
 
     private func width(_ actions: RowTraits.Actions?, _ height: CGFloat) -> CGFloat { actions?.parts.reduce(0) { $0 + $1.measure(ProposedViewSize(width: nil, height: height)).width } ?? 0 }
-    private func show(_ row: Row, _ frame: CGRect, _ isChosen: Bool, _ environment: EnvironmentValues, _ pass: inout RenderPass) {
+    /// Returns what the row is called.
+    private func show(_ row: Row, _ frame: CGRect, _ isChosen: Bool, _ environment: EnvironmentValues, _ pass: inout RenderPass) -> String? {
         let traits = row.traits, lead = width(traits.leading, frame.height), trail = width(traits.trailing, frame.height)
+        var name: String?
         func content(_ pass: inout RenderPass) {
             if row.selects || row.deletes { mark(row, isChosen, environment, &pass) }
+            let first = pass.elements.count
             row.item.render(row.place, row.offered, &pass)
+            name = Element.nameOfRow(pass.elements[first...])
+            if row.deletes { pass.elements[first - 1].attributes["accessibilityLabel"] = .string(Self.title("移除", "Remove", name, environment)) }
             for end in row.ends.reversed() { end.item.render(end.place, end.offered, &pass) }
         }
-        guard lead + trail > 0 else { return content(&pass) }
+        guard lead + trail > 0 else {
+            content(&pass)
+            return name
+        }
         // A row that scrolls sideways within the list: the engine tells the two directions apart.
         let element = row.item.elementID("swipe"), isEditing = environment.editMode?.wrappedValue.isEditing == true
         var attributes: [String: AttributeValue] = ["horizontal": .bool(true), "showsHorizontalScrollIndicator": .bool(false)]
@@ -403,6 +416,7 @@ struct SectionID: Hashable { let element: UInt32 }
         }
         wide.elements[0].attributes["position"] = .string("relative")
         pass.add(element, "scroll", frame, attributes, handlers: ["onDragEnd": { [weak self] in self?.letGo(row, $0, lead, trail, first) }]) { $0.elements = wide.elements }
+        return name
     }
     /// Where a row comes to rest that a finger lets go of: shut, or with the actions of one side in sight. Far past its end, it does the first of them.
     private func letGo(_ row: Row, _ event: ElementEvent, _ lead: CGFloat, _ trail: CGFloat, _ first: (leading: Element.Handler?, trailing: Element.Handler?)) {

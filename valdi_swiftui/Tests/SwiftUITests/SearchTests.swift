@@ -24,10 +24,11 @@ import Testing
         }
     }
     @Test func aFieldStandsAtTheEndOfAPhone() {
-        #expect(field(Screen(Self.phone) { Names() }).place.minY > 740)
-        let drawer = field(Screen(Self.phone) { Names(place: .navigationBarDrawer(displayMode: .always)) }).place
+        func place(_ screen: Screen) -> CGRect { field(screen).place }
+        #expect(place(Screen(Self.phone) { Names() }).minY > 740)
+        let drawer = place(Screen(Self.phone) { Names(place: .navigationBarDrawer(displayMode: .always)) })
         #expect(drawer.minY > 50 && drawer.minY < 170)
-        #expect(field(Screen(CGSize(width: 1000, height: 800)) { Names() }).place.minX > 600)
+        #expect(place(Screen(CGSize(width: 1000, height: 800)) { Names() }).minX > 600)
     }
     @Test func aFieldInAColumnIsThatOfItsBar() {
         struct Columns: View { @State var text = ""; @State var chosen: Int?
@@ -191,6 +192,32 @@ import Testing
                 #expect(fields.count == 1, "\(place) \(title) tabs \(tabs) button \(button) scrolls \(scrolls) searches \(searches) \(width)")
                 #expect(screen.all.contains { ($0.attributes["value"] as? String) == "row" })
             } } } } } }
+        }
+    }
+    /// Where there is no letter before the caret, the key deletes the token there, whatever a tap on that does.
+    @Test func theKeyThatDeletesTakesTheLastToken() {
+        struct Word: Identifiable { let id: String }
+        struct Page: View {
+            let isEditable: Bool
+            @State var text = "x"; @State var tokens = ["a", "b"].map(Word.init)
+            var body: some View {
+                NavigationStack {
+                    let content = Text(verbatim: "tokens \(tokens.map(\.id))")
+                    if isEditable { content.searchable(text: $text, editableTokens: $tokens) { token in Button("token \(token.wrappedValue.id)") {} } } else { content.searchable(text: $text, tokens: $tokens) { Text($0.id) } }
+                }
+            }
+        }
+        for isEditable in [false, true] {
+            let screen = Screen(Self.phone) { Page(isEditable: isEditable) }
+            func press() -> Bool { defer { screen.session.update(); screen.settle() }; return screen.session.key("Backspace", characters: "", modifiers: [], phase: .down) }
+            screen.session.focus(on: field(screen).id)
+            screen.session.update()
+            // The letter goes first, which is the field's own doing.
+            #expect(!press() && screen.texts.contains(#"tokens ["a", "b"]"#))
+            screen.session.event(element: field(screen).id, name: "onChange", arguments: #"[{"text":"","selectionStart":0,"selectionEnd":0}]"#)
+            screen.session.update()
+            #expect(press() && screen.texts.contains(#"tokens ["a"]"#), "\(isEditable) \(screen.texts)")
+            #expect(press() && screen.texts.contains("tokens []") && !press())
         }
     }
 }

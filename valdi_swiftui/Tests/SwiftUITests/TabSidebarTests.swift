@@ -83,7 +83,7 @@ import Testing
         #expect(kept.customization[tab: "north"].sidebarVisibility == .hidden && kept.customization[tab: "south"].sidebarVisibility == .automatic)
         screen.send("onTap", toNamed: "在标签栏中显示“south”")
         #expect(kept.customization[tab: "south"].tabBarVisibility == .visible && kept.customization.barOrder == ["news", "search", "south"])
-        screen.send("onTap", toNamed: "下移")
+        screen.send("onTap", toNamed: "下移“places”")
         #expect(kept.customization.sectionOrder == ["things", "places"])
         screen.send("onTap", to: "完成")
         screen.settle()
@@ -133,5 +133,69 @@ import Testing
         #expect(!screen.texts.contains("two"))
         screen.send("onTap", to: "hide"); screen.send("onTap", to: "two")
         #expect(screen.texts.contains("count 1"))
+    }
+    /// A section is told by any of its tabs whether it is open at first, unless it says so itself.
+    @Test func aTabSaysHowItsSectionIsAtFirst() {
+        struct Page: View {
+            let inside: TabSectionExpansion, outside: TabSectionExpansion?
+            var section: some TabContent<Never> { TabSection("section") { Tab("first", systemImage: "star") { Text("1") }; Tab("inside", systemImage: "star") { Text("2") }.defaultSectionExpansion(inside) } }
+            var body: some View {
+                TabView {
+                    Tab("alone", systemImage: "star") { Text("0") }.defaultSectionExpansion(.collapsed)
+                    if let outside { section.defaultSectionExpansion(outside) } else { section }
+                }.tabViewStyle(.sidebarAdaptable).defaultAdaptableTabBarPlacement(.sidebar)
+            }
+        }
+        for (inside, outside, isOpen) in [(TabSectionExpansion.collapsed, nil, false), (.expanded, nil, true), (.collapsed, .expanded, true), (.expanded, .collapsed, false)] as [(TabSectionExpansion, TabSectionExpansion?, Bool)] {
+            let screen = Screen(Self.wide) { Page(inside: inside, outside: outside) }
+            #expect(screen.texts.contains("section") && screen.texts.contains("alone") && screen.texts.contains("inside") == isOpen && screen.texts.contains("first") == isOpen)
+        }
+    }
+    @Observable final class Folders { var ids = [1, 2, 3]; var hasFirst = false }
+    /// A section is known by the identity of what it is made for, whatever comes and goes before it.
+    @Test func whatIsFoldedStaysSo() {
+        struct Page: View {
+            let folders: Folders
+            var body: some View {
+                TabView {
+                    if folders.hasFirst { Tab("very first", systemImage: "star") { Text("0") } }
+                    ForEach(folders.ids, id: \.self) { id in TabSection("section \(id)") { Tab("in \(id)", systemImage: "star") { Text("page \(id)") } } }
+                }.tabViewStyle(.sidebarAdaptable).defaultAdaptableTabBarPlacement(.sidebar)
+            }
+        }
+        let folders = Folders(), screen = Screen(Self.wide) { Page(folders: folders) }
+        func open() -> Set<String> { Set(screen.texts.filter { $0.hasPrefix("in ") }) }
+        screen.send("onTap", to: "section 2"); screen.settle()
+        #expect(open() == ["in 1", "in 3"])
+        for (ids, hasFirst) in [([9, 1, 2, 3], false), ([9, 1, 2, 3], true), ([3, 2, 1], true), ([2, 3], false), ([4, 2], false)] {
+            (folders.ids, folders.hasFirst) = (ids, hasFirst)
+            screen.session.update(); screen.settle()
+            #expect(open() == Set(ids.filter { $0 != 2 }.map { "in \($0)" }), "\(ids)")
+        }
+    }
+    /// Who hears the buttons of the sidebar one after another hears which section or tab each is for.
+    @Test func noTwoControlsOfTheSidebarAreCalledTheSame() {
+        struct Page: View {
+            @State private var customization = TabViewCustomization()
+            var body: some View {
+                TabView {
+                    ForEach(["films", "music"], id: \.self) { name in
+                        TabSection("section \(name)") { ForEach(0..<2, id: \.self) { Tab("\(name) \($0)", systemImage: "star") { Text("x") }.customizationID("\(name) \($0)") } }.customizationID(name)
+                    }
+                    Tab("off", systemImage: "star") { Text("x") }.disabled(true)
+                }.tabViewStyle(.sidebarAdaptable).tabViewCustomization($customization).defaultAdaptableTabBarPlacement(.sidebar)
+            }
+        }
+        for language in ["zh", "en"] {
+            let screen = Screen(Self.wide) { Page().environment(\.locale, Locale(identifier: language)) }
+            func controls() -> [RecordingBackend.Node] { screen.all.filter { ($0.attributes["accessibilityCategory"] as? String) == "button" && $0.place.maxX < 340 } }
+            // One that is off is a button that is off, as it is in the bar.
+            let off = controls().first { $0.attributes["accessibilityLabel"] as? String == "off" }
+            #expect(off?.attributes["accessibilityStateDisabled"] as? Bool == true)
+            screen.send("onTap", to: language == "zh" ? "编辑" : "Edit"); screen.settle()
+            let names = controls().map { $0.attributes["accessibilityLabel"] as? String ?? "" }
+            #expect(names.count > 12 && Set(names).count == names.count && !names.contains(""), "\(names)")
+            #expect(names.contains(language == "zh" ? "下移“section films”" : "Move section films Down") && names.contains(language == "zh" ? "重新排序“music 1”" : "Reorder music 1"), "\(names)")
+        }
     }
 }
