@@ -42,6 +42,7 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
 ```sh
 swift test                       # Linux 或 macOS，不需要引擎
 valdi_swiftui/tools/stage_web.sh <输出目录>   # 编 Demo 并放进一份网页，需要 Swift 的 wasm SDK
+tools/ci/swiftui_web_checks.sh   # 在仓库根目录：检查网页上的系统模块，再编 Demo、在 Chromium 里用一遍；CI 里也跑它
 ```
 
 ### 在网页上跑 App 现有的界面测试

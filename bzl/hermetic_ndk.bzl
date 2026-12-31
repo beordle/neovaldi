@@ -104,6 +104,25 @@ def _hermetic_ndk_impl(ctx):
         executable = False,
     )
 
+    # The toolchain gives a link the system's libraries of api_level alone. A binary for a later system takes these
+    # too, as additional_linker_inputs, next to its own --target.
+    _append(ctx, "%s/BUILD.bazel" % sysroot_directory, """
+filegroup(
+    name = "system_libs",
+    srcs = glob(["usr/lib/*/*/*"]),
+)
+""")
+    _append(ctx, "BUILD.bazel", """
+alias(
+    name = "system_libs",
+    actual = "//%s:system_libs",
+    visibility = ["//visibility:public"],
+)
+""" % sysroot_directory)
+
+def _append(ctx, path, content):
+    ctx.file(path, ctx.read(path) + content, executable = False)
+
 def _create_symlinks(ctx, ndk_path, clang_directory, sysroot_directory):
     if not ndk_path.endswith("/"):
         ndk_path = ndk_path + "/"
