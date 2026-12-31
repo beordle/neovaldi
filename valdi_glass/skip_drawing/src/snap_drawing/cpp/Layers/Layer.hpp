@@ -107,17 +107,21 @@ public:
 
     void setBackgroundLinearGradient(std::vector<Scalar>&& locations,
                                      std::vector<Color>&& colors,
-                                     LinearGradientOrientation orientation);
+                                     LinearGradientOrientation orientation,
+                                     GradientInterpolation interpolation = GradientInterpolation::Encoded);
     void setBackgroundRadialGradient(std::vector<Scalar>&& locations,
                                      std::vector<Color>&& colors,
-                                     std::optional<Scalar> sweepStart = std::nullopt);
+                                     std::optional<GradientSweep> sweep = std::nullopt,
+                                     GradientInterpolation interpolation = GradientInterpolation::Encoded);
 
     void setMaskImageLinearGradient(std::vector<Scalar>&& locations,
                                     std::vector<Color>&& colors,
-                                    LinearGradientOrientation orientation);
+                                    LinearGradientOrientation orientation,
+                                    GradientInterpolation interpolation = GradientInterpolation::Encoded);
     void setMaskImageRadialGradient(std::vector<Scalar>&& locations,
                                     std::vector<Color>&& colors,
-                                    std::optional<Scalar> sweepStart = std::nullopt);
+                                    std::optional<GradientSweep> sweep = std::nullopt,
+                                    GradientInterpolation interpolation = GradientInterpolation::Encoded);
 
     void setTouchEnabled(bool touchEnabled);
     bool isTouchEnabled() const;

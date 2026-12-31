@@ -169,6 +169,7 @@ protected:
     GlassScene build() {
         _atlas.begin_frame();
         GlassScene scene;
+        scene.color_model = _colorModel;
         _builder.buildScene(*_root, scene, _atlas, 400, 800, kDisplayScale);
         return scene;
     }
@@ -194,6 +195,7 @@ protected:
     Ref<Layer> _content;
     valdi_glass::TextAtlas _atlas;
     SkipGlassSceneBuilder _builder;
+    valdi_glass::ColorModel _colorModel = valdi_glass::ColorModel::Light;
 };
 
 TEST_F(SkipGlassSceneBuilderTests, WithoutATransformBoxesAreTheFramesAddedUp) {
@@ -839,7 +841,7 @@ TEST_F(SkipGlassSceneBuilderTests, AGradientRunsWhereItIsToldToAndKeepsEveryStop
 TEST_F(SkipGlassSceneBuilderTests, AGradientGoesAroundTheMiddleFromItsStart) {
     auto card = box(_content, 10, 20, 200, 60);
     // From the bottom, a quarter turn from the right.
-    card->setBackgroundRadialGradient({0.0f, 1.0f}, {Color::red(), Color::black()}, static_cast<Scalar>(M_PI_2));
+    card->setBackgroundRadialGradient({0.0f, 1.0f}, {Color::red(), Color::black()}, GradientSweep{static_cast<Scalar>(M_PI_2)});
     const auto scene = build();
     ASSERT_EQ(1u, scene.gradients.size());
     const auto& g = scene.gradients[0];
@@ -849,6 +851,116 @@ TEST_F(SkipGlassSceneBuilderTests, AGradientGoesAroundTheMiddleFromItsStart) {
     EXPECT_NEAR(30.0f, g.line_y0, 1e-3f);
     // The shader starts at the left.
     EXPECT_NEAR(0.25f, g.line_x1, 1e-4f);
+}
+
+// `x`, `y` from the center of `g`, as the shader takes its angle: in turns from its start.
+static float turnsAt(const valdi_glass::GradientInstance& g, float x, float y) {
+    const float t = std::atan2(y * g.line_y1, x) / (2.0f * static_cast<float>(M_PI)) + 0.5f + g.line_x1;
+    return t - std::floor(t);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, TheAnglesOfAGradientAreThoseOfTheScreenOrOfAnEllipse) {
+    auto card = box(_content, 10, 20, 200, 60);
+    const auto sweep = [&](bool isElliptical) {
+        card->setBackgroundRadialGradient(
+            {0.0f, 1.0f}, {Color::red(), Color::black()}, GradientSweep{static_cast<Scalar>(M_PI_4), isElliptical});
+        return build().gradients.at(0);
+    };
+    const auto round = sweep(false);
+    EXPECT_NEAR(1.0f / 8, turnsAt(round, 0, 10), 1e-4f);
+    EXPECT_NEAR(1.0f / 8, turnsAt(round, 0, 50), 1e-4f);
+    EXPECT_NEAR(1.0f / 4, turnsAt(round, -10, 10), 1e-4f);
+    // It starts at the corner, and the other corners are a quarter turn apart.
+    const auto stretched = sweep(true);
+    EXPECT_NEAR(0.0f, turnsAt(stretched, 100, 30.001f), 1e-4f);
+    EXPECT_NEAR(1.0f / 8, turnsAt(stretched, 0, 30), 1e-4f);
+    EXPECT_NEAR(1.0f / 4, turnsAt(stretched, -100, 30), 1e-4f);
+    EXPECT_NEAR(3.0f / 4, turnsAt(stretched, 100, -30), 1e-4f);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AColorOfAGradientCountsByItsOpacity) {
+    auto card = box(_content, 10, 10, 100, 60);
+    card->setBackgroundLinearGradient(
+        {0.0f, 1.0f}, {Color::white().withAlphaRatio(0.2f), Color::red()}, LinearGradientOrientationLeftRight);
+    const auto g = build().gradients.at(0);
+    EXPECT_EQ(static_cast<uint32_t>(valdi_glass::GradientMixing::Encoded),
+              (g.flags >> valdi_glass::kGradientMixingShift) & valdi_glass::kGradientMixingMask);
+    EXPECT_NEAR(0.2f, g.stops[0][1], 1e-3f);
+    EXPECT_NEAR(0.2f, g.stops[0][3], 1e-3f);
+    EXPECT_FLOAT_EQ(1.0f, g.stops[1][0]);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, EveryKindOfGradientMixesInWhatItIsToldTo) {
+    const auto mixingOf = [](const valdi_glass::GradientInstance& g) {
+        return static_cast<valdi_glass::GradientMixing>((g.flags >> valdi_glass::kGradientMixingShift) & valdi_glass::kGradientMixingMask);
+    };
+    const std::vector<Color> colors = {Color::white(), Color::black()};
+    auto card = box(_content, 10, 10, 100, 60);
+    auto text = label(_content, 10, 100, 300, 40, "g");
+    auto shape = makeLayer<ShapeLayer>(_resources);
+    shape->setFrame(Rect::makeXYWH(10, 200, 100, 100));
+    Path path;
+    path.addOval(Rect::makeXYWH(0, 0, 100, 60), true);
+    shape->setPath(std::move(path));
+    _content->addChild(shape);
+    for (const auto interpolation : {GradientInterpolation::Oklab, GradientInterpolation::Linear}) {
+        const auto expected = interpolation == GradientInterpolation::Oklab ? valdi_glass::GradientMixing::Oklab : valdi_glass::GradientMixing::Light;
+        const auto check = [&]() {
+            const auto scene = build();
+            ASSERT_EQ(3u, scene.gradients.size());
+            for (const auto& g : scene.gradients) {
+                EXPECT_EQ(expected, mixingOf(g));
+                // White and black have no color in either.
+                EXPECT_NEAR(1.0f, g.stops[0][0], 1e-3f);
+                EXPECT_NEAR(interpolation == GradientInterpolation::Oklab ? 0.0f : 1.0f, g.stops[0][1], 1e-3f);
+                EXPECT_NEAR(0.0f, g.stops[1][0], 1e-3f);
+            }
+        };
+        const auto down = LinearGradientOrientationTopBottom;
+        card->setBackgroundLinearGradient({}, std::vector<Color>(colors), down, interpolation);
+        text->setTextLinearGradient({}, std::vector<Color>(colors), down, interpolation);
+        shape->setFillLinearGradient({}, std::vector<Color>(colors), down, interpolation);
+        check();
+        card->setBackgroundRadialGradient({}, std::vector<Color>(colors), std::nullopt, interpolation);
+        text->setTextRadialGradient({}, std::vector<Color>(colors), GradientSweep{}, interpolation);
+        shape->setFillRadialGradient({}, std::vector<Color>(colors), GradientSweep{}, interpolation);
+        check();
+    }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, MoreStopsThanAnInstanceHoldsAreMixedAsTheOthersAre) {
+    auto card = box(_content, 10, 10, 100, 60);
+    std::vector<Color> colors;
+    std::vector<Scalar> locations;
+    for (int i = 0; i < 15; ++i) {
+        colors.push_back(i % 2 == 0 ? Color::red() : Color::blue().withAlphaRatio(0.5f));
+        locations.push_back(static_cast<Scalar>(i) / 14.0f);
+    }
+    card->setBackgroundLinearGradient(
+        std::move(locations), std::move(colors), LinearGradientOrientationLeftRight, GradientInterpolation::Oklab);
+    const auto g = build().gradients.at(0);
+    ASSERT_EQ(8u, g.flags & valdi_glass::kGradientStopsMask);
+    const auto red = valdi_glass::gradient_stop(valdi_glass::GradientMixing::Oklab, valdi_glass::ColorModel::Light, {1, 0, 0, 1});
+    for (size_t i = 0; i < 8; ++i) {
+        // Every other one of them.
+        EXPECT_NEAR(red.r, g.stops[i][0], 1e-3f);
+        EXPECT_NEAR(red.g, g.stops[i][1], 1e-3f);
+        EXPECT_NEAR(1.0f, g.stops[i][3], 1e-3f);
+    }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, TheColorsOfAGradientAreThoseOfTheScene) {
+    auto card = box(_content, 10, 10, 100, 60);
+    card->setBackgroundLinearGradient(
+        {}, {Color::red(), Color::black()}, LinearGradientOrientationLeftRight, GradientInterpolation::Oklab);
+    const auto inSRGB = build().gradients.at(0);
+    _colorModel = valdi_glass::ColorModel::Display;
+    const auto inP3 = build().gradients.at(0);
+    EXPECT_NEAR(0.62796f, inSRGB.stops[0][0], 1e-3f);
+    EXPECT_NEAR(0.22486f, inSRGB.stops[0][1], 1e-3f);
+    // The red of Display P3 has more color than any of sRGB.
+    EXPECT_NEAR(0.64858f, inP3.stops[0][0], 2e-3f);
+    EXPECT_GT(inP3.stops[0][1], 0.255f);
 }
 
 TEST_F(SkipGlassSceneBuilderTests, OneGradientRunsThroughAllOfAText) {

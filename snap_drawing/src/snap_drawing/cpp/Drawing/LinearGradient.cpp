@@ -44,6 +44,13 @@ void LinearGradient::setOrientation(LinearGradientOrientation orientation) {
     }
 }
 
+void LinearGradient::setInterpolation(GradientInterpolation interpolation) {
+    if (_interpolation != interpolation) {
+        _interpolation = interpolation;
+        _dirty = true;
+    }
+}
+
 void LinearGradient::updateShader(const Rect& bounds) {
     if (isEmpty()) {
         _shader = nullptr;
@@ -91,22 +98,18 @@ void LinearGradient::updateShader(const Rect& bounds) {
                 points[1] = Point::make(halfWidth, bounds.bottom);
         }
 
-        const auto* colorsData = reinterpret_cast<const SkColor*>(_colors.data());
+        const auto colors = toSkColors(_colors);
+        // Distributed evenly unless there is a location for each
+        const auto* locationsData = _colors.size() == _locations.size() ? _locations.data() : nullptr;
 
-        sk_sp<SkShader> shader;
-        if (_colors.size() == _locations.size()) {
-            // User provided color distribution
-
-            _shader = SkGradientShader::MakeLinear(&points[0].getSkValue(),
-                                                   colorsData,
-                                                   _locations.data(),
-                                                   static_cast<int>(_colors.size()),
-                                                   SkTileMode::kClamp);
-        } else {
-            // Distribute colors evenly
-            _shader = SkGradientShader::MakeLinear(
-                &points[0].getSkValue(), colorsData, nullptr, static_cast<int>(_colors.size()), SkTileMode::kClamp);
-        }
+        _shader = SkGradientShader::MakeLinear(&points[0].getSkValue(),
+                                               colors.data(),
+                                               nullptr,
+                                               locationsData,
+                                               static_cast<int>(colors.size()),
+                                               SkTileMode::kClamp,
+                                               toSkInterpolation(_interpolation),
+                                               nullptr);
     }
 }
 

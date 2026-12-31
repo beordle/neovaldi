@@ -25,7 +25,8 @@ Valdi::Result<Valdi::Void> applyFillGradientAttribute(ShapeLayer& shapeLayer, co
     const auto* locations = (*array)[1].getArray();
     auto orientation = static_cast<snap::drawing::LinearGradientOrientation>((*array)[2].toInt());
     auto radial = (*array)[3].toBool();
-    auto sweepStart = gradientSweepStartFromValdiGradient(*array);
+    auto sweep = gradientSweepFromValdiGradient(*array);
+    auto interpolation = gradientInterpolationFromValdiGradient(*array);
 
     if (colors == nullptr || locations == nullptr) {
         return Valdi::Error("Expecting 2 arrays: colors and locations");
@@ -46,9 +47,9 @@ Valdi::Result<Valdi::Void> applyFillGradientAttribute(ShapeLayer& shapeLayer, co
     }
 
     if (radial) {
-        shapeLayer.setFillRadialGradient(std::move(outLocations), std::move(outColors), sweepStart);
+        shapeLayer.setFillRadialGradient(std::move(outLocations), std::move(outColors), sweep, interpolation);
     } else {
-        shapeLayer.setFillLinearGradient(std::move(outLocations), std::move(outColors), orientation);
+        shapeLayer.setFillLinearGradient(std::move(outLocations), std::move(outColors), orientation, interpolation);
     }
 
     return Valdi::Void();

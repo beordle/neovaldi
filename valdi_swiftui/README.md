@@ -131,6 +131,8 @@ App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` �
 - **相邻的玻璃**：`GlassEffectContainer` 里两块玻璃按各自边界的距离融成一块，连接处的半径是 `spacing` 的 0.8 倍；不在容器里的用引擎默认值。
 - **侧边栏列表**：在平板上是贴着玻璃的整行，在手机上是一张张卡片，图标用大号；标题下第一个分组不再加分组间距。
 - **行里的图标**：占 24 宽的位置并居中，标题从同一处开始；更宽的图标向两边伸出，离标题不足 8 时才把标题推开。
+- **渐变怎么混色**：两种颜色之间按眼睛看到的来混（Oklab），线性、放射、环形的渐变、`Color.gradient`、图表和画布上的都一样；写明 `colorSpace(.device)` 才用屏幕的数字混，画布的 `.linearColor` 按光来混。颜色按各自的不透明度计入，往透明去的一端只变淡，不变灰。混色由引擎做：`GradientPaint.Mixing` 写成 `in oklab`、`in srgb-linear` 或什么都不写，不要在 Swift 里添停靠点；这里要用到中间某处的颜色时（仪表的指针）问 `GradientPaint.color(at:)`，它和引擎算得一样。
+- **环形渐变的角度**：按把所在的框拉成正方形之后的来算（`conic-gradient(ellipse …)`），所以在宽框里颜色的分界指向框的角；画布上的渐变以点为单位，不拉伸。
 - **人形符号**（名字以 `figure` 开头）：头实心、四肢加粗，由一条规则从线条图标得出，不单独画。
 - **符号的效果**：一个符号由几层画成（底板、图标、斜线，或会显示数值的每一道波纹，见 `SymbolLayer`）。`byLayer` 让每一层比前一层晚 0.1 秒开始，`individually` 等前一层做完；转动只转图标，不转它的底板。换符号时两个符号共有的层留在原处，斜线画上或擦掉，其余的按 `downUp`、`upUp`、`offUp` 换。效果的种类在 `Sources/Symbols`，动作在 `API/Effects/SymbolEffects.swift`。
 - **减弱动态效果**：转场若有移动（`TransitionProperties.hasMotion`，默认有），用户要求少动时一律改成淡入淡出。
