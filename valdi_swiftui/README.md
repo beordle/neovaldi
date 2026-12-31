@@ -30,6 +30,7 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `API/Accessibility/AccessibilityActions.swift`、`API/Data/Keyboard.swift`、`API/App/Commands.swift`：不用手指时能做的事。引擎的无障碍树说不了的（动作、标题级别、别的叫法、快捷键、谁听按键）放在元素的 `SpokenDetails` 里，由 `neovaldi_app_describe` 交给页面；页面按名字做事用 `swiftui_perform`，告诉焦点在哪用 `swiftui_focus`，每个按键先用 `swiftui_key` 问 App（浏览器的按键事件由 `valdi_glass/web/page_native_keys.mjs` 读）。没有 Command 键的键盘上，Control 既当 Command 也当 Control：`HostPreferences.lacksCommandKey`。App 把 `FocusState` 改掉就是把焦点拿走，运行时和页面各自放开。鼠标的位置用 `swiftui_hover` 告诉。
 - **`Sources/SwiftUIMacros`**：`@Entry`、`#Preview` 的编译器插件，自己说编译器的 JSON 协议，不依赖 swift-syntax。预览在 App 里不留下东西。
 - **`Sources/Accessibility`**：App 自己画的图对看不见的人说什么（`AXChartDescriptor` 和它的轴、系列、数据点）。`accessibilityChartDescriptor(_:)` 把它变成一张表交给页面，页面放在镜像里那个视图的 `aria-details` 上。
+- **`Sources/Symbols`**：符号能做的效果和它们的选项（`.bounce.byLayer`、`.variableColor.iterative`、`.replace.magic(fallback:)`），照苹果分成单独的模块，`SwiftUI` 带着它。这里只说效果要什么，怎么动由 `SwiftUI` 做。
 - **`Sources/CoreTransferable`**：`Transferable`、各种表示和 `NSItemProvider`，分享和拖放共用。
 - **`Sources/CoreGraphics`**、**`Sources/UIKit`**：SwiftUI 的 App 直接用到的那部分：颜色、画图（记成步骤，由页面画出来）、图片文件（PNG、JPEG、GIF 的第一帧、WebP、SVG；显示时由页面解码，按看到的大小（算上 `scaleEffect` 这类放大）缩小，不占原图那么多内存）、资源目录（`Assets.swift`）、`UIView`、屏幕和窗口、触感（`sensoryFeedback` 也走这里）、剪贴板、点按和拖动手势、图层（`layerClass`、子图层、内容图片）。`jpegData`、`pngData` 当场就要结果，浏览器给网页的解码却都是异步的，所以 JPEG、PNG、GIF 由 `Sources/CPictures` 在 App 里解码，再由页面当场编码；别的格式和图标得到 `nil`，日志里说明。`UIViewRepresentable` 把它们放进 SwiftUI。剪贴板（`UIPasteboard`）里是 App 自己放的和用户粘贴进来的东西；别的 App 复制的，网页只许在用户粘贴时看：`PasteButton` 按下时由浏览器问用户。用户离开过网页，App 自己放的就当作已经被换掉。`localOnly` 的东西只留在 App 里（网页没法叫系统别把它传给别的设备），到了 `expirationDate` 就收回，系统剪贴板里的只在用户没离开过网页时收得回。`UIImageWriteToSavedPhotosAlbum`、`UISaveVideoAtPathToSavedPhotosAlbum` 把照片、视频交给用户：手机上是系统的共享面板，里面可以存进相册，没有共享面板的浏览器就下载；用户没要时，完成的回调收到 `PHPhotosErrorDomain` 3072。这个回调的选择子写成 `Selector(类.方法)`，网页的 Swift 没有 Objective-C，`#selector` 编不过。`UIDevice` 的电量只有一部分浏览器肯说，不说时是 `unknown`；朝向是网页跟着转的朝向。`isIdleTimerDisabled` 用浏览器的屏幕常亮。
 - **`Sources/SceneKit`**：三维场景：节点、几何体、材质（含着色器片段）、灯、点选、动画、手指转动镜头。它只算出「画哪些网格、用什么参数」，交给 `UIKit/MeshRenderer.swift` 的 `_MeshRenderer`；网页上由 `valdi_glass/web/page_mesh_renderer.mjs` 用 WebGPU 画成一张图，引擎把这张图放在视图的位置。浏览器没有 WebGPU 时三维部分和图片不画。`Image(decorative:scale:)` 走同一条路：换一张图只换纹理，不重新布局，所以可以放实时画面。
@@ -124,6 +125,8 @@ App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` �
 - **侧边栏列表**：在平板上是贴着玻璃的整行，在手机上是一张张卡片，图标用大号；标题下第一个分组不再加分组间距。
 - **行里的图标**：占 24 宽的位置并居中，标题从同一处开始；更宽的图标向两边伸出，离标题不足 8 时才把标题推开。
 - **人形符号**（名字以 `figure` 开头）：头实心、四肢加粗，由一条规则从线条图标得出，不单独画。
+- **符号的效果**：一个符号由几层画成（底板、图标、斜线，或会显示数值的每一道波纹，见 `SymbolLayer`）。`byLayer` 让每一层比前一层晚 0.1 秒开始，`individually` 等前一层做完；转动只转图标，不转它的底板。换符号时两个符号共有的层留在原处，斜线画上或擦掉，其余的按 `downUp`、`upUp`、`offUp` 换。效果的种类在 `Sources/Symbols`，动作在 `API/Effects/SymbolEffects.swift`。
+- **减弱动态效果**：转场若有移动（`TransitionProperties.hasMotion`，默认有），用户要求少动时一律改成淡入淡出。
 - **最小高度**：在不限高的地方（如滚动视图里），`frame(minHeight:)` 把这个高度给它的内容。
 - **页中的导航栈**：导航栈只是页面的一部分时，它的标题和按钮留在自己那里，不影响外层页面。
 - **动画归谁**：框架只给自己画的东西加动画（按下的底色、手机上推入的页面）。应用状态的变化是否带动画，由应用决定；分栏里的页面直接替换。

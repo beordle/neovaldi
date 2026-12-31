@@ -266,6 +266,7 @@ private struct SharedTransition: Transition {
     nonisolated func _animation(isInsertion: Bool) -> Animation? {
         MainActor.assumeIsolated { holder?.transition }?._animation(isInsertion: isInsertion)
     }
+    func _hasMotion(isInsertion: Bool) -> Bool { holder?.transition._hasMotion(isInsertion: isInsertion) ?? false }
     func body(content: Content, phase: TransitionPhase) -> AnyView {
         func open(_ transition: some Transition) -> AnyView { AnyView(transition.apply(content: content, phase: phase)) }
         return holder.map { open($0.transition) } ?? AnyView(content)

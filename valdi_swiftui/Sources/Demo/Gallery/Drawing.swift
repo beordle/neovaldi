@@ -138,7 +138,14 @@ struct DrawingGallery: View {
             tile("variable color") { Image(systemName: "wifi").symbolEffect(.variableColor, isActive: isOn) }
         }
         .font(.largeTitle)
-        Button("Move the symbols") { bounces += 1 }.accessibilityIdentifier("bounce")
+        HStack {
+            tile("by layer") { Image(systemName: "plus.circle").foregroundStyle(.teal).symbolEffect(.bounce.byLayer, value: bounces) }
+            tile("draw") { Image(systemName: "checkmark.rectangle").foregroundStyle(.green).symbolEffect(.drawOff.individually, isActive: bounces % 2 == 1) }
+            tile("replace") { Image(systemName: bounces % 2 == 0 ? "bell" : "bell.slash").contentTransition(.symbolEffect(.replace)) }
+            tile("iterative") { Image(systemName: "wifi").symbolEffect(.variableColor.iterative.reversing, isActive: isOn) }
+        }
+        .font(.largeTitle)
+        Button("Move the symbols") { withAnimation { bounces += 1 } }.accessibilityIdentifier("bounce")
     }
 
     private var glasses: some View {

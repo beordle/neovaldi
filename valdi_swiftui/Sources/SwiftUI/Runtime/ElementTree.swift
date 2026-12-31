@@ -276,11 +276,11 @@ import Foundation
 
 extension AttributeValue {
     /// What an attribute is that is not there, for those where that is a number.
-    private static let resting: [String: Double] = ["opacity": 1, "scaleX": 1, "scaleY": 1, "translationX": 0, "translationY": 0, "rotation": 0, "strokeStart": 0, "strokeEnd": 1, "borderRadius": 0]
+    private static let resting: [String: Double] = ["opacity": 1, "scaleX": 1, "scaleY": 1, "translationX": 0, "translationY": 0, "rotation": 0, "strokeStart": 0, "strokeEnd": 1, "borderRadius": 0, "contentBlur": 0]
 
     /// What the engine moves by itself.
     fileprivate static let engines: Set = ["left", "top", "width", "height", "opacity", "translationX", "translationY", "scaleX", "scaleY", "rotation", "background", "backgroundColor",
-                                           "borderRadius", "borderWidth", "borderColor", "strokeWidth", "strokeColor", "fillColor", "strokeStart", "strokeEnd"]
+                                           "borderRadius", "borderWidth", "borderColor", "strokeWidth", "strokeColor", "fillColor", "strokeStart", "strokeEnd", "contentBlur"]
 
     /// Both ends of a change as numbers, where there is something in between, and how to make a value of such numbers.
     fileprivate static func ends(_ name: String, _ old: AttributeValue?, _ new: AttributeValue?) -> (from: Numbers, to: Numbers, form: AttributeValue)? {

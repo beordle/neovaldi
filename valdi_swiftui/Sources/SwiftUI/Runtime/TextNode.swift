@@ -221,10 +221,12 @@ import Foundation
             if isRedacted { return drawPlaceholder(text.string.isEmpty ? 0 : max(1, Int((frame.height / max(lineHeight(whole), 1)).rounded())), piece.style, frame, &pass) }
             render(whole, frame, &pass)
             change.follow(transition, [whole.text, whole.font], &pass, from: first)
+            group(transition, node.environment, frame, &pass, from: first)
         case .stretches(let setter, let block):
             if isRedacted { return drawPlaceholder(block.lines.count, piece.style, frame, &pass) }
             render(setter, block, frame, &pass)
             change.follow(transition, text.pieces.flatMap { [$0.string, $0.font.attribute] }, &pass, from: first)
+            group(transition, node.environment, frame, &pass, from: first)
         }
     }
     private func render(_ layout: Whole, _ frame: CGRect, _ pass: inout RenderPass) {

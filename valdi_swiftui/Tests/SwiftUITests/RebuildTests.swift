@@ -40,7 +40,7 @@ import QuickLook
         }
         var body: some View {
             HStack {
-                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).contentTransition(row.level < 0.8 ? .opacity : .identity).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint).saturation(row.level < 0.7 ? 1 : row.level).mask { if row.name.count % 3 == 0 { Circle() } else { Color.black } } }
+                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).contentTransition(row.level < 0.5 ? .symbolEffect(.replace.byLayer) : row.level < 0.8 ? .opacity : .identity).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint).saturation(row.level < 0.7 ? 1 : row.level).mask { if row.name.count % 3 == 0 { Circle() } else { Color.black } } }
                 Text(verbatim: row.name).strikethrough(row.isOn).fontDesign(row.level > 0.5 ? .monospaced : nil)
                     .draggable(row.name).dropDestination(for: String.self) { _, _ in }.focusedSceneValue(\.title, row.name)
                 (Text("**\(row.name)** [link](a:\(row.id))") + Text(verbatim: "!").foregroundColor(row.isOn ? .red : nil).accessibilityLabel(row.isOn ? "on" : "off")).lineLimit(row.level > 0.5 ? 1 : nil)
@@ -128,6 +128,7 @@ import QuickLook
                     .animation(.linear(duration: 0.3).delay(0.1), value: level)
                 Text(verbatim: model.title).contentTransition(.opacity).geometryGroup().phaseAnimator([1.0, 0.5], trigger: model.choice) { $0.opacity($1) }
                 if model.isOpen { Text(verbatim: "open").transition(.asymmetric(insertion: .push(from: .top), removal: .offset(x: 20)).animation(.bouncy)) }
+                if model.isOpen != model.isWide { Image(systemName: "plus.circle").transition(.symbolEffect(.drawOn.byLayer)); Text(verbatim: "blur").transition(.blurReplace(.upUp)) }
                 Line(levels: model.rows.map(\.level)).fill(.red).frame(width: 12, height: 5).accessibilityIdentifier("line")
                 Capsule().frame(width: 8, height: 4).keyframeAnimator(initialValue: 1.0, trigger: model.isOpen) { $0.scaleEffect($1) } keyframes: { _ in CubicKeyframe(2, duration: 0.2); SpringKeyframe(1, duration: 0.3) }
             }
@@ -230,6 +231,7 @@ import QuickLook
                     }
                 } symbols: { Circle().frame(width: 4, height: 4).tag(0); Text(verbatim: "s").tag(1) }.frame(height: 20)
                 Text(verbatim: model.title).foregroundStyle(LinearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: UnitPoint(x: 1, y: last))).redacted(reason: model.isOpen ? .placeholder : [])
+                Image(systemName: model.isPlain ? "star.slash" : "plus.circle").contentTransition(.symbolEffect).symbolEffect(.scale.up.byLayer, isActive: model.isOpen).symbolVariant(model.isWide ? .rectangle : .none).environment(\.contentTransitionAddsDrawingGroup, model.isLarge)
                 Image(systemName: "star.circle.fill").foregroundStyle(.red, .blue).symbolRenderingMode(model.isWide ? .hierarchical : nil)
                 Color.red.frame(height: 10).clipShape(model.isWide ? AnyShape(Capsule()) : AnyShape(Capsule().rotation(.degrees(10)))).saturation(last).rotation3DEffect(.degrees(last * 200), axis: (1, 1, 0))
                     .mask { if model.isOpen { Rectangle().padding(2) } else { Circle() } }.blendMode(model.isOpen ? .multiply : .normal).blur(radius: last, opaque: model.isOpen)

@@ -15,6 +15,8 @@ public struct SubmitLabel: Sendable {
     public static var done: SubmitLabel { SubmitLabel(rawValue: "done") }
     public static var go: SubmitLabel { SubmitLabel(rawValue: "go") }
     public static var send: SubmitLabel { SubmitLabel(rawValue: "send") }
+    /// The way to a place. Keyboards of the web have no such word, and say that it goes there.
+    public static var route: SubmitLabel { go }
     public static var join: SubmitLabel { SubmitLabel(rawValue: "join") }
     public static var search: SubmitLabel { SubmitLabel(rawValue: "search") }
     public static var next: SubmitLabel { SubmitLabel(rawValue: "next") }
