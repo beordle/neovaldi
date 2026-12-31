@@ -47,7 +47,8 @@ private struct SpaceMarks: View {
         SpaceTurning(model: model, size: size, axes: axes, solids: Solids(model, x: axes[0], y: axes[1], z: axes[2], box: box, in: environment), box: box)
     }
 }
-/// The space as the user turns it.
+/// The space as the user turns it. To the right in it is where the camera has it, whichever way the language is read: its lines, its values and the finger go by
+/// the picture, and only the words among them by the language.
 private struct SpaceTurning: View {
     let model: ChartModel
     let size: CGSize
@@ -58,6 +59,7 @@ private struct SpaceTurning: View {
     @State private var turned: Chart3DPose?
     /// The pose when the finger came.
     @State private var start: Chart3DPose?
+    @Environment(\.layoutDirection) private var direction
     private var pose: Chart3DPose { model.settings.setPose?.wrappedValue ?? turned ?? model.settings.pose }
 
     var body: some View {
@@ -70,6 +72,8 @@ private struct SpaceTurning: View {
                 turn(from, by: CGSize(width: -drag.translation.width * Self.degreesPerPoint, height: drag.translation.height * Self.degreesPerPoint))
             }.onEnded { _ in start = nil })
             .onChange(of: model.settings.pose) { turned = nil }
+            .environment(\.layoutDirection, .leftToRight)
+            .environment(\.directionOfWords, direction)
     }
     private static let degreesPerPoint = 0.5
     /// Around as far as it likes, but not over the top.
@@ -317,11 +321,14 @@ struct SpacePicture: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) { context.coordinator.show(solids, sight) }
 }
 
+private enum DirectionOfWordsKey: EnvironmentKey { static let defaultValue = LayoutDirection.leftToRight }
+extension EnvironmentValues { fileprivate var directionOfWords: LayoutDirection { get { self[DirectionOfWordsKey.self] } set { self[DirectionOfWordsKey.self] = newValue } } }
 /// The values of the axes, and what they are called, around the box.
 private struct SpaceAxes: View {
     let model: ChartModel
     let sight: Sight
     let axes: [PlannedAxis?]
+    @Environment(\.directionOfWords) private var direction
 
     private struct Value: Identifiable { var id: String, place: Outside.Place, view: AnyView }
     private var values: [Value] {
@@ -373,7 +380,7 @@ private struct SpaceAxes: View {
         .besidePlot()
     }
     var body: some View {
-        Outside(size: sight.size) { ForEach(values) { value in value.view.layoutValue(key: Outside.Key.self, value: value.place) } }.allowsHitTesting(false)
+        Outside(size: sight.size) { ForEach(values) { value in value.view.environment(\.layoutDirection, direction).layoutValue(key: Outside.Key.self, value: value.place) } }.allowsHitTesting(false)
     }
 }
 /// Puts what stands outside of the box beside the points where it belongs, without one covering another.

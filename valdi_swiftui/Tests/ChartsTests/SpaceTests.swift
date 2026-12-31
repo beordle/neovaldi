@@ -297,4 +297,23 @@ import Testing
             if let problem = held.problem(screen) ?? HeldViews.problem(closing: &window) { Issue.record("Step \(step): \(problem)"); return }
         }
     }
+    /// Space is where the camera has it, whichever way the language is read: a value stands at the point that has it, and the picture is the same.
+    @Test func aChartInSpaceIsNotTurnedAroundByTheLanguage() {
+        func places(_ direction: LayoutDirection) -> (points: [CGRect], values: [String: CGRect], turned: Double) {
+            let model = Model(), screen = shown { [self] in
+                corners { PointMark(x: .value("x", 0), y: .value("y", 0), z: .value("z", 10)); PointMark(x: .value("x", 10), y: .value("y", 5), z: .value("z", 0)) }
+                    .chart3DPose(Binding(get: { model.pose }, set: { model.pose = $0 })).environment(\.layoutDirection, direction)
+            }
+            var values: [String: CGRect] = [:]
+            for (index, node) in screen.all.filter({ $0.name == "label" }).enumerated() { values["\(index) \(node.attributes["value"] as? String ?? "")"] = node.place }
+            let points = read(screen).map(\.place), before = model.pose.azimuth.degrees, view = screen.all.last { $0.attributes["onDrag"] != nil }!
+            // The engine counts the way as the language of the view is read, which here is always to the right.
+            for (state, x) in [(0, 0), (1, 40), (1, 60)] { screen.session.event(element: view.id, name: "onDrag", arguments: "[{\"state\":\(state),\"deltaX\":\(x),\"deltaY\":0,\"x\":\(100 + x),\"y\":100,\"absoluteX\":\(100 + x),\"absoluteY\":100}]") }
+            screen.session.update()
+            return (points, values, model.pose.azimuth.degrees - before)
+        }
+        let left = places(.leftToRight), right = places(.rightToLeft)
+        #expect(left.points == right.points && left.values == right.values && left.points.count == 2 && left.values.count > 6)
+        #expect(left.turned != 0 && left.turned == right.turned)
+    }
 }
