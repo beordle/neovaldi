@@ -1,10 +1,14 @@
 import SwiftUI
 
-/// Shapes, paint, effects, a canvas, symbols and glass.
+/// Something with its name under it.
+@MainActor func tile(_ name: String, @ViewBuilder _ content: () -> some View) -> some View {
+    VStack(spacing: 4) { ZStack { content() }.frame(width: 60, height: 60); Text(verbatim: name).font(.caption2).foregroundStyle(.secondary) }.frame(maxWidth: .infinity)
+}
+
+/// Shapes, paint, effects, a canvas and glass.
 struct DrawingGallery: View {
     @State private var amount = 0.5
     @State private var isOn = false
-    @State private var bounces = 0
     @Namespace private var glass
 
     var body: some View {
@@ -17,16 +21,12 @@ struct DrawingGallery: View {
                     effects
                 }
                 Section("Canvas") { canvas }
-                Section("Symbols") { symbols }
                 Section("Glass") { glasses }
             }
             .navigationTitle("Drawing")
         }
     }
 
-    private func tile(_ name: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(spacing: 4) { content().frame(width: 60, height: 60); Text(verbatim: name).font(.caption2).foregroundStyle(.secondary) }.frame(maxWidth: .infinity)
-    }
     private var star: Path {
         Path { path in
             for index in 0..<10 {
@@ -121,31 +121,6 @@ struct DrawingGallery: View {
             Image(systemName: "heart.fill").foregroundStyle(.pink).tag(0)
         }
         .frame(height: 130).clipShape(.rect(cornerRadius: 16)).accessibilityLabel("Canvas").accessibilityIdentifier("canvas")
-    }
-
-    @ViewBuilder private var symbols: some View {
-        HStack {
-            tile("palette") { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green) }
-            tile("hierarchical") { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.hierarchical).foregroundStyle(.blue) }
-            tile("multicolor") { Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor) }
-            tile("variable") { Image(systemName: "wifi", variableValue: amount) }
-        }
-        .font(.largeTitle)
-        HStack {
-            tile("bounce") { Image(systemName: "star.fill").foregroundStyle(.yellow).symbolEffect(.bounce, value: bounces) }
-            tile("wiggle") { Image(systemName: "bolt.fill").foregroundStyle(.orange).symbolEffect(.wiggle, value: bounces) }
-            tile("pulse") { Image(systemName: "waveform").symbolEffect(.pulse, isActive: isOn) }
-            tile("variable color") { Image(systemName: "wifi").symbolEffect(.variableColor, isActive: isOn) }
-        }
-        .font(.largeTitle)
-        HStack {
-            tile("by layer") { Image(systemName: "plus.circle").foregroundStyle(.teal).symbolEffect(.bounce.byLayer, value: bounces) }
-            tile("draw") { Image(systemName: "checkmark.rectangle").foregroundStyle(.green).symbolEffect(.drawOff.individually, isActive: bounces % 2 == 1) }
-            tile("replace") { Image(systemName: bounces % 2 == 0 ? "bell" : "bell.slash").contentTransition(.symbolEffect(.replace)) }
-            tile("iterative") { Image(systemName: "wifi").symbolEffect(.variableColor.iterative.reversing, isActive: isOn) }
-        }
-        .font(.largeTitle)
-        Button("Move the symbols") { withAnimation { bounces += 1 } }.accessibilityIdentifier("bounce")
     }
 
     private var glasses: some View {
