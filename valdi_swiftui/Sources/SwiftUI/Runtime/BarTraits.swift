@@ -29,6 +29,8 @@ struct BarLook {
     var removed: Set<ToolbarDefaultItemKind> = []
     /// The page that is shown over this one, and how to go back from it.
     var next: (page: LayoutItem, back: () -> Void)?
+    /// How the page comes and goes.
+    var transition: _NavigationTransitionKind?
     /// How the pages of values are made.
     var destinations: [Destination] = []
     /// A stack of its own, with a bar of its own.
@@ -61,6 +63,7 @@ struct BarLook {
         titleAlignment = titleAlignment ?? other.titleAlignment
         removed.formUnion(other.removed)
         next = next ?? other.next
+        transition = transition ?? other.transition
         destinations += other.destinations
         isStack = isStack || other.isStack
         search = search ?? other.search
@@ -85,7 +88,7 @@ extension BarTraits {
         }
         func parts(_ traits: BarTraits) -> [[ObjectIdentifier]] { traits.items.map { $0.known.map { ObjectIdentifier($0) } } }
         func customs(_ traits: BarTraits) -> [AnyHashable] { traits.items.map { [AnyHashable($0.custom?.id), AnyHashable($0.custom?.toolbar?.isShown), AnyHashable($0.priority)] } }
-        return words(self) == words(other) && customs(self) == customs(other) && role == other.role && titleAlignment == other.titleAlignment && flags(self) == flags(other) && parts(self) == parts(other) && mode == other.mode && removed == other.removed && next?.page === other.next?.page
+        return words(self) == words(other) && customs(self) == customs(other) && role == other.role && transition?.known == other.transition?.known && titleAlignment == other.titleAlignment && flags(self) == flags(other) && parts(self) == parts(other) && mode == other.mode && removed == other.removed && next?.page === other.next?.page
             && looks.mapValues(\.known) == other.looks.mapValues(\.known) && search?.height == other.search?.height && destinations.count == other.destinations.count && columnWidth?.ideal == other.columnWidth?.ideal
     }
 }
@@ -196,7 +199,9 @@ struct BarModifier: PrimitiveModifier {
                 return entry.hasMargins ? button : button.alignmentGuide(HorizontalAlignment(BarButtonsStartID.self)) { _ in 0 }.alignmentGuide(HorizontalAlignment(BarButtonsEndID.self)) { $0.width }
             }
         }
-        return dress(entry.view)
+        func source<V: View>(_ view: V, _ key: MatchKey) -> any View { view.modifier(ZoomSourceModifier(key: key, look: .init(), isCapsule: true)) }
+        let view = dress(entry.view)
+        return entry.zoomSource.map { source(view, $0) } ?? view
     }
     override func unmount() { sides.values.forEach { $0.unmount() } }
 }

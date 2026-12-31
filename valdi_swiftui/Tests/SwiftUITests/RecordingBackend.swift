@@ -12,6 +12,8 @@ import Testing
         var details: String?
         weak var parent: Node?
         init(_ id: UInt32, _ name: String) { self.id = id; self.name = name }
+        /// What was set without an animation: where one began.
+        var start: [String: Any] = [:]
         func number(_ name: String) -> CGFloat { CGFloat(attributes[name] as? Double ?? 0) }
         var frame: CGRect { CGRect(x: number("left"), y: number("top"), width: number("width"), height: number("height")) }
         /// Where it lies in the root.
@@ -43,6 +45,13 @@ import Testing
     private(set) var animated: [String] = []
     /// The same of all updates since it was emptied.
     var allAnimated: [String] = []
+    /// Where the elements were when their animations began.
+    var firstFrames: [CGRect] {
+        nodes.values.map { node in
+            func number(_ name: String) -> CGFloat { CGFloat(node.start[name] as? Double ?? 0) }
+            return CGRect(x: number("left"), y: number("top"), width: number("width"), height: number("height"))
+        }
+    }
     private(set) var created = 0, destroyed = 0, moved = 0, changed = 0
     private(set) var batches = 0, measures = 0
 
@@ -118,6 +127,7 @@ import Testing
                 default: preconditionFailure("Unknown value")
                 }
                 changed += 1
+                if !isAnimating { node.start[name] = node.attributes[name] }
                 if isAnimating { animated.append("\(node.name).\(name)"); allAnimated.append("\(node.name).\(name)") }
             case 6: _ = double(); _ = bytes(1); _ = double(); _ = double(); _ = bytes(1); _ = u32(); isAnimating = true
             case 7: isAnimating = false

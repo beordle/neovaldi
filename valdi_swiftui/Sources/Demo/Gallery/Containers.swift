@@ -4,13 +4,13 @@ import SwiftUI
 struct ContainersGallery: View {
     enum Page: String, CaseIterable, Identifiable {
         case navigation = "导航", columns = "分栏", list = "列表", styles = "列表样式", tree = "层级列表", index = "索引", scrolling = "滚动", sheets = "面板"
-        case dialogs = "对话框与菜单", inspector = "检查器", toolbar = "工具栏", tabs = "标签栏", sidebar = "标签的边栏", tools = "自己排列的工具栏", pages = "翻页", search = "搜索", table = "表格"
+        case dialogs = "对话框与菜单", inspector = "检查器", toolbar = "工具栏", tabs = "标签栏", sidebar = "标签的边栏", tools = "自己排列的工具栏", zoom = "放大", pages = "翻页", search = "搜索", table = "表格"
         var id: Self { self }
         var symbol: String {
             switch self {
             case .navigation: "arrow.right"; case .columns: "sidebar.trailing"; case .list: "list.bullet"; case .styles: "paintpalette"; case .tree: "folder"; case .index: "text.alignleft"
             case .scrolling: "arrow.up.arrow.down"; case .sheets: "square.stack.3d.up"; case .dialogs: "bubble.left"; case .inspector: "info"; case .toolbar: "slider.horizontal.3"
-            case .tabs: "square.grid.2x2"; case .sidebar: "sidebar.left"; case .tools: "pencil"; case .pages: "doc.on.doc"; case .search: "magnifyingglass"; case .table: "square.grid.3x3"
+            case .tabs: "square.grid.2x2"; case .sidebar: "sidebar.left"; case .tools: "pencil"; case .zoom: "arrow.up.left.and.arrow.down.right"; case .pages: "doc.on.doc"; case .search: "magnifyingglass"; case .table: "square.grid.3x3"
             }
         }
     }
@@ -19,7 +19,7 @@ struct ContainersGallery: View {
         NavigationStack {
             List(Page.allCases) { page in
                 // These have a stack or a bar of their own, so they fill the window.
-                if [.columns, .inspector, .tabs, .sidebar, .tools, .search].contains(page) { Button { shown = page } label: { Label(page.rawValue, systemImage: page.symbol) }.buttonStyle(.plain) } else {
+                if [.columns, .inspector, .tabs, .sidebar, .tools, .zoom, .search].contains(page) { Button { shown = page } label: { Label(page.rawValue, systemImage: page.symbol) }.buttonStyle(.plain) } else {
                     NavigationLink(value: page) { Label(page.rawValue, systemImage: page.symbol) }
                 }
             }
@@ -43,6 +43,7 @@ struct ContainersGallery: View {
         case .tabs: TabsPage()
         case .sidebar: SidebarPage()
         case .tools: ToolsPage()
+        case .zoom: ZoomPage()
         case .pages: PagesPage()
         case .search: SearchPage()
         case .table: TablePage()
@@ -312,6 +313,46 @@ private struct TabsPage: View {
         }
         .tabBarMinimizeBehavior(.onScrollDown).tabViewBottomAccessory { HStack { Image(systemName: "printer"); Text("齿轮盒，还有 35 分钟"); Spacer(); Button("暂停", systemImage: "pause") {}.labelStyle(.iconOnly) }.padding(.horizontal) }
         .tabViewSearchActivation(.searchTabSelection)
+    }
+}
+/// Every card grows into its page, sheet or cover, and takes it back.
+private struct ZoomPage: View {
+    @Namespace private var space
+    @State private var path: [Int] = []
+    @State private var sheet = false
+    @State private var cover = false
+    private func color(_ id: Int) -> Color { Color(hue: Double(id) / 12, saturation: 0.6, brightness: 0.9) }
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
+                    ForEach(0..<12) { id in
+                        NavigationLink(value: id) {
+                            RoundedRectangle(cornerRadius: 20).fill(color(id).gradient).frame(height: 120).overlay { Text("卡片 \(id + 1)").font(.headline).foregroundStyle(.white) }
+                        }
+                        .buttonStyle(.plain).matchedTransitionSource(id: id, in: space) { $0.clipShape(RoundedRectangle(cornerRadius: 20)) }
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("放大")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { CloseButton() }
+                ToolbarItem(placement: .primaryAction) { Button("面板", systemImage: "plus") { sheet = true } }.matchedTransitionSource(id: "sheet", in: space)
+                ToolbarItem(placement: .primaryAction) { Button("全屏", systemImage: "star") { cover = true } }.matchedTransitionSource(id: "cover", in: space)
+            }
+            .navigationDestination(for: Int.self) { id in
+                ScrollView {
+                    Rectangle().fill(color(id).gradient).frame(height: 300)
+                    Text("向右或向下拖，它跟着手指回到卡片里。").padding()
+                    // The page goes back into the card that it shows by then.
+                    if id < 11 { Button("下一张") { path = [id + 1] }.buttonStyle(.glass) }
+                }
+                .navigationTitle("卡片 \(id + 1)").navigationBarTitleDisplayMode(.inline).navigationTransition(.zoom(sourceID: id, in: space))
+            }
+            .sheet(isPresented: $sheet) { Text("从按钮里出来").presentationDetents([.medium]).navigationTransition(.zoom(sourceID: "sheet", in: space)) }
+            .fullScreenCover(isPresented: $cover) { Button("关闭全屏") { cover = false }.buttonStyle(.glassProminent).navigationTransition(.zoom(sourceID: "cover", in: space)) }
+        }
     }
 }
 /// In a wide window the user takes these out, adds others and puts them in order, from the menu at the end of the bar.

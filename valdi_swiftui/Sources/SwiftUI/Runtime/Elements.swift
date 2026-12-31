@@ -84,6 +84,8 @@ struct Element {
         var animation: Animation
         /// What it shows is kept for as long as it can be seen: its pictures are its owner's.
         var owner: AnyObject
+        /// What is only known when it goes: where it differs, and where elements in it do and with what animation, if that is one of their own.
+        var late: (() -> (attributes: [String: AttributeValue], inside: [UInt32: (attributes: [String: AttributeValue], animation: Animation?)]))?
     }
     /// What goes along with the change that brings it here; none where that says nothing about how.
     var transaction: Transaction?

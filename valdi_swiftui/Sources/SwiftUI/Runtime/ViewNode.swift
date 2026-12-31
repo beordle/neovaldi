@@ -308,7 +308,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     let clock: MotionClock
     /// The views that are gone and yet to be seen.
     let ghosts = Ghosts()
-    let matches = Matches()
+    let matches = Matches(), zooms = ZoomSources()
     let touches: Touches
     /// What is shown over the window, the latest last.
     var presented: [PresentedItem] = []

@@ -33,6 +33,7 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `API/Gestures/Hold.swift`：长按之后手指去了哪。引擎只说长按开始了，后面的由 `onTouch` 说；拖放和放大都用它。
   - `API/TabCustomization.swift`、`Runtime/TabSidebar.swift`：标签页的边栏。宽窗口里 `.sidebarAdaptable` 的标签可以站在顶上的栏里，也可以站在左边的边栏里，用户自己换；窗口高过宽时边栏盖在页面上。先后和藏没藏都由 `TabArrangement` 一处算出。App 给了 `tabViewCustomization` 时边栏有「编辑」：勾掉、排序、把段上下移、把标签钉到栏里（按图钉，或拖过去）；没有 `customizationID` 的不能改。藏起来的标签（`hidden`）页面还在，再出现时停在原处。手机上只有底部的栏，这些设置不起作用，和系统一样。
   - `API/ToolbarCustomization.swift`：用户自己排列的工具栏（`toolbar(id:)`）。角色是 `.editor` 或 `.browser` 的宽窗口里，`secondaryAction` 站在栏的中间，末尾的菜单里有「自定工具栏…」，改过的按工具栏的名字存在 `UserDefaults` 里；别处它们都在末尾的同一个菜单里。站不下的按 `visibilityPriority` 从低到高收进这个菜单。菜单是导航栏的，里面的视图是页面的：`carried(from:since:)` 把页面那里的环境带过去。
+  - `API/Motion/NavigationTransition.swift`、`Runtime/Zoom.swift`：页面、面板和全屏内容怎么来、怎么走（`navigationTransition`）。`.zoom` 从 `matchedTransitionSource` 的那个视图里长出来，再回到它里面：外形（位置、大小、圆角）和里面整页的缩放是两层元素，由引擎一起动画，半路上可以掉头。回去的地方到离开的时候才定（`Element.Leaving.late`），所以视图移动过也对；它不在了或看不见，就缩小淡出。打开以后源视图藏起来；手指向右或向下拖，页面跟着缩小，放手时回去或弹回。`.crossFade` 只淡入淡出，要求减少动态效果的人看到的 `.zoom` 也是它。
 - **`Sources/SwiftUIMacros`**：`@Entry`、`#Preview` 的编译器插件，自己说编译器的 JSON 协议，不依赖 swift-syntax。预览在 App 里不留下东西。
 - **`Sources/Accessibility`**：App 自己画的图对看不见的人说什么（`AXChartDescriptor` 和它的轴、系列、数据点）。`accessibilityChartDescriptor(_:)` 把它变成一张表交给页面，页面放在镜像里那个视图的 `aria-details` 上。
 - **`Sources/Symbols`**：符号能做的效果和它们的选项（`.bounce.byLayer`、`.variableColor.iterative`、`.replace.magic(fallback:)`），照苹果分成单独的模块，`SwiftUI` 带着它。这里只说效果要什么，怎么动由 `SwiftUI` 做。

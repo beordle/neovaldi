@@ -44,6 +44,8 @@ public struct _ToolbarEntry {
     var isAlwaysInMenu = false
     var hasMargins = true
     var priority = ToolbarItemVisibilityPriority.automatic
+    /// What it is called by what grows out of it.
+    var zoomSource: MatchKey?
     /// What the user can do with it, where its toolbar has a name.
     var custom: ToolbarCustom?
     /// Which branches, elements and places it came through: by these it stays what it is while others come and go.

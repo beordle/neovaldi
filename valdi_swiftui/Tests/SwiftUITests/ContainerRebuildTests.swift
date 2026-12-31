@@ -9,7 +9,7 @@ import Testing
         var rows = [Row(id: 1, name: "one"), Row(id: 2, name: "two", children: [Row(id: 10, name: "ten")]), Row(id: 3, name: "three")]
         var last = 20; var chosen: Set<Int> = [2]; var mode = EditMode.inactive; var look = 0; var path: [Int] = []; var shown: Shown?
         var detent = PresentationDetent.medium; var search = ""; var scope = 0; var isSearching = false
-        var page = 0; var isFolded = false; var badge = 0; var order = [KeyPathComparator(\Row.name)]; var tab = 0; var isBare = false
+        var page = 0; var isFolded = false; var badge = 0; var order = [KeyPathComparator(\Row.name)]; var tab = 0; var isBare = false; var coming = 0
     }
     enum Shown: CaseIterable { case sheet, popover, pane, dialog, alert, cover, inspector }
     /// Keeps the name that it came with: a view that took the place of another shows two.
@@ -33,6 +33,9 @@ import Testing
     struct Window: View {
         @Bindable var model: Model
         let rows: Rows
+        @Namespace private var space
+        /// As the user sees one page or sheet come out of what: the first row, or none where that is not there.
+        private var coming: AnyNavigationTransition { model.coming == 0 ? AnyNavigationTransition(.automatic) : model.coming == 1 ? AnyNavigationTransition(.zoom(sourceID: 1, in: space)) : AnyNavigationTransition(.crossFade) }
         private func shows(_ shown: Shown) -> Binding<Bool> { Binding(get: { model.shown == shown }, set: { if !$0 { model.shown = nil } }) }
         var body: some View {
             TabView(selection: $model.tab) {
@@ -59,23 +62,23 @@ import Testing
                         if model.look > 0 { ToolbarItem(placement: .bottomBar) { Button("pane") {}.popover(isPresented: shows(.pane)) { Text(verbatim: "pane").padding().presentationCompactAdaptation(.popover) } } }
                     }
                     .navigationDestination(for: Int.self) { page in
-                        TabView(selection: $model.page) { ForEach(0..<3) { Text(verbatim: "page \(page) \($0)").tag($0) } }.tabViewStyle(.page(indexDisplayMode: model.look == 0 ? .always : .automatic)).navigationTitle("\(page)")
+                        TabView(selection: $model.page) { ForEach(0..<3) { Text(verbatim: "page \(page) \($0)").tag($0) } }.tabViewStyle(.page(indexDisplayMode: model.look == 0 ? .always : .automatic)).navigationTitle("\(page)").navigationTransition(coming)
                     }
                     .searchable(text: $model.search, isPresented: $model.isSearching, prompt: "find").searchScopes($model.scope) { Text(verbatim: "all").tag(0); Text(verbatim: "some").tag(1) }
                     .searchSuggestions { if model.scope == 1 { Text(verbatim: "suggested").searchCompletion("s") } }
             }
             .sheet(isPresented: shows(.sheet)) {
-                List { Text(verbatim: "sheet") }.presentationDetents(model.badge == 2 ? [] : [.height(120), .medium, .large], selection: $model.detent).presentationBackgroundInteraction(model.look == 0 ? .automatic : .enabled(upThrough: .medium))
+                List { Text(verbatim: "sheet") }.navigationTransition(coming).presentationDetents(model.badge == 2 ? [] : [.height(120), .medium, .large], selection: $model.detent).presentationBackgroundInteraction(model.look == 0 ? .automatic : .enabled(upThrough: .medium))
                     .presentationCornerRadius(model.look == 1 ? 10 : nil).presentationBackground(model.look == 2 ? AnyShapeStyle(Color.red) : AnyShapeStyle(.regularMaterial))
             }
             .alert("alert", isPresented: shows(.alert)) { TextField("name", text: $model.search); Button("ok") {} } message: { Text(verbatim: "message") }
-            .fullScreenCover(isPresented: shows(.cover)) { Table(model.rows, sortOrder: $model.order) { TableColumn("name", value: \.name); TableColumn("id", value: \.id) { Text(verbatim: "\($0.id)") } } }
+            .fullScreenCover(isPresented: shows(.cover)) { Table(model.rows, sortOrder: $model.order) { TableColumn("name", value: \.name); TableColumn("id", value: \.id) { Text(verbatim: "\($0.id)") } }.navigationTransition(coming) }
             .inspector(isPresented: shows(.inspector)) { Form { Text(verbatim: "inspector") } }
         }
         @ViewBuilder private var list: some View {
             let list = List(selection: $model.chosen) {
                 Section(isExpanded: $model.isFolded) {
-                    ForEach($model.rows, editActions: .all) { row in NavigationLink(value: row.wrappedValue.id) { Label(row.wrappedValue.name, systemImage: "star").onAppear { [id = row.wrappedValue.id] in rows.count(id, 1) }.onDisappear { [id = row.wrappedValue.id] in rows.count(id, -1) } }.badge(model.badge).deleteDisabled(row.wrappedValue.id == 1).alignmentGuide(.listRowSeparatorLeading) { model.badge == 1 ? $0.width / 2 : 0 } }.deleteDisabled(model.badge == 2)
+                    ForEach($model.rows, editActions: .all) { row in NavigationLink(value: row.wrappedValue.id) { Label(row.wrappedValue.name, systemImage: "star").matchedTransitionSource(id: row.wrappedValue.id, in: space).onAppear { [id = row.wrappedValue.id] in rows.count(id, 1) }.onDisappear { [id = row.wrappedValue.id] in rows.count(id, -1) } }.badge(model.badge).deleteDisabled(row.wrappedValue.id == 1).alignmentGuide(.listRowSeparatorLeading) { model.badge == 1 ? $0.width / 2 : 0 } }.deleteDisabled(model.badge == 2)
                 } header: { Text(verbatim: "first") }
                 Section("second") {
                     OutlineGroup(model.rows, children: \.children) { Text(verbatim: "leaf \($0.name)").listRowSeparator(model.look == 1 ? .hidden : .automatic).selectionDisabled(model.badge > 1) }
@@ -88,7 +91,7 @@ import Testing
     }
     static func change(_ model: Model, _ random: inout some RandomNumberGenerator) {
         let index = model.rows.indices.randomElement(using: &random)
-        switch Int.random(in: 0..<20, using: &random) {
+        switch Int.random(in: 0..<21, using: &random) {
         case 0: model.last += 1; model.rows.insert(Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -106,6 +109,7 @@ import Testing
         case 16: model.page = Int.random(in: 0..<3, using: &random)
         case 17: model.tab = 1 - model.tab
         case 18: model.isBare.toggle()
+        case 19: model.coming = Int.random(in: 0..<3, using: &random)
         default: model.badge = Int.random(in: 0..<3, using: &random); model.isFolded.toggle()
         }
         // What a view presents comes when that is first seen: over another tab, it depends on whether it was.
@@ -128,7 +132,7 @@ import Testing
                 for _ in 0..<Int.random(in: 1...3, using: &random) {
                     if Bool.random(using: &random) { withAnimation { Self.change(model, &random) } } else { Self.change(model, &random) }
                 }
-                log = "\(model.shown.map { "\($0)" } ?? "-") path \(model.path) look \(model.look) \(model.mode) search \(model.isSearching)"
+                log = "coming \(model.coming) \(model.shown.map { "\($0)" } ?? "-") path \(model.path) look \(model.look) \(model.mode) search \(model.isSearching)"
                 screen.session.update()
                 // Often the next change comes while things are still on their way.
                 screen.clock.isWatched = true
