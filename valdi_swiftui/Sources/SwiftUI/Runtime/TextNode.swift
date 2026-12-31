@@ -220,14 +220,23 @@ import Foundation
         case .whole(let whole):
             if isRedacted { return drawPlaceholder(text.string.isEmpty ? 0 : max(1, Int((frame.height / max(lineHeight(whole), 1)).rounded())), piece.style, frame, &pass) }
             render(whole, frame, &pass)
+            describe(&pass, from: first)
             change.follow(transition, [whole.text, whole.font], &pass, from: first)
             group(transition, node.environment, frame, &pass, from: first)
         case .stretches(let setter, let block):
             if isRedacted { return drawPlaceholder(block.lines.count, piece.style, frame, &pass) }
             render(setter, block, frame, &pass)
+            describe(&pass, from: first)
             change.follow(transition, text.pieces.flatMap { [$0.string, $0.font.attribute] }, &pass, from: first)
             group(transition, node.environment, frame, &pass, from: first)
         }
+    }
+    /// How it is read, and what it is.
+    private func describe(_ pass: inout RenderPass, from first: Int) {
+        guard !text.speech.isEmpty || text.contentType != nil || text.heading != nil, first < pass.elements.count else { return }
+        var details = SpokenDetails()
+        (details.speech, details.contentType, details.level) = (text.speech, text.contentType, text.heading?.number)
+        pass.elements[pass.elements.count - 1].details.add(details)
     }
     private func render(_ layout: Whole, _ frame: CGRect, _ pass: inout RenderPass) {
         let piece = piece, string = text.string

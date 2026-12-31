@@ -68,6 +68,28 @@ import QuickLook
             Text(verbatim: "keys").focusable(model.look != 1).focused($hearsKeys).onKeyPress(.space) { .handled }.onContinuousHover { _ in }.accessibilityRespondsToUserInteraction(model.isOpen).accessibilityActivationPoint(model.isWide ? .top : .center)
             Button("save") {}.keyboardShortcut(model.isOpen ? KeyboardShortcut("s") : nil).help(model.title).focused($hearsKeys)
             HStack { Text(verbatim: model.title); Button("more") {}; if model.isWide { Button("less") {} } }.accessibilityAction {}.focusable(model.isOpen)
+            Section { AssistedPlaces(model: model) }
+        }
+    }
+    /// What takes a reader from one place to another, and says how it is read and moved.
+    struct AssistedPlaces: View {
+        @Bindable var model: Model
+        @Namespace private var space
+        private var code: Text { Text(verbatim: "\(model.choice)").speechSpellsOutCharacters(model.isOpen).speechAdjustedPitch(model.isWide ? 0.5 : 0) }
+        var body: some View {
+            VStack {
+                ForEach(model.rows) { row in Text(verbatim: row.name).accessibilityRotorEntry(id: row.id, in: space).accessibilityLinkedGroup(id: model.look, in: space) }
+            }.accessibilityRotor("rows") {
+                ForEach(model.rows) { row in if row.level > 0.3 || model.isOpen { AccessibilityRotorEntry(row.name, row.id, in: space) } }
+                if model.isWide { AccessibilityRotorEntry(model.title, id: 0) }
+            }.accessibilityRotor(.headings, entries: model.isOpen ? model.rows : [], entryLabel: \.name)
+            Text(verbatim: "label").accessibilityLabeledPair(role: .label, id: "a", in: space).accessibilityRotor("words", textRanges: ["label".range(of: model.isWide ? "la" : "bel")!])
+            Text("code \(code)").speechAlwaysIncludesPunctuation(model.look == 1).accessibilityLabeledPair(role: .content, id: model.isOpen ? "a" : "b", in: space).accessibilityTextContentType(model.look == 0 ? .plain : .sourceCode)
+            Color.red.frame(width: 9, height: 9).accessibilityLabel("map").accessibilityZoomAction { _ in }.accessibilityScrollAction { _ in }.accessibilityScrollStatus("\(model.choice)", isEnabled: model.isOpen)
+                .accessibilityDirectTouch(model.isWide).contentShape(model.look == 0 ? .accessibility : .dragPreview, Circle()).accessibilityIgnoresInvertColors(model.isOpen)
+            Button("save") {}.accessibilityLabel { label in if model.isOpen { Text(verbatim: model.title) }; label }.accessibilityShowsLargeContentViewer().dynamicTypeSize(model.isWide ? .accessibility1 : .large)
+            Text(verbatim: "card").draggable("card").accessibilityDragPoint(.top, description: "\(model.title)", isEnabled: model.isOpen)
+            Text(verbatim: "pile").dropDestination(for: String.self) { _, _ in true }.accessibilityActions(category: model.isWide ? .edit : .default) { Button("cut") {} }
         }
     }
     /// Every control, in looks that change.
@@ -310,12 +332,15 @@ import QuickLook
     }
 
     /// Everything about an element but its number, that of its picture, and whether a scroll view went to its place or began there.
-    static func describe(_ node: RecordingBackend.Node, _ depth: Int = 0) -> [String] {
+    static func describe(_ node: RecordingBackend.Node, _ depth: Int = 0, _ order: [UInt32: Int]? = nil) -> [String] {
+        // Another element is told by which one it is.
+        let order = order ?? Dictionary(uniqueKeysWithValues: node.all.enumerated().map { ($1.id, $0) })
+        let details = (node.details ?? "").replacing(#/("element":|"labels":\[)(\d+)/#) { "\($0.1)\(UInt32($0.2).flatMap { order[$0] } ?? -1)" }
         let attributes = node.attributes.filter { $0.key != "contentOffsetAnimated" }.sorted { $0.key < $1.key }.map { key, value in
             // A place that is asked for once more differs by a hundredth, or the engine would not hear of it.
             key == "externalTextureId" ? key : key == "contentOffsetY" ? "\(key)=\(node.number(key).rounded())" : "\(key)=\(value)"
         }.joined(separator: " ")
-        return ["\(String(repeating: " ", count: depth))\(node.name) \(attributes) \(node.details ?? "")"] + node.children.flatMap { describe($0, depth + 1) }
+        return ["\(String(repeating: " ", count: depth))\(node.name) \(attributes) \(details)"] + node.children.flatMap { describe($0, depth + 1, order) }
     }
 
     /// Tests of an App find each thing by its identifier, once, with the value and the state that it has now.

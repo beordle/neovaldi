@@ -223,7 +223,8 @@ public func swiftuiFocus(_ element: UInt32) { MainActor.assumeIsolated { Host.se
 @_expose(wasm, "swiftui_hover") @_cdecl("swiftui_hover")
 public func swiftuiHover(_ x: Double, _ y: Double) { MainActor.assumeIsolated { Host.session?.hover(at: CGPoint(x: x, y: y)) } }
 
-/// Something is done to an element by its name: pressed 0, left 1, raised 2, lowered 3, or its action number `index` 4. 1 if the app has done it.
+/// Something is done to an element by its name: pressed 0, left 1, raised 2, lowered 3, its action number `index` 4, made larger or smaller 5, scrolled
+/// to an edge 6. 1 if the app has done it.
 @_expose(wasm, "swiftui_perform") @_cdecl("swiftui_perform")
 public func swiftuiPerform(_ element: UInt32, _ request: Int32, _ index: Int32) -> Int32 {
     guard let request = AccessibilityRequest(rawValue: request) else { return 0 }

@@ -28,6 +28,9 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `Runtime/Drags.swift`：拖放。手指下的东西、能放的地方都在这里；放的地方在布局时登记，位置按滚动后的算，滚出去看不见的不算。只在 App 里面拖。
   - `HostPreferences`：系统里的「减弱动态效果」「降低透明度」「增强对比度」「反转颜色」、屏幕没有颜色、有没有读屏一类的工具在用，由宿主用 `swiftui_set_preferences` 告诉。网页问不出有没有读屏，要等镜像上来了一次不是指针也不是键盘的点击才知道。
   - `API/Accessibility/AccessibilityActions.swift`、`API/Data/Keyboard.swift`、`API/App/Commands.swift`：不用手指时能做的事。引擎的无障碍树说不了的（动作、标题级别、别的叫法、快捷键、谁听按键）放在元素的 `SpokenDetails` 里，由 `neovaldi_app_describe` 交给页面；页面按名字做事用 `swiftui_perform`，告诉焦点在哪用 `swiftui_focus`，每个按键先用 `swiftui_key` 问 App（浏览器的按键事件由 `valdi_glass/web/page_native_keys.mjs` 读）。没有 Command 键的键盘上，Control 既当 Command 也当 Control：`HostPreferences.lacksCommandKey`。App 把 `FocusState` 改掉就是把焦点拿走，运行时和页面各自放开。鼠标的位置用 `swiftui_hover` 告诉。
+  - `API/Accessibility/SpokenDetails.swift`：上面这些话和它们的 JSON。`AccessibilityRotors.swift` 是转子、转子的去处、成对的标签和内容、相连的一组：转子在页面上是一个 `navigation`，里面每个去处一个按钮，按了先跑 `prepare`，再由 `SpokenGoal` 找到那个视图（没做出来的先让滚动视图滚过去），页面把焦点放过去、选中那几个字；标签用 `aria-labelledby`，相连的用 `aria-flowto` 和一个“前往”按钮。`AccessibilityGestures.swift` 是代替手势的动作：缩放（按钮，或 `+`、`-`）、滚动（按钮，或 Page Up、Page Down）、直接触摸（`application`）、按名字拖放（“拖动”之后，每个肯收的地方多出放下的动作，Escape 取消）。`LargeContentViewer.swift` 在长按时把小控件放大给人看。
+  - `API/Text/Speech.swift`：怎么念：拼读、标点、音高写成 CSS 的 `speak-as` 和 `data-ssml`，读屏软件认不认由它自己决定；文字的种类（代码、文档）写成页面的角色。
+  - `API/Gestures/Hold.swift`：长按之后手指去了哪。引擎只说长按开始了，后面的由 `onTouch` 说；拖放和放大都用它。
 - **`Sources/SwiftUIMacros`**：`@Entry`、`#Preview` 的编译器插件，自己说编译器的 JSON 协议，不依赖 swift-syntax。预览在 App 里不留下东西。
 - **`Sources/Accessibility`**：App 自己画的图对看不见的人说什么（`AXChartDescriptor` 和它的轴、系列、数据点）。`accessibilityChartDescriptor(_:)` 把它变成一张表交给页面，页面放在镜像里那个视图的 `aria-details` 上。
 - **`Sources/Symbols`**：符号能做的效果和它们的选项（`.bounce.byLayer`、`.variableColor.iterative`、`.replace.magic(fallback:)`），照苹果分成单独的模块，`SwiftUI` 带着它。这里只说效果要什么，怎么动由 `SwiftUI` 做。
@@ -109,7 +112,7 @@ App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` �
 - `python3 tools/api_coverage.py --missing` 按苹果文档的目录说出还缺哪些声明；iPhone App 用不到的（别的系统、别的框架、小组件）和理由写在 `tools/api_scope.json`。
 - 自动化测试靠无障碍信息找控件：`accessibilityIdentifier`、名称、值、选中和禁用都要到网页的镜像上（`data-testid`、`aria-label`、`data-value`、`aria-pressed`、`aria-disabled`）。新控件要有名称，只有图标的按钮由 `SymbolNames` 命名。
 - 相机、照片和 UIKit 的选择器由 `node tools/system_check.mjs <网址>` 守着：它打开 Demo 的 `--gallery system`，用浏览器自带的假相机拍照、选图、裁图，再试一遍拒绝权限和没有相机。播放、录音、朗读和快速查看由 `tools/media_check.mjs` 守着（`--gallery media`），位置、通知、剪贴板、网络和交出文件由 `tools/device_check.mjs` 守着（`--gallery device`），三者共用 `tools/gallery_checks.mjs`。页面这边的逻辑有 `node --test valdi_glass/tools/page_*test.mjs`。
-- 读屏、按键、快捷键和鼠标悬停由 `node tools/assisted_check.mjs <网址>` 守着：它打开 Demo 的 `--gallery assisted`，用镜像上的元素和真的键盘操作。引擎只把手指碰得到的控件当控件，碰不到的（`accessibilityRepresentation` 里的）它当普通视图，由页面按 `SpokenDetails` 说明它是什么。
+- 读屏、按键、快捷键和鼠标悬停由 `node tools/assisted_check.mjs <网址>` 守着：它打开 Demo 的 `--gallery assisted`，用镜像上的元素和真的键盘操作。引擎只把手指碰得到的控件当控件，碰不到的（`accessibilityRepresentation` 里的）它当普通视图，由页面按 `SpokenDetails` 说明它是什么。转子、成对的标签、念法、代替手势的动作、拖放和放大由 `node tools/places_check.mjs <网址> [放图的文件夹]` 守着（`--gallery places`）。
 - 控件的外观照 iOS 26：系统颜色、标签栏、导航栏按钮、面板的尺寸和深浅是从真机截图上量的（402×874 的窗口，深浅两色）。玻璃在浅色里另有一套参数（`GlassPaint.isBright`）：白底上看不见边上的光，所以四周有一圈细的影子，融在一起的玻璃则描一条淡边。列表的行高、边距、分隔线、段头段尾、角标、开关和滑块，还有菜单、整页的面板和窗口底部的栏，也照浅色截图量过；浅色的弹窗和浮着的面板用菜单的参数，还没有对过真机。
 - 滚到导航栏后面的内容由引擎的 `ValdiVariableBlurView` 模糊掉（`EdgeBlur`），停在栏下的段头也垫一层；停在开头时不画。窗口底部的按钮和搜索框比顶部的大一圈（48），离三边都是 28，键盘上方和标签页里除外。
 - 菜单从点开它的控件里展开、盖住它（控件的玻璃这时就是菜单的玻璃；从导航栏的按钮里展开时和按钮顶端对齐），菜单里的菜单盖在它那一行上，尺寸和深浅量自真机的截图和录屏。弹窗的排法还没有对过真机。

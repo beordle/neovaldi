@@ -320,6 +320,8 @@ final class CompositeNode<V: View>: _TypedNode<V> {
         presented.contains { !$0.node.isLeftOut && $0.shades }
     }
     private(set) lazy var drags = Drags(self)
+    let spokenGoal = SpokenGoal()
+    private(set) lazy var largeContent = LargeContent(self)
     /// Whether a text field has the focus.
     var isEditingText: Bool { editing?.isMounted == true }
     /// Whether that is one that searches.

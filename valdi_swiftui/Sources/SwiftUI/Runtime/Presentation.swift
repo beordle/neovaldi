@@ -333,12 +333,15 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         case .menu(let touched, let kind):
             // The engine says where that is from the left.
             var anchor = pass.window.inside(touched)
-            if let preview = presentation.preview {
+            if var preview = presentation.preview {
+                // A card, unless the view says what shape it has.
+                var card: [String: AttributeValue] = ["background": .string(Color.card.resolved(in: environment).css), "borderRadius": .number(26), "slowClipping": .bool(true), "boxShadow": .string("0 8 30 rgba(0, 0, 0, 0.25)")]
+                if let shape = node.parent?.items.first?.contentShape(.contextMenuPreview) { (preview, card) = (AnyView(preview).background(Color.card).clipShape(AnyShape(shape)).shadow(color: .black.opacity(0.25), radius: 15, y: 8), [:]) }
                 // The menu comes out of the preview as it would of the view.
                 let room = CGSize(width: area.width - 2 * 27, height: area.height * 0.5), item = ground.item(preview, .center, node, token: node.parent?.evaluations), offered = ProposedViewSize(room), size = item.measure(offered)
                 let low = min(max(anchor.midY - size.height / 2, area.minY + 8), max(area.maxY - size.height - min(content.measure(ProposedViewSize(width: menuWidth, height: nil)).height, area.height * 0.4) - 16, area.minY + 8))
                 let place = CGRect(x: min(max(anchor.midX - size.width / 2, area.minX + 27), area.maxX - 27 - size.width), y: low, width: size.width, height: size.height)
-                pass.add(elementID("preview"), "view", place, ["background": .string(Color.card.resolved(in: environment).css), "borderRadius": .number(26), "slowClipping": .bool(true), "boxShadow": .string("0 8 30 rgba(0, 0, 0, 0.25)")],
+                pass.add(elementID("preview"), "view", place, card,
                          handlers: ["onTap": { _ in }], entering: ["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)], leaving: going(["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)])) { item.render(CGRect(origin: .zero, size: size), offered, &$0) }
                 anchor = place
             }

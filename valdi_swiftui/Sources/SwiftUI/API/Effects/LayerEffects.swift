@@ -68,6 +68,23 @@ struct LayerEffectModifier: PrimitiveModifier, Equatable {
         draw(modifier.effect, frame, node.environment, &pass) { inner.render(CGRect(origin: .zero, size: frame.size), proposal, &$0) }
     }
 }
+/// Turns the colors of a view back that the system turns around with the rest of the screen. What is in it is turned back with it.
+private struct KeptColors: ViewModifier {
+    let isActive: Bool
+    @Environment(\.accessibilityInvertColors) private var isInverted
+    @Environment(\.isTurnedBack) private var isTurnedBack
+    nonisolated init(isActive: Bool) { self.isActive = isActive }
+    func body(content: Content) -> some View {
+        let isKept = isActive && isInverted && !isTurnedBack
+        content.environment(\.isTurnedBack, isKept || isTurnedBack).modifier(LayerEffectModifier(effect: isKept ? .colors(.invert(1)) : .blend(.normal)))
+    }
+}
+private enum TurnedBackKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { fileprivate var isTurnedBack: Bool { get { self[TurnedBackKey.self] } set { self[TurnedBackKey.self] = newValue } } }
+extension View {
+    /// Keeps the colors of a picture or a video where the user has the system invert all others.
+    nonisolated public func accessibilityIgnoresInvertColors(_ active: Bool = true) -> some View { modifier(KeptColors(isActive: active)) }
+}
 extension View {
     nonisolated private func effect(_ effect: LayerEffect) -> some View { modifier(LayerEffectModifier(effect: effect)) }
     nonisolated public func blur(radius: CGFloat, opaque: Bool = false) -> some View { effect(.blur(radius, isOpaque: opaque)) }

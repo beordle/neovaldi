@@ -36,7 +36,7 @@ import { Videos } from './page_video.mjs';
 const utf8 = new TextEncoder();
 
 /** What is done to an element by its name; the numbers are those of `AccessibilityRequest`. */
-const REQUESTS = { activate: 0, escape: 1, increment: 2, decrement: 3, named: 4 };
+const REQUESTS = { activate: 0, escape: 1, increment: 2, decrement: 3, named: 4, zoom: 5, scroll: 6 };
 
 // Where the app lies in its files: what it is delivered with is beside its program.
 const PROGRAM = '/app/app';
@@ -385,7 +385,14 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
       // The arrows step a value that has the focus.
       const step = { ArrowUp: REQUESTS.increment, ArrowRight: REQUESTS.increment, ArrowDown: REQUESTS.decrement, ArrowLeft: REQUESTS.decrement }[ev.key];
       const isPlain = !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey;
-      return phase !== KEY_UP && isPlain && step !== undefined && details.get(focused)?.adjusts === true && perform(focused, step);
+      const said = details.get(focused);
+      if (phase === KEY_UP || said === undefined) return false;
+      if (isPlain && step !== undefined && said.adjusts === true) return perform(focused, step);
+      // Plus and minus make it larger and smaller, on some keyboards with Shift, and the keys for pages scroll it: to its top, or its bottom.
+      const isAlone = !ev.ctrlKey && !ev.altKey && !ev.metaKey;
+      const zoom = { '+': 0, '=': 0, '-': 1, _: 1 }[ev.key], edge = { PageUp: 0, PageDown: 2 }[ev.key];
+      if (isAlone && zoom !== undefined && said.zooms === true) return perform(focused, REQUESTS.zoom, zoom);
+      return isPlain && edge !== undefined && said.scrolls === true && perform(focused, REQUESTS.scroll, edge);
     },
     /** A click came to an element that no pointer reaches: from the keys, or else from what uses the app for the user. */
     noticeClick(ev) {

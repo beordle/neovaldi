@@ -64,6 +64,8 @@ import Foundation
     func join(stackAlong axis: Axis?) {}
     /// What the item says to the container it is in, by the type of the key.
     func trait(_ key: ObjectIdentifier) -> Any? { nil }
+    /// The shape that was given to what is shown of it elsewhere.
+    func contentShape(_ kind: ContentShapeKinds) -> (any Shape)? { nil }
     /// The item that it stands for, where it only watches over another.
     var bare: LayoutItem { self }
     /// How the view that it is of comes and goes.
@@ -296,6 +298,7 @@ struct RenderPass {
     override func trait(_ key: ObjectIdentifier) -> Any? { inner.trait(key) }
     override var transition: (any TransitionHolder)? { inner.transition }
     override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? { inner.hitShape(size, proposal) }
+    override func contentShape(_ kind: ContentShapeKinds) -> (any Shape)? { inner.contentShape(kind) }
     override func tag() -> AnyHashable? { inner.tag() }
     override func has(identity: AnyHashable) -> Bool { inner.has(identity: identity) }
     override var parts: [LayoutItem] { [inner] }

@@ -81,9 +81,24 @@ private struct DropModifier: PrimitiveModifier {
 @MainActor private final class DropItem: ModifierItem<DropModifier>, DropReceiver {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         // Before those in it, which are nearer to the finger.
-        if modifier.isEnabled, node.environment.isEnabled { node.graph.drags.targets.append(Drags.Target(receiver: self, place: pass.place(of: frame))) }
+        let isUsed = modifier.isEnabled && node.environment.isEnabled, target = Drags.Target(receiver: self, place: pass.place(of: frame)), first = pass.elements.count
+        if isUsed { node.graph.drags.targets.append(target) }
         inner.render(frame, proposal, &pass)
+        place = target.place
+        // While something is carried without a finger, each place that takes it can be told to.
+        guard isUsed, node.graph.drags.offers(target), first < pass.elements.count else { return }
+        let index = pass.elements.indices[first...].first { pass.elements[$0].spokenText != nil } ?? first
+        var details = SpokenDetails()
+        details.dropPoints = pass.elements[index].takePoints(\.dropPoints)
+        details.drop = SpokenDrag(name: node.environment.locale.word("放在这里", "Drop Here")) { [weak self] point in
+            guard let self, let target = self.place.map({ Drags.Target(receiver: self, place: $0) }) else { return }
+            let place = target.place.now
+            node.graph.drags.letGo(on: target, at: place.coordinates.outside(CGPoint(x: point.x * place.frame.width, y: point.y * place.frame.height)))
+        }
+        pass.elements[index].describe([:], details)
     }
+    /// As it was laid out last.
+    private var place: WindowPlace?
     private var delegate: any DropDelegate { modifier.delegate(node.environment) }
     func canTake(_ info: DropInfo) -> Bool { delegate.validateDrop(info: info) }
     func entered(_ info: DropInfo) { delegate.dropEntered(info: info) }

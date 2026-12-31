@@ -165,6 +165,7 @@ private struct Scroller<Content: View>: ContainerView {
             pass.add(elementID("edge"), "ValdiVariableBlurView", CGRect(x: whole.minX, y: whole.minY, width: whole.width, height: covered),
                      EdgeBlur.attributes(node.view.isList ? node.environment.listLook.background : .background, in: node.environment, endsBelow: places.holdsHeader))
         }
+        graph.spokenGoal.scrolls.append(.init(scroll: self))
         if let reader = node.environment.scrollReader, !reader.scrolls.contains(where: { $0.scroll === self }) { reader.scrolls.append(.init(scroll: self)) }
         if let wanted {
             attributes["contentOffsetX"] = .number(Double(wanted.x))

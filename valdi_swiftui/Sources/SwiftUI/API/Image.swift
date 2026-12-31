@@ -506,7 +506,8 @@ struct SymbolLayer {
             if figure.isFilled { draw(path, style, frame, &pass, purpose: figure.purpose, isEvenOdd: figure.isEvenOdd) }
             if let line = figure.line { draw(path.strokedPath(StrokeStyle(lineWidth: line, lineCap: .round, lineJoin: .round)), style, frame, &pass, purpose: "line " + figure.purpose) }
         }
-        for index in first..<pass.elements.count { pass.elements[index].symbolName = spokenName }
+        let symbol = DrawnSymbol(spokenName, node.view)
+        for index in first..<pass.elements.count { pass.elements[index].symbol = symbol }
     }
 }
 /// A symbol of the app's own, as its designer drew it for each weight.

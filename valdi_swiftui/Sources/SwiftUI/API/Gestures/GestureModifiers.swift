@@ -271,6 +271,10 @@ public struct ContentShapeKinds: OptionSet, Sendable {
     public init(rawValue: Int) { self.rawValue = rawValue }
     /// Where the gestures on the view are heard.
     public static let interaction = ContentShapeKinds(rawValue: 1)
+    /// What is carried when the view is dragged, and what stands over its menu, are cut to the shape.
+    public static let dragPreview = ContentShapeKinds(rawValue: 2), contextMenuPreview = ContentShapeKinds(rawValue: 4)
+    /// The place that a screen reader is told of, and outlines, is that of the shape.
+    public static let accessibility = ContentShapeKinds(rawValue: 32)
 }
 struct HitShape {
     let path: Path
@@ -292,20 +296,31 @@ struct HitShape {
     }
 }
 private struct ContentShapeModifier: PrimitiveModifier {
-    let shape: (any Shape)?
+    let kinds: ContentShapeKinds
+    let shape: any Shape
     let isEvenOdd: Bool
-    nonisolated init(shape: (any Shape)?, isEvenOdd: Bool) { (self.shape, self.isEvenOdd) = (shape, isEvenOdd) }
+    nonisolated init(kinds: ContentShapeKinds = .interaction, shape: any Shape, isEvenOdd: Bool) { (self.kinds, self.shape, self.isEvenOdd) = (kinds, shape, isEvenOdd) }
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { ContentShapeItem(self, inner, node) }
 }
 @MainActor private final class ContentShapeItem: ModifierItem<ContentShapeModifier> {
     override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? {
-        guard let shape = modifier.shape else { return super.hitShape(size, proposal) }
-        return HitShape(path: shape.path(in: CGRect(origin: .zero, size: size)), isEvenOdd: modifier.isEvenOdd)
+        guard modifier.kinds.contains(.interaction) else { return super.hitShape(size, proposal) }
+        return HitShape(path: modifier.shape.path(in: CGRect(origin: .zero, size: size)), isEvenOdd: modifier.isEvenOdd)
+    }
+    override func contentShape(_ kind: ContentShapeKinds) -> (any Shape)? { modifier.kinds.contains(kind) ? modifier.shape : inner.contentShape(kind) }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        guard modifier.kinds.contains(.accessibility) else { return inner.render(frame, proposal, &pass) }
+        wrap(frame, proposal, &pass, [:])
+        let bounds = modifier.shape.path(in: CGRect(origin: .zero, size: frame.size)).boundingRect
+        guard !bounds.isNull else { return }
+        var details = SpokenDetails()
+        details.frame = bounds
+        pass.elements[pass.elements.count - 1].describe([:], details)
     }
 }
 extension View {
     nonisolated public func contentShape<S: Shape>(_ shape: S, eoFill: Bool = false) -> some View { modifier(ContentShapeModifier(shape: shape, isEvenOdd: eoFill)) }
     nonisolated public func contentShape<S: Shape>(_ kind: ContentShapeKinds, _ shape: S, eoFill: Bool = false) -> some View {
-        modifier(ContentShapeModifier(shape: kind.contains(.interaction) ? shape : nil, isEvenOdd: eoFill))
+        modifier(ContentShapeModifier(kinds: kind, shape: shape, isEvenOdd: eoFill))
     }
 }
