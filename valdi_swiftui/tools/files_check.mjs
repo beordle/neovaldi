@@ -225,6 +225,26 @@ await step('a full disk is an error of the app, and what is removed makes room',
   return `${first}, then ${second}`;
 });
 
+await step('once there is room again the app can write, without anything being removed', async () => {
+  const page = await open('room again');
+  await rest(page);
+  await leaveRoom(page, 1000);
+  await page.evaluate(() => files.write('/home/note', new Uint8Array(2 << 20)));
+  await page.waitForFunction(() => notes.includes('full'));
+  const write = () => page.evaluate(() => {
+    const { descriptor } = app.open('home/film', 1), error = app.put(descriptor, new Uint8Array(100000), 0);
+    app.wasi.fd_close(descriptor);
+    return error;
+  });
+  check(await write() === 51, 'The app is told of room that there is not');
+  // Little enough to be written without asking how much room is left.
+  await page.evaluate(() => files.write('/home/note', new Uint8Array(1000)));
+  await leaveRoom(page);
+  await page.waitForFunction(() => notes.at(-1) === undefined, null, { timeout: 60000 });
+  check(await write() === 0, 'The app is not told that there is room');
+  await page.close();
+});
+
 /** Lets the origin have only so many bytes more than it has, or as many as ever. */
 async function leaveRoom(page, more) {
   const cdp = await context.newCDPSession(page);

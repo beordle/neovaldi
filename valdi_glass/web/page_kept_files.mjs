@@ -218,6 +218,7 @@ export class KeptFiles {
   #isAsked = false;
   /** What the user was last told. They are told of it once, not each time that it is tried again. */
   #trouble;
+  #isMeasuring = false;
   /** The name of what is put away in `localStorage`. */
   #tail;
   #isLeaving = false;
@@ -359,7 +360,17 @@ export class KeptFiles {
     } else if (from >= to) return Errno.ok;
     // What is written once more before it is kept takes nothing more.
     else more = !node.kept || node.kept.isNew ? Math.max(0, to - node.size) : node.kept.unkept.missing(Math.min(from, node.size), to);
-    return more + this.#taken + (this.#sent?.size ?? 0) > this.room ? Errno.noSpace : Errno.ok;
+    if (more + this.#taken + (this.#sent?.size ?? 0) <= this.room) return Errno.ok;
+    // Room may have been made elsewhere, for whoever tries it again. Of what is not kept yet it is known once that is.
+    if (!this.#trouble && !this.#isMeasuring) {
+      this.#isMeasuring = true;
+      this.post({ measure: true });
+    }
+    return Errno.noSpace;
+  }
+  measured(room) {
+    this.#isMeasuring = false;
+    if (!this.#trouble) this.room = room;
   }
   #sizeWithin(node) {
     if (node instanceof File) return bytesOf(node);
@@ -589,6 +600,7 @@ export async function keepFiles(files, { home, id, caches, notify = () => {} }) 
         else if (data.stays) notify('elsewhere');
         else if (data.left) notify('left');
         else if (data.number !== undefined) kept.answer(data);
+        else if (data.measured !== undefined) kept.measured(data.measured);
       };
       worker.postMessage({ open: { id } });
     });

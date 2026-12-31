@@ -104,6 +104,7 @@ class Page {
     if (!message) return false;
     if (message.stays) return true;
     if (message.leave) { this.store.close(); return true; }
+    if (message.measure) { this.kept.measured(this.disk.quota - this.disk.used); return true; }
     let answer;
     try {
       answer = { ...await this.store.change(message.change), sequence: this.store.sequence, room: this.disk.quota - this.disk.used };
@@ -250,6 +251,18 @@ test('a full disk is told of, and what is removed makes room', async () => {
   assert.deepEqual(page.files.list('/home'), ['/home/c']);
 });
 
+test('room that is made elsewhere is found by whoever tries it again', async () => {
+  const disk = new Disk();
+  disk.quota = 1 << 20;
+  const page = await Page.open(disk, new Map());
+  const { descriptor } = page.program.open('home/a', 1), contents = new Uint8Array(2 << 20);
+  assert.equal(page.program.put(descriptor, contents, 0), Errno.noSpace);
+  disk.quota = 8 << 20;
+  await page.rest();
+  assert.equal(page.program.put(descriptor, contents, 0), 0);
+  await page.rest();
+  assert(page.kept.isKept);
+});
 test('what found no room is there on the next page, which says so and keeps it once there is room', async () => {
   const disk = new Disk(), storage = new Map();
   let page = await Page.open(disk, storage, 100000);
