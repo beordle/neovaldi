@@ -47,7 +47,7 @@ await step('it is seen with perspective', async () => {
 });
 await step('all kinds of surfaces and symbols', async () => {
   for (const [name, title] of [['height', 'By height'], ['direction', 'By direction'], ['symbols', 'Symbols, a rule and a plane'], ['two', 'Two surfaces']]) {
-    await checks.session.reveal(title, { top: 90, bottom: 260 });
+    await checks.session.reveal(title, { top: 90, bottom: name === 'two' ? 700 : 260 });
     await checks.session.settle(name);
     await shot(`space 5 ${name}`);
   }

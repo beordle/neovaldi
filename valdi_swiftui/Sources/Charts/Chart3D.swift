@@ -390,16 +390,33 @@ struct Outside: Layout {
             return CGRect(x: place.at.x + place.out.dx * (away + half) - size.width / 2 + place.offset.width, y: place.at.y + place.out.dy * (away + half) - size.height / 2 + place.offset.height, width: size.width, height: size.height)
         }
         func put(_ subview: LayoutSubview, _ box: CGRect) { subview.place(at: CGPoint(x: bounds.minX + box.minX, y: bounds.minY + box.minY), proposal: ProposedViewSize(box.size)) }
-        for subview in subviews {
-            guard let place = subview[Key.self] else { continue }
-            switch place.kind {
-            case .label, .kept:
-                let measured = subview.sizeThatFits(.unspecified), box = box(place, measured, 6)
-                if case .label = place.kind, taken.contains(where: { $0.insetBy(dx: -3, dy: 0).intersects(box) }) { subview.leaveOut(); continue }
-                taken.append(box)
-                reach[place.axis] = max(reach[place.axis], 6 + abs(place.out.dx) * measured.width + abs(place.out.dy) * measured.height)
-                put(subview, box)
-            case .title: break
+        func areApart(_ one: CGRect, _ other: CGRect) -> Bool { !one.insetBy(dx: -3, dy: 0).intersects(other) }
+        for axis in 0..<3 {
+            var labels: [(view: LayoutSubview, box: CGRect, isKept: Bool)] = []
+            for subview in subviews {
+                guard let place = subview[Key.self], place.axis == axis else { continue }
+                switch place.kind {
+                case .label, .kept:
+                    let measured = subview.sizeThatFits(.unspecified)
+                    var isKept = false
+                    if case .kept = place.kind { isKept = true }
+                    labels.append((subview, box(place, measured, 6), isKept))
+                    reach[axis] = max(reach[axis], 6 + abs(place.out.dx) * measured.width + abs(place.out.dy) * measured.height)
+                case .title: break
+                }
+            }
+            // Where there is no room for all, every second is there, or every third: what is left out is as far apart as what stays.
+            let free = labels.filter { !$0.isKept }.map(\.box)
+            let step = (1...max(free.count, 1)).first { step in
+                let some = stride(from: 0, to: free.count, by: step).map { free[$0] }
+                return zip(some, some.dropFirst()).allSatisfy(areApart)
+            } ?? 1
+            var number = 0
+            for label in labels {
+                defer { if !label.isKept { number += 1 } }
+                guard label.isKept || number % step == 0 && taken.allSatisfy({ areApart($0, label.box) }) else { label.view.leaveOut(); continue }
+                taken.append(label.box)
+                put(label.view, label.box)
             }
         }
         for subview in subviews {
