@@ -23,12 +23,24 @@ public struct Text: View, Equatable, @unchecked Sendable {
         }
     }
     nonisolated(unsafe) let content: Content
-    /// What was said of this text, over what is said around it.
-    nonisolated(unsafe) var style = TextRunStyle()
+    /// What was said of this text, over what is said around it. Views have many texts in them, and are on the stack once for each modifier around
+    /// them, so that it stands elsewhere; of most texts nothing was said.
+    nonisolated var style: TextRunStyle {
+        get { said?.style ?? TextRunStyle() }
+        set { said = Said(newValue) }
+    }
+    nonisolated(unsafe) private var said: Said?
+    private final class Said {
+        let style: TextRunStyle
+        init(_ style: TextRunStyle) { self.style = style }
+    }
     /// What a screen reader says in its place: one text or none.
     nonisolated(unsafe) var label: [Text] = []
 
     nonisolated init(_ content: Content) { self.content = content }
+    nonisolated public static func == (a: Text, b: Text) -> Bool {
+        a.content == b.content && a.label == b.label && (a.said === b.said || a.style == b.style)
+    }
     nonisolated public init(verbatim content: String) { self.init(.verbatim(content)) }
     @_disfavoredOverload
     nonisolated public init<S: StringProtocol>(_ content: S) { self.init(.verbatim(String(content))) }
