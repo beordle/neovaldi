@@ -62,7 +62,8 @@ import Testing
     func describeField(_ purpose: String) { describedFields.append(purpose) }
     /// What was asked for, and how the user answers.
     private(set) var asked: [(extensions: [String], allowsMultiple: Bool, answer: ([URL]) -> Void)] = []
-    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) { asked.append((extensions, allowsMultiple, completion)) }
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, place: [String: String], completion: @escaping ([URL]) -> Void) { asked.append((extensions, allowsMultiple, completion)); places.append(place) }
+    private(set) var places: [[String: String]] = []
     private(set) var handedOver: [(name: String, content: String, shares: Bool)] = []
     func handOver(_ file: URL, shares: Bool) { handedOver.append((file.lastPathComponent, (try? String(contentsOf: file, encoding: .utf8)) ?? "", shares)) }
 

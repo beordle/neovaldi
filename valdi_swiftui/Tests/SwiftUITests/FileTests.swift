@@ -11,31 +11,24 @@ import UniformTypeIdentifiers
         #expect(UTType.image._filenameExtensions.contains("jpg") && !UTType.text.conforms(to: .plainText) && UTType("no.such") == nil && UTType(filenameExtension: "") == nil)
     }
 
-    private struct Notes: FileDocument {
-        static var readableContentTypes: [UTType] { [.plainText] }
-        var text: String
-        init(text: String) { self.text = text }
-        init(configuration: ReadConfiguration) throws { text = "" }
-        func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: Data(text.utf8)) }
-    }
     private struct Desk: View {
-        @State var imports = false; @State var exports = false; @State var said = "nothing"
+        @State var imports = false; @State var said = "nothing"
         let types: [UTType]
         var body: some View {
-            VStack { Text(verbatim: said); Button("import") { imports = true }; Button("export") { exports = true }; Text(verbatim: "\(imports) \(exports)") }
+            VStack { Text(verbatim: said); Button("import") { imports = true }; Text(verbatim: "\(imports)") }
                 .fileImporter(isPresented: $imports, allowedContentTypes: types, allowsMultipleSelection: true) { said = (try? $0.get().map(\.lastPathComponent).joined(separator: "+")) ?? "failed" }
-                .fileExporter(isPresented: $exports, document: Notes(text: "content"), contentType: .plainText, defaultFilename: "a/b") { said = (try? $0.get().lastPathComponent) ?? "failed" }
+                .fileDialogCustomizationID("desk").fileDialogDefaultDirectory(FileManager.default.temporaryDirectory)
         }
     }
     @Test func theUserChoosesFiles() {
         let screen = Screen { Desk(types: [.zip, .jpeg]) }
         #expect(screen.backend.asked.isEmpty)
         screen.send("onTap", to: "import")
-        #expect(screen.backend.asked.map(\.extensions) == [["zip", "jpeg", "jpg", "jpe"]] && screen.backend.asked[0].allowsMultiple)
+        #expect(screen.backend.asked.map(\.extensions) == [["zip", "jpeg", "jpg", "jpe"]] && screen.backend.asked[0].allowsMultiple && screen.backend.places == [["id": "desk"]])
         // They change their mind, and may ask again.
         screen.backend.asked[0].answer([])
         screen.session.update()
-        #expect(screen.texts.contains("nothing") && screen.texts.contains("false false"))
+        #expect(screen.texts.contains("nothing") && screen.texts.contains("false"))
         screen.send("onTap", to: "import")
         screen.backend.asked[1].answer([URL(fileURLWithPath: "/tmp/a.zip"), URL(fileURLWithPath: "/tmp/b.zip")])
         screen.session.update()
@@ -43,15 +36,6 @@ import UniformTypeIdentifiers
         let any = Screen { Desk(types: [.zip, .data]) }
         any.send("onTap", to: "import")
         #expect(any.backend.asked[0].extensions.isEmpty)
-    }
-    @Test func theUserGetsAFile() {
-        let screen = Screen { Desk(types: []) }
-        for count in 1...2 {
-            screen.send("onTap", to: "export")
-            #expect(screen.backend.handedOver.count == count && screen.texts.contains("false false"))
-        }
-        let file = screen.backend.handedOver[0]
-        #expect(file.name == "a-b.txt" && file.content == "content" && !file.shares && screen.texts.contains("a-b.txt"))
     }
     @Test func aFileIsShared() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).txt")

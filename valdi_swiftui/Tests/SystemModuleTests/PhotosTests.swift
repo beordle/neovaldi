@@ -91,6 +91,40 @@ extension SystemModules {
             #expect(movie?.size == 12 && movie?.name == "trip.mov")
         }
 
+        @Test func aPickerStandsInTheView() {
+            for style in [PhotosPickerStyle.inline, .compact] {
+                let page = FakePage(), album = Album()
+                let screen = Screen { PhotosPicker("pick", selection: Bindable(album).many, maxSelectionCount: 2, matching: .images).photosPickerStyle(style).frame(height: style == .compact ? 200 : nil).environment(\.locale, Locale(identifier: "en")) }
+                #expect(page.asked("photos.choose").isEmpty && !screen.texts.contains("pick"))
+                screen.send("onTap", to: "Choose…")
+                page.end("photos.choose", [photo(1, "a.png"), photo(2, "b.png"), photo(3, "c.png")])
+                screen.session.update()
+                // As many as may be are selected, and the app has them once the user says so.
+                #expect(screen.all.filter { $0.attributes["accessibilityLabel"] as? String == "c.png" }.count == 1 && album.many.isEmpty)
+                screen.send("onTap", to: "Add")
+                #expect(album.many.count == 2)
+                screen.send("onTap", toNamed: "a.png")
+                screen.send("onTap", toNamed: "c.png")
+                #expect(album.many.count == 2)
+                screen.session.update()
+                // It is still there, and changing one's mind goes back to what the app has.
+                screen.send("onTap", to: "Add")
+                #expect(album.many.count == 2 && page.asked("photos.choose").count == 1)
+            }
+        }
+        @Test func aPickerWithoutItsBarTellsEachTouch() {
+            let page = FakePage(), album = Album()
+            let screen = Screen {
+                PhotosPicker("pick", selection: Bindable(album).many, selectionBehavior: .continuous).photosPickerStyle(.inline).photosPickerDisabledCapabilities([.selectionActions, .search]).photosPickerAccessoryVisibility(.hidden)
+                    .environment(\.locale, Locale(identifier: "en"))
+            }
+            screen.send("onTap", to: "Choose…")
+            page.end("photos.choose", [photo(1, "a.png"), photo(2, "b.png")])
+            screen.session.update()
+            #expect(album.many.count == 2 && !screen.texts.contains("Add") && !screen.texts.contains("Photos"))
+            screen.send("onTap", toNamed: "a.png")
+            #expect(album.many.count == 1)
+        }
         @Test func aFilterSaysWhatTheBrowserOffers() {
             func offered(_ filter: PHPickerFilter?) -> [Bool]? {
                 let page = FakePage(), album = Album()

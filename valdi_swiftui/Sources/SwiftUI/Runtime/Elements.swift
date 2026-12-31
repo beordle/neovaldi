@@ -11,7 +11,8 @@ import Foundation
     /// Shows a page or a file outside the app.
     func openURL(_ url: URL)
     /// Lets the user choose files with one of the extensions, or any if there are none; `completion` gets none when they change their mind.
-    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void)
+    /// `place` is where the dialog begins, by a browser's names: `id`, `startIn`.
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, place: [String: String], completion: @escaping ([URL]) -> Void)
     /// Gives the user a file of the app's, to hand on to another app or to keep.
     func handOver(_ file: URL, shares: Bool)
     /// What the text field that is typed in now is for, by a browser's names (`autocomplete`), so that it can offer to fill it in.

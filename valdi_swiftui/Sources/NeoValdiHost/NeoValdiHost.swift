@@ -40,8 +40,8 @@ import SystemScreens
         purpose.withUTF8 { neovaldi_app_describe_field($0.baseAddress, Int32($0.count)) }
     }
 
-    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) {
-        HostServices.call("files.choose", ["accept": extensions.map { "." + $0 }.joined(separator: ","), "multiple": allowsMultiple]) { result in
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, place: [String: String], completion: @escaping ([URL]) -> Void) {
+        HostServices.call("files.choose", ["accept": extensions.map { "." + $0 }.joined(separator: ","), "multiple": allowsMultiple].merging(place) { $1 } as [String: Any]) { result in
             completion(((try? result.get().read([String].self)) ?? []).map { URL(fileURLWithPath: $0) })
         }
     }

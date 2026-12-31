@@ -172,6 +172,7 @@ private struct ScrollingPage: View {
     @State private var card: Int? = 0
     @State private var offset = 0
     @State private var phase = ScrollPhase.idle
+    @State private var flashes = 0
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -190,7 +191,9 @@ private struct ScrollingPage: View {
         .onScrollGeometryChange(for: Int.self) { Int($0.contentOffset.y) } action: { offset = $1 }
         .onScrollPhaseChange { phase = $1 }
         .navigationSubtitle("\(offset) \(phase.isScrolling ? "在动" : "静止")")
+        .scrollIndicatorsFlash(onAppear: true).scrollIndicatorsFlash(trigger: flashes)
         .toolbar {
+            Button("闪一下", systemImage: "sparkles") { flashes += 1 }
             Button("到顶", systemImage: "arrow.up") { withAnimation { position.scrollTo(edge: .top) } }
             Button("到底", systemImage: "arrow.down") { withAnimation { position.scrollTo(edge: .bottom) } }
         }

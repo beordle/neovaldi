@@ -1,4 +1,5 @@
 import Foundation
+import HostServices
 import UniformTypeIdentifiers
 
 /// The content of a file that a document is read from or written to.
@@ -33,6 +34,15 @@ public struct FileDocumentWriteConfiguration {
 /// The way from a view to the files of the user.
 @MainActor struct FileAccess {
     unowned let backend: any ElementBackend
+    /// How a dialog begins, by what is around the view that asks.
+    var place: [String: String] = [:]
+
+    /// Lets the user say where files of the app's go. False if they change their mind.
+    func place(_ files: [URL], _ answer: @escaping @MainActor (Result<Bool, HostFailure>) -> Void) {
+        HostServices.call("files.move", ["paths": files.map(\.path)].merging(place) { $1 } as [String: Any]) { result in
+            answer(result.map { (try? $0.read(Bool.self)) ?? false })
+        }
+    }
 
     /// Writes a file of its own, whatever else has the name, and gives it to the user.
     func save(_ content: Data, _ name: String, shares: Bool = false) throws -> URL {
@@ -53,12 +63,17 @@ struct Asking: ViewModifier {
     let isPresented: Binding<Bool>
     nonisolated(unsafe) let ask: @MainActor (FileAccess) -> Void
     @Environment(\.files) private var files
+    @Environment(\.fileDialog) private var dialog
     nonisolated init(isPresented: Binding<Bool>, ask: @escaping @MainActor (FileAccess) -> Void) {
         self.isPresented = isPresented
         self.ask = ask
     }
     func body(content: Content) -> some View {
-        content.onChange(of: isPresented.wrappedValue, initial: true) { _, isAsked in if isAsked, let files { ask(files) } }
+        content.onChange(of: isPresented.wrappedValue, initial: true) { _, isAsked in 
+            guard isAsked, var files else { return }
+            files.place = dialog.place
+            ask(files)
+         }
     }
 }
 extension View {
@@ -74,7 +89,7 @@ extension View {
         var extensions: [String] = []
         for ending in isAny ? [] : allowedContentTypes.flatMap(\._filenameExtensions) where !extensions.contains(ending) { extensions.append(ending) }
         return modifier(Asking(isPresented: isPresented) { [extensions] files in
-            files.backend.chooseFiles(extensions: extensions, allowsMultiple: allowsMultipleSelection) { chosen in
+            files.backend.chooseFiles(extensions: extensions, allowsMultiple: allowsMultipleSelection, place: files.place) { chosen in
                 isPresented.wrappedValue = false
                 if chosen.isEmpty { onCancellation() } else { onCompletion(.success(chosen)) }
             }
@@ -82,19 +97,5 @@ extension View {
     }
     nonisolated public func fileImporter(isPresented: Binding<Bool>, allowedContentTypes: [UTType], onCompletion: @escaping (Result<URL, any Error>) -> Void) -> some View {
         fileImporter(isPresented: isPresented, allowedContentTypes: allowedContentTypes, allowsMultipleSelection: false) { result in onCompletion(result.map { $0[0] }) }
-    }
-    /// The user gets the document as a file. Where to keep it is between them and the system, so nothing says whether they did.
-    nonisolated public func fileExporter<D: FileDocument>(isPresented: Binding<Bool>, document: D?, contentType: UTType, defaultFilename: String? = nil,
-                                                          onCompletion: @escaping (Result<URL, any Error>) -> Void) -> some View {
-        modifier(Asking(isPresented: isPresented) { files in
-            guard let document else { return }
-            isPresented.wrappedValue = false
-            onCompletion(Result {
-                let wrapper = try document.fileWrapper(configuration: FileDocumentWriteConfiguration(contentType: contentType, existingFile: nil))
-                var name = defaultFilename ?? wrapper.preferredFilename ?? "Untitled"
-                if !name.contains("."), let ending = contentType.preferredFilenameExtension { name += "." + ending }
-                return try files.save(wrapper.regularFileContents ?? Data(), name)
-            })
-        })
     }
 }
