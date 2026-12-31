@@ -114,8 +114,11 @@ private struct Scroller<Content: View>: ContainerView {
         let before = places.visibilities
         (places.places, places.finders, places.targets, places.visibilities, places.index) = ([:], [], [], [], [])
         (places.comfort, places.isWatched, places.pinsHeaders, places.holdsHeader, places.axes) = (nil, false, false, false, axes)
-        let isSoft = under != nil && covered > 1 && !settings.isClipDisabled && settings.topEdge != .hidden && settings.topEdge != .hard
-        (places.edge, places.turns) = isSoft ? (covered, [EdgeBlur.start]) : (nil, [])
+        let edges = edges(frame, whole, under, pass.safeArea, settings)
+        // A header that stays below the bars has the same behind it.
+        places.edge = edges.contains { $0.edge == .top } ? covered + above : nil
+        places.turns = edges.compactMap { $0.edge == .top ? EdgeBlur.start : $0.edge == .bottom ? most.y - EdgeBlur.start : nil }
+        places.sideTurns = edges.compactMap { $0.edge == .leading ? EdgeBlur.start : $0.edge == .trailing ? most.x - EdgeBlur.start : nil }
         places.visible = CGRect(origin: offset, size: whole.size)
         places.place = settings.isClipDisabled ? nil : pass.place(of: whole)
         places.seen = CGRect(origin: CGPoint(x: offset.x + lead.x, y: offset.y + lead.y), size: room)
@@ -124,7 +127,8 @@ private struct Scroller<Content: View>: ContainerView {
         var flow = pass.within(CGPoint(x: whole.minX - offset.x, y: whole.minY - offset.y))
         // Along the way that it scrolls no edge of the window is near what is in it, but across it is.
         flow.safeArea = axes.contains(.horizontal) || whole.width <= frame.width + 0.5 ? nil
-            : SafeArea(inner: CGRect(x: frame.minX - whole.minX, y: 0, width: frame.width, height: document.height), outer: CGRect(x: 0, y: 0, width: whole.width, height: document.height))
+            : SafeArea(inner: CGRect(x: frame.minX - whole.minX, y: 0, width: frame.width, height: document.height), outer: CGRect(x: 0, y: 0, width: whole.width, height: document.height),
+                       blurs: pass.safeArea?.blurs.filter { $0.key == .leading || $0.key == .trailing } ?? [:])
         flow.scroll = (places, Coordinates())
         flow.scrolls.append(places)
         isMirrored = flow.window.isMirrored
@@ -158,12 +162,22 @@ private struct Scroller<Content: View>: ContainerView {
         if settings.isClipDisabled { attributes["slowClipping"] = .bool(false) }
         if settings.keyboard == .immediately || settings.keyboard == .interactively { attributes["dismissKeyboardOnDrag"] = .bool(true) }
         if isPaged(settings) { attributes["pagingEnabled"] = .bool(true) }
-        if settings.topEdge == .hard, covered > 1, under != nil || above > 0, !settings.isClipDisabled { pass.underBar?.isHard = true }
-        /// What goes on under the bar blurs away below its words. At rest nothing is there.
-        func drawEdge(_ pass: inout RenderPass) {
-            guard isSoft, offset.y >= EdgeBlur.start else { return }
-            pass.add(elementID("edge"), "ValdiVariableBlurView", CGRect(x: whole.minX, y: whole.minY, width: whole.width, height: covered),
-                     EdgeBlur.attributes(node.view.isList ? node.environment.listLook.background : .background, in: node.environment, endsBelow: places.holdsHeader))
+        if settings.edgeEffects[.top] == .hard, covered > 1, under != nil || above > 0, !settings.isClipDisabled { pass.underBar?.isHard = true }
+        /// What goes on under a bar blurs away below its words. Where nothing does, at rest and at the end, nothing is there.
+        func drawEdges(_ pass: inout RenderPass) {
+            for (edge, place) in edges {
+                let isUnder = switch edge {
+                case .top: offset.y >= EdgeBlur.start
+                case .bottom: offset.y < most.y - EdgeBlur.start
+                case .leading: offset.x >= EdgeBlur.start
+                case .trailing: offset.x < most.x - EdgeBlur.start
+                }
+                guard isUnder else { continue }
+                let hidden = edge == .bottom ? min(graph.coveredBottom / place.height, 1) : 0
+                pass.add(elementID("\(edge) edge"), "ValdiVariableBlurView", place,
+                         EdgeBlur.attributes(node.view.isList ? node.environment.listLook.background : .background, in: node.environment, at: edge, hidden: Double(hidden), isMirrored: pass.window.isMirrored,
+                                             goesOn: edge == .top && places.holdsHeader && pass.safeArea?.blurs[.top] == 0))
+            }
         }
         if let reader = node.environment.scrollReader, !reader.scrolls.contains(where: { $0.scroll === self }) { reader.scrolls.append(.init(scroll: self)) }
         if let wanted {
@@ -174,7 +188,7 @@ private struct Scroller<Content: View>: ContainerView {
         let handlers = handlers(settings, under?.scrolled)
         guard isBoth else {
             pass.add(elementID("scroll"), "scroll", whole, attributes, handlers: handlers) { $0.elements = flow.elements }
-            drawEdge(&pass)
+            drawEdges(&pass)
             return drawIndex(frame, &pass)
         }
         // The engine scrolls along one axis: one that scrolls to the sides stands in one that scrolls up and down, and a finger moves one of them.
@@ -191,7 +205,25 @@ private struct Scroller<Content: View>: ContainerView {
             sideways.elements[0].attributes["position"] = .string("relative")
             outer.elements = sideways.elements
         }
-        drawEdge(&pass)
+        drawEdges(&pass)
+    }
+
+    /// Where bars and the status bar lie over what it scrolls, as far as they reach.
+    private func edges(_ frame: CGRect, _ whole: CGRect, _ under: UnderBar?, _ safe: SafeArea?, _ settings: ScrollSettings) -> [(edge: Edge, place: CGRect)] {
+        guard let safe, !settings.isClipDisabled else { return [] }
+        return Edge.allCases.compactMap { edge in
+            guard let plain = safe.blurs[edge], settings.edgeEffects[edge] != .hidden, axes.contains(edge == .top || edge == .bottom ? .vertical : .horizontal) else { return nil }
+            // The navigation bar gets a background then, but not a bar of the app's below it.
+            if edge == .top, settings.edgeEffects[edge] == .hard, safe.above <= plain { return nil }
+            var place = whole
+            switch edge {
+            case .top: place.size.height = frame.minY - whole.minY - (under?.title ?? 0) - plain
+            case .bottom: (place.origin.y, place.size.height) = (frame.maxY + plain, whole.maxY - frame.maxY - plain)
+            case .leading: place.size.width = frame.minX - whole.minX - plain
+            case .trailing: (place.origin.x, place.size.width) = (frame.maxX + plain, whole.maxX - frame.maxX - plain)
+            }
+            return min(place.width, place.height) > 1 ? (edge, place) : nil
+        }
     }
 
     /// The names of the sections below each other at the edge of a list: a finger on one goes there.
@@ -372,7 +404,7 @@ private struct Scroller<Content: View>: ContainerView {
         let before = offset
         offset = location
         // Most steps change nothing of what is laid out.
-        if places.isWatched || axes.contains(.vertical) && places.turns.contains(where: { (before.y >= $0) != (location.y >= $0) }) || places.comfort.map({ !$0.contains(CGRect(origin: location, size: places.visible.size)) }) ?? false { graph.invalidatePlaces() }
+        if places.isWatched || axes.contains(.vertical) && places.turns.contains(where: { (before.y >= $0) != (location.y >= $0) }) || places.sideTurns.contains(where: { (before.x >= $0) != (location.x >= $0) }) || places.comfort.map({ !$0.contains(CGRect(origin: location, size: places.visible.size)) }) ?? false { graph.invalidatePlaces() }
         told?(offset.y)
         let settings = settings, geometry = geometry
         settings.listeners.forEach { $0.geometry?(geometry) }
@@ -478,16 +510,24 @@ public struct ScrollViewReader<Content: View>: View {
 }
 
 /// The engine's blur, with a veil of the color of the page, over what goes on behind a bar and behind the header that stays below it.
-/// The numbers were measured on the genuine system. The engine's own components have the same ones, in `GLASS_EDGE_BLUR`
+/// The numbers were measured on the genuine system under a navigation bar; the other edges, and the status bar alone, have the same ones,
+/// mirrored, and were not measured. The engine's own components have them too, in `GLASS_EDGE_BLUR`
 /// (valdi_glass/glass_kit/src/GlassEdgeFade.ts), as Swift and TSX cannot share them: change both, `GlassEdgeFade.spec.ts` there compares them.
 enum EdgeBlur {
     /// How far something has to be scrolled before anything is there.
     static let start: CGFloat = 0.5
-    /// About the same all the way down, and gone at the end, unless something of the kind goes on below it.
-    @MainActor static func attributes(_ ground: Color, in environment: EnvironmentValues, endsBelow: Bool = false) -> [String: AttributeValue] {
-        [
-            "varBlurGradX0": .number(0), "varBlurGradX1": .number(0), "varBlurGradY0": .number(endsBelow ? 1 : 0.7), "varBlurGradY1": .number(endsBelow ? 2 : 1),
-            "varBlurMaxLod": .number(3), "glassTint": .string(ground.resolved(in: environment).opacity(0.6).css), "touchEnabled": .bool(false),
+    /// The mip level of the blur, how much of the page's color lies over it, and the share of the way from the edge that has all of both.
+    static let level = 3.0, veil = 0.6, full = 0.7
+    /// About the same all the way from the edge, and gone at the end, unless something of the kind `goesOn` there. Of what lies at the edge
+    /// the share `hidden` is under a browser's bars, and does not count.
+    @MainActor static func attributes(_ ground: Color, in environment: EnvironmentValues, at edge: Edge = .top, hidden: Double = 0, isMirrored: Bool = false, goesOn: Bool = false) -> [String: AttributeValue] {
+        var (first, last) = goesOn ? (1.0, 2.0) : (1 - (1 - full) * (1 - hidden), 1.0)
+        // Counted from the top and from the left.
+        if edge == .bottom || edge == (isMirrored ? .leading : .trailing) { (first, last) = (1 - first, 1 - last) }
+        let isUpright = edge == .top || edge == .bottom
+        return [
+            "varBlurGradX0": .number(isUpright ? 0 : first), "varBlurGradX1": .number(isUpright ? 0 : last), "varBlurGradY0": .number(isUpright ? first : 0), "varBlurGradY1": .number(isUpright ? last : 0),
+            "varBlurMaxLod": .number(level), "glassTint": .string(ground.resolved(in: environment).opacity(veil).css), "touchEnabled": .bool(false),
         ]
     }
 }

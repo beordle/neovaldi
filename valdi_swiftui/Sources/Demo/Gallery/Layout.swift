@@ -203,7 +203,7 @@ private struct AcrossPage: View {
 private struct BarsPage: View {
     var body: some View {
         ScrollView { LazyVStack(spacing: 8) { ForEach(0..<200) { Tile(number: $0, side: 60).frame(maxWidth: .infinity) } } }
-            .safeAreaBar(edge: .top) { Text("内容在栏后面渐隐").font(.subheadline).padding(8) }
+            .safeAreaBar(edge: .top) { Text("内容在栏后面模糊").font(.subheadline).padding(8) }
             .safeAreaBar(edge: .bottom) { HStack { Button("取消") {}; Spacer(); Button("完成") {}.buttonStyle(.borderedProminent) }.padding(.horizontal) }
             .navigationTitle("安全区里的栏")
     }

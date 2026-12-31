@@ -50,7 +50,7 @@ struct InspectorPlace { let column: InspectorColumn? }
         frame.size.width -= width
         pass.safeArea = pass.safeArea.map { around in
             func cut(_ area: CGRect) -> CGRect { CGRect(x: area.minX, y: area.minY, width: max(min(area.maxX, frame.maxX) - area.minX, 0), height: area.height) }
-            return SafeArea(inner: cut(around.inner), outer: cut(around.outer))
+            return SafeArea(inner: cut(around.inner), outer: cut(around.outer), above: around.above, blurs: around.blurs)
         }
         return width
     }
@@ -63,7 +63,7 @@ struct InspectorPlace { let column: InspectorColumn? }
         pass.add(owner.elementID("inspector"), "view", column, ["slowClipping": .bool(true), "accessibilityPriority": .number(-1), "background": .string(Color.background.resolved(in: environment).css)], entering: aside,
                  leaving: Element.Leaving(attributes: aside, animation: .snappy(duration: 0.35), owner: owner.node)) { inside in
             let room = frame.offsetBy(dx: -column.minX, dy: -column.minY), offered = ProposedViewSize(room.size)
-            inside.safeArea = SafeArea(inner: room, outer: CGRect(origin: .zero, size: column.size))
+            inside.safeArea = SafeArea(inner: room, outer: CGRect(origin: .zero, size: column.size), blurs: around?.blurs.filter { $0.key == .top || $0.key == .bottom } ?? [.top: 0])
             inside.underBar = isUnderBar ? UnderBar(title: 0, drawTitle: { _, _ in }, scrolled: nil) : nil
             let size = content.measure(offered)
             content.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &inside)

@@ -9,7 +9,9 @@ import { GlassThemeSource } from './GlassThemeProvider';
  * `GlassScrolledEdges` tells: at rest there is nothing.
  *
  * It is on the overlay layer: there the engine blurs what the page has drawn, while a blur on the
- * content layer sees the background alone and would cover the page's words with it.
+ * content layer sees the background alone and would cover the page's words with it. All that is on the
+ * overlay layer in a row shares one picture of what is below it, though: what of the page is on that layer
+ * too, as the panes of `GlassCoverFlow` and `GlassFluidShellWall` are, is not in the blur but covered by it.
  */
 export class GlassEdgeFadeScrim extends Component<GlassEdgeFadeScrimViewModel> {
   private readonly themeSource = new GlassThemeSource(this);

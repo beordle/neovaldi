@@ -3,7 +3,8 @@ import { blurredColor, rgbNumber } from './GlassColor';
 export type GlassEdgeFadeEdge = 'top' | 'bottom';
 
 /**
- * What scrolls under a bar is blurred the way the system does it, as measured on the genuine one.
+ * What scrolls under a bar is blurred the way the system does it, as measured on the genuine one
+ * under a navigation bar. The bottom is that mirrored, and was not measured.
  * `valdi_swiftui` draws the same with `EdgeBlur` (Sources/SwiftUI/API/ScrollView.swift, at the end),
  * where the numbers are written again, since Swift and TSX cannot share them. Change both:
  * `GlassEdgeFade.spec.ts` compares them.

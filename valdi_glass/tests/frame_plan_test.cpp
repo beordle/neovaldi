@@ -1892,6 +1892,62 @@ TEST(FramePlanRetained, AGlassOfADisplaySceneShowsWhatLiesUnderIt) {
     EXPECT_EQ(captures(scene(ColorModel::Light, 450)), 0u);
 }
 
+VariableBlurInstance blurAt(float x, float y, float w, float h) {
+    VariableBlurInstance vb{};
+    vb.x = x;
+    vb.y = y;
+    vb.w = w;
+    vb.h = h;
+    vb.max_blur_lod = 3.0f;
+    return vb;
+}
+
+// The words of a page under the blur of a bar are blurred, not covered with the blurred background: whether some glass was
+// drawn before them, which puts them on the Content layer, or not.
+TEST(FramePlanRetained, ABlurOfADisplaySceneShowsWhatLiesUnderIt) {
+    const auto scene = [](ColorModel model, bool hasGlass, float wordsY) {
+        GlassScene s = emptyScene();
+        s.color_model = model;
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Auto;
+        if (hasGlass) pushGlassCard(s, glassAt(50, 600, 300, 60));
+        s.push_quad(quadAt(20, wordsY, 200, 20));
+        s.push_variable_blur(blurAt(0, 0, 400, 54));
+        return s;
+    };
+    const auto plan = [](const GlassScene& s) {
+        FramePlanner planner;
+        return planOf(planner, s, keeping());
+    };
+    const Lines covered = plan(scene(ColorModel::Display, true, 10));
+    const auto words = std::find_if(covered.begin(), covered.end(), [](const std::string& l) { return l.rfind("quad #2x1", 0) == 0; });
+    const auto copy = std::find_if(covered.begin(), covered.end(), [](const std::string& l) { return l.rfind("copy Content>Local.0", 0) == 0; });
+    const auto blur = std::find_if(covered.begin(), covered.end(), [](const std::string& l) { return l.rfind("varblur #0x1 reads Local", 0) == 0; });
+    EXPECT_TRUE(words < copy && copy < blur && blur != covered.end());
+    // Without a glass the words are of the background, and with none under it there is nothing else to show.
+    for (const auto& s : {scene(ColorModel::Display, false, 10), scene(ColorModel::Display, true, 300), scene(ColorModel::Light, true, 10)}) {
+        const Lines lines = plan(s);
+        EXPECT_EQ(countOf(lines, "copy Content>Local.0"), 0u);
+        EXPECT_EQ(countOf(lines, "varblur #0x1 reads Background"), 1u);
+    }
+}
+
+// In a pane of glass, whose foreground comes after all that is in it, the blur does not read what the pane does.
+TEST(FramePlan, ABlurInAGlassReadsWhatIsInTheGlass) {
+    GlassScene s = emptyScene();
+    s.color_model = ColorModel::Display;
+    pushWallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    s.push_quad(quadAt(0, 0, 400, 800));
+    const uint32_t pane = s.push_glass_bg(glassAt(20, 20, 300, 700));
+    s.push_quad(quadAt(40, 30, 200, 20));
+    s.push_variable_blur(blurAt(20, 20, 300, 54));
+    s.push_glass_fg(pane);
+    const Lines lines = planOf(s);
+    EXPECT_EQ(countOf(lines, "copy Scene>Local.0"), 2u);
+    EXPECT_EQ(countOf(lines, "varblur #0x1 reads Local"), 1u);
+}
+
 TEST(FramePlanRetained, AnOverlayThatGoesAndComesBackLeavesTheContentAlone) {
     FramePlanner planner;
     planOf(planner, pageUnderBar(), keeping());
@@ -3240,10 +3296,12 @@ private:
         const bool held = s.x1 > s.x0 && s.y1 > s.y0;
         const auto& backdrop = _pyramids[s.pyramid];
         for (uint32_t k = b.offset; k < b.offset + b.count; ++k) {
-            const bool glass = b.kind != BatchKind::Quad;
-            const float x = glass ? scene.glasses[k].x - 18 : scene.quads[k].x, y = glass ? scene.glasses[k].y - 24 : scene.quads[k].y;
-            const float w = glass ? scene.glasses[k].w + 36 : scene.quads[k].w, h = glass ? scene.glasses[k].h + 48 : scene.quads[k].h;
-            const bool opaque = !glass && scene.quads[k].fill_a >= 1.0f;
+            const bool blur = b.kind == BatchKind::VariableBlur, glass = b.kind != BatchKind::Quad && !blur;
+            const Rect at = blur    ? Rect{scene.var_blurs[k].x, scene.var_blurs[k].y, scene.var_blurs[k].w, scene.var_blurs[k].h}
+                            : glass ? Rect{scene.glasses[k].x - 18, scene.glasses[k].y - 24, scene.glasses[k].w + 36, scene.glasses[k].h + 48}
+                                    : Rect{scene.quads[k].x, scene.quads[k].y, scene.quads[k].w, scene.quads[k].h};
+            const float x = at.x, y = at.y, w = at.w, h = at.h;
+            const bool opaque = !glass && !blur && scene.quads[k].fill_a >= 1.0f;
             const uint64_t key = scene.instance_hash(b.kind, k);
             for (int py = std::max(0, static_cast<int>(y)); py < std::min(_h, static_cast<int>(y + h)); ++py) {
                 for (int px = std::max(0, static_cast<int>(x)); px < std::min(_w, static_cast<int>(x + w)); ++px) {
@@ -3254,6 +3312,8 @@ private:
                         for (int l = 0; l < levels; ++l) {
                             for (const int d : {-15, 0, 15}) v = blend(v, backdrop[l].at((px + d) >> l, (py + d) >> l));
                         }
+                    } else if (blur) {
+                        for (int l = 0; l < 4; ++l) v = blend(v, backdrop[l].at(px >> l, py >> l));
                     }
                     dst.ref(px, py) = v;
                 }
@@ -3524,6 +3584,7 @@ TEST(FramePlanPicture, WhatIsHiddenIsNotMissed) {
             s.scale_factor = 1.0f;
             s.color_model = seed % 3 == 0 ? ColorModel::Light : ColorModel::Display;
             const auto push = [&](const Thing& t, bool glasses) {
+                if (glasses && t.kind == 5) return s.push_variable_blur(blurAt(t.x, t.y, t.w + 20, t.h + 20));
                 if (glasses && t.kind >= 6) {
                     GlassInstance g = glassAt(t.x, t.y, t.w + 20, t.h + 20);
                     if (seed % 5 == 0 && t.w > 30) g.blur_lod = 4.0f;

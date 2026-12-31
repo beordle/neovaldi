@@ -60,6 +60,46 @@ import Testing
         painted.scroll(to: CGPoint(x: 0, y: 120))
         #expect(!painted.all.contains { $0.name == "ValdiVariableBlurView" })
     }
+    /// The same blur wherever something of the window lies over what scrolls, as far as that reaches, and only while something is under it.
+    @Test func allThatLiesOverAPageBlursItAlike() {
+        func check<V: View>(_ what: String, top: CGFloat = 0, bottom: CGFloat = 0, covered: CGFloat = 0, at comment: SourceLocation = #_sourceLocation, @ViewBuilder _ view: @escaping () -> V) {
+            let screen = Screen(CGSize(width: 400, height: 800)) { view() }
+            func resize() { screen.session.resize(CGSize(width: 400, height: 800), safeArea: EdgeInsets(top: 50, leading: 0, bottom: 34 + covered, trailing: 0), coveredBottom: covered); screen.session.update() }
+            resize()
+            func blurs() -> [RecordingBackend.Node] { screen.all.filter { $0.name == "ValdiVariableBlurView" } }
+            let above = CGRect(x: 0, y: 0, width: 400, height: top), below = CGRect(x: 0, y: 800 - bottom, width: 400, height: bottom)
+            func expect(_ places: [CGRect], _ state: String) { #expect(blurs().map(\.place) == places.filter { $0.height > 0 }, "\(what) \(state)", sourceLocation: comment) }
+            expect([below], "at rest")
+            screen.scroll(to: CGPoint(x: 0, y: 120))
+            expect([above, below], "scrolled")
+            for blur in blurs() {
+                let isTop = blur.place.minY == 0, seen = 1 - (isTop ? 0 : Double(covered / bottom)), first = blur.attributes["varBlurGradY0"] as? Double ?? -1
+                #expect(blur.attributes["varBlurMaxLod"] as? Double == 3 && abs(first - (isTop ? 0.7 : 0.3 * seen)) < 1e-9 && blur.attributes["varBlurGradY1"] as? Double == (isTop ? 1 : 0), "\(what)", sourceLocation: comment)
+                #expect((blur.attributes["glassTint"] as? String)?.contains("0.6") == true, "\(what)", sourceLocation: comment)
+            }
+            screen.scroll(to: CGPoint(x: 0, y: 5000))
+            expect([above], "at the end")
+        }
+        func page() -> some View { ScrollView { Color.red.frame(height: 3000) } }
+        check("the status bar alone", top: 50) { page() }
+        check("an inset under it", top: 50) { page().safeAreaInset(edge: .top) { Text("filter") } }
+        check("a navigation bar", top: 104) { NavigationStack { page().navigationTitle("Title") } }
+        check("an inset under a navigation bar", top: 104) { NavigationStack { page().safeAreaInset(edge: .top) { Text("filter") }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline) } }
+        check("a bar under a navigation bar", top: 144) { NavigationStack { page().safeAreaBar(edge: .top, spacing: 0) { Color.blue.frame(height: 40) }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline) } }
+        check("a bar under one that is painted", top: 144) {
+            NavigationStack { page().safeAreaBar(edge: .top, spacing: 0) { Color.blue.frame(height: 40) }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline).toolbarBackground(.visible, for: .navigationBar) }
+        }
+        check("a bar at the bottom", top: 50, bottom: 74) { page().safeAreaBar(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) } }
+        check("an inset at the bottom", top: 50) { page().safeAreaInset(edge: .bottom, spacing: 0) { Color.blue.frame(height: 40) } }
+        check("tabs", top: 50, bottom: 83) { TabView { page().tabItem { Text("one") } } }
+        check("tabs above a browser's bars", top: 50, bottom: 243, covered: 160) { TabView { page().tabItem { Text("one") } } }
+        check("painted tabs", top: 50) { TabView { page().toolbarBackground(.visible, for: .tabBar).tabItem { Text("one") } } }
+        check("a stack in tabs", top: 104, bottom: 83) { TabView { NavigationStack { page().navigationTitle("Title") }.tabItem { Text("one") } } }
+        check("a toolbar at the bottom", top: 104, bottom: 86) { NavigationStack { page().navigationTitle("Title").toolbar { ToolbarItem(placement: .bottomBar) { Button("low") {} } } } }
+        check("hidden at the top", bottom: 83) { TabView { page().scrollEdgeEffectHidden(for: .top).tabItem { Text("one") } } }
+        check("hidden everywhere") { TabView { page().scrollEdgeEffectHidden().tabItem { Text("one") } } }
+        check("a hard edge under a navigation bar") { NavigationStack { page().scrollEdgeEffectStyle(.hard, for: .top).navigationTitle("Title") } }
+    }
     @Test func aBarAtTheEndStandsAboveWhatCoversTheWindow() {
         let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { Color.red.toolbar { ToolbarItem(placement: .bottomBar) { Button("low") {} } } } }
         func end(_ bottom: CGFloat, covered: CGFloat) -> CGFloat {

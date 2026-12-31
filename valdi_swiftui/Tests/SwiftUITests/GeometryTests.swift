@@ -180,10 +180,29 @@ import Testing
             #expect(screen.all.first { $0.name == "scroll" }!.place == CGRect(x: 0, y: 0, width: 200, height: 400))
             // It begins below the bar.
             #expect(screen.boxes(.red)[0].minY == 90)
-            #expect(screen.all.contains { $0.name == "ValdiVariableBlurView" } == isBar)
+            func blurs() -> [CGRect] { screen.all.filter { $0.name == "ValdiVariableBlurView" }.map(\.place) }
+            #expect(blurs().isEmpty)
+            // What is no bar is seen through; what goes on under the status bar is blurred all the same.
+            screen.scroll(to: CGPoint(x: 0, y: 120))
+            #expect(blurs() == [CGRect(x: 0, y: 0, width: 200, height: isBar ? 90 : 50)])
         }
     }
 
+    /// A bar beside what scrolls to the sides blurs what goes on behind it, on whichever side it stands.
+    @Test func whatScrollsToTheSidesIsBlurredBehindABar() {
+        for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+            let screen = phone { ScrollView(.horizontal) { Color.red.frame(width: 500, height: 20) }.safeAreaBar(edge: .leading, spacing: 0) { Color.blue.frame(width: 40) }
+                .safeAreaBar(edge: .trailing, spacing: 0) { Color.blue.frame(width: 30) }.environment(\.layoutDirection, direction) }
+            func blurs() -> [RecordingBackend.Node] { screen.all.filter { $0.name == "ValdiVariableBlurView" } }
+            #expect(blurs().map(\.place.width) == [30])
+            screen.scroll(to: CGPoint(x: 100, y: 0))
+            #expect(Set(blurs().map(\.place.width)) == [30, 40])
+            // It is whole at the edge, which for the first one is the right one where lines run to the left.
+            #expect(blurs().first { $0.place.width == 40 }!.attributes["varBlurGradX1"] as? Double == (direction == .leftToRight ? 1 : 0))
+            screen.scroll(to: CGPoint(x: 370, y: 0))
+            #expect(blurs().map(\.place.width) == [40])
+        }
+    }
     @Test func paddingOfTheSafeAreaScrolls() {
         let screen = phone { ScrollView(.horizontal) { Color.red.frame(width: 500, height: 20) }.safeAreaPadding(.horizontal, 20) }
         #expect(screen.all.first { $0.name == "scroll" }!.place.width == 200)

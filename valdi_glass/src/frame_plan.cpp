@@ -1020,12 +1020,14 @@ void FramePlanner::find_what_is_hidden(const GlassScene& scene) {
         }
         if (batch_draws_[bi]) add_covers(scene, bi);
         // Where a content glass, and what is drawn up to its foreground, reads the capture that is taken for
-        // it if it lies on something; or any glass of the background (draw_in_order).
+        // it if it lies on something; any glass of the background; and a blur of the content (draw_in_order).
         const bool in_content = layer == CompositorLayer::Content;
         if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size() && !(in_content && is_nested(scene.glasses[b.offset]))) {
             for (const PixelRect& rect : backdrop_read_region(scene, bi, in_content ? overlap_span_end(scene, bi) : bi + 1, layer)) {
                 capture_reads_.push_back({bi, spread(rect, reach)});
             }
+        } else if (b.kind == BatchKind::VariableBlur && in_content && scene.color_model == ColorModel::Display && batch_draws_[bi]) {
+            for (const PixelRect& rect : backdrop_read_region(scene, bi, bi + 1, layer)) capture_reads_.push_back({bi, spread(rect, reach)});
         }
     }
 }
@@ -1061,7 +1063,13 @@ bool FramePlanner::overlaps_content_seen_through_glass(const GlassScene& scene, 
             if (meet(seen, earlier)) return true;
         }
     }
-    if (scene.color_model != ColorModel::Display) return false;
+    return scene.color_model == ColorModel::Display && lies_on_content(scene, batch_index);
+}
+
+// Whether something of the Content layer that is drawn before this batch of glasses or variable blurs lies under it.
+bool FramePlanner::lies_on_content(const GlassScene& scene, size_t batch_index) const {
+    const DrawBatch& batch = scene.batches[batch_index];
+    const size_t end = static_cast<size_t>(batch.offset) + batch.count;
     // From the last one down: what lies right under a glass is mostly what was drawn right before it.
     for (size_t bi = batch_index; bi-- > 0;) {
         const DrawBatch& b = scene.batches[bi];
@@ -1069,8 +1077,8 @@ bool FramePlanner::overlaps_content_seen_through_glass(const GlassScene& scene, 
         for (uint32_t i = 0; i < b.count; ++i) {
             const PixelRect drawn = instance_bounds(scene, b.kind, b.offset + i);
             if (!drawn.any) continue;
-            for (size_t k = batch.offset; k < glasses_end; ++k) {
-                if (pixels_intersect(drawn, instance_bounds(scene, BatchKind::GlassBg, static_cast<uint32_t>(k)))) return true;
+            for (size_t k = batch.offset; k < end; ++k) {
+                if (pixels_intersect(drawn, instance_bounds(scene, batch.kind, static_cast<uint32_t>(k)))) return true;
             }
         }
     }
@@ -1091,7 +1099,8 @@ void FramePlanner::note_content_seen_through_glass(const GlassScene& scene, cons
 }
 
 // Fills reads_own_capture_: the batches from each content glass that lies over content which it has to
-// show, up to its foreground, read a capture of what is beneath it, taken before it is drawn.
+// show, up to its foreground, read a capture of what is beneath it, taken before it is drawn. So does a
+// variable blur of a scene of ColorModel::Display that lies on content, by itself, also inside of such a glass.
 void FramePlanner::find_own_captures(const GlassScene& scene) {
     reads_own_capture_.assign(scene.batches.size(), 0);
     seen_through_glass_.clear();
@@ -1106,6 +1115,10 @@ void FramePlanner::find_own_captures(const GlassScene& scene) {
             }
             // One that is not seen shows nothing, and is still what a glass over it lies on.
             if (separate_glass || b.kind == BatchKind::Effect) note_content_seen_through_glass(scene, b);
+            if (b.kind == BatchKind::VariableBlur && b.group == 0 && batch_draws_[bi] && over_background && scene.color_model == ColorModel::Display &&
+                lies_on_content(scene, bi)) {
+                reads_own_capture_[bi] = kBlurReadsOwnCapture;
+            }
         }
         over_background = over_background || (b.layer != CompositorLayer::Background && batch_draws_[bi]);
     }
@@ -1229,6 +1242,11 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
             }
         }
         if (!batch_draws_[bi]) continue;
+        if (reads_own_capture_[bi] == kBlurReadsOwnCapture) {
+            // It blurs what has been drawn so far. Inside the span of a glass, what follows reads that too, where it is.
+            capture(FramePyramid::Local, backdrop_read_region(scene, bi, bi + 1, CompositorLayer::Content), target);
+            backdrop = FramePyramid::Local;
+        }
         if (quarter_res_wallpaper_ && clear_step == steps_.size() - 1 && is_quarter_res_wallpaper(scene, b)) {
             // The frame starts from the wallpaper: drawn small and scaled up, in place of the
             // clear and the draw.

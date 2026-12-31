@@ -7,7 +7,7 @@ import Foundation
     let drawTitle: (CGRect, inout RenderPass) -> Void
     let scrolled: ((CGFloat) -> Void)?
     var isTaken = false
-    /// The bar gets a background of its own, instead of what is under it fading out.
+    /// The bar gets a background of its own, instead of a blur of what is under it.
     var isHard = false
     init(title: CGFloat, drawTitle: @escaping (CGRect, inout RenderPass) -> Void, scrolled: ((CGFloat) -> Void)?) {
         (self.title, self.drawTitle, self.scrolled) = (title, drawTitle, scrolled)
@@ -231,7 +231,10 @@ import Foundation
         let under = isOpen ? UnderBar(title: titleHeight, drawTitle: { drawTitleRoom(in: $0, &$1) }, scrolled: isLarge && !isOnlySearch ? collapse : nil) : nil
         func content(_ pass: inout RenderPass) {
             ground(&pass)
-            (pass.safeArea, pass.underBar) = (SafeArea(inner: room, outer: around?.outer ?? frame), under)
+            var blurs = around?.blurs ?? [.top: 0]
+            if top > 0 { blurs[.top] = isOpen ? 0 : nil }
+            if bottom > 0 { blurs[.bottom] = traits.looks[.bottom]?.paint(in: lowEnvironment) == nil ? 0 : nil }
+            (pass.safeArea, pass.underBar) = (SafeArea(inner: room, outer: around?.outer ?? frame, blurs: blurs), under)
             page.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
             pass.underBar = nil
             traits.search?.suggestions?.render(room, offered, &pass)

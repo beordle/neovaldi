@@ -103,11 +103,10 @@ if (swift !== undefined) {
       const number = (pattern: RegExp): number => Number(pattern.exec(swift)?.[1]);
       expect({
         start: number(/static let start: CGFloat = ([\d.]+)/),
-        maxLod: number(/"varBlurMaxLod": \.number\(([\d.]+)\)/),
-        veil: number(/"glassTint": .*?\.opacity\(([\d.]+)\)/),
-        full: number(/"varBlurGradY0": \.number\(endsBelow \? 1 : ([\d.]+)\)/),
+        maxLod: number(/static let level = ([\d.]+)/),
+        veil: number(/static let level = .*?veil = ([\d.]+)/),
+        full: number(/static let level = .*?full = ([\d.]+)/),
       }).toEqual({ ...GLASS_EDGE_BLUR });
-      expect(number(/"varBlurGradY1": \.number\(endsBelow \? 2 : ([\d.]+)\)/)).toBe(resolveEdgeFadeScrim({ edge: 'top', height: 1 }).varBlurGradY1);
     });
   });
 }
