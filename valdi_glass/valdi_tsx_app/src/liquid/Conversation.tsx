@@ -88,7 +88,7 @@ export class Conversation extends StatefulComponent<ConversationViewModel, Conve
   private readonly scroll = new ElementRef<ScrollViewInteractive>();
   private readonly map = new ReadingMap();
   private readonly tellSoon = new GlassTask(this);
-  private readonly edges = new GlassScrolledEdges(() => this.setState({ underHeader: this.edges.top, underDock: this.edges.bottom }));
+  private readonly edges: GlassScrolledEdges = new GlassScrolledEdges(() => this.setState({ underHeader: this.edges.top, underDock: this.edges.bottom }));
   private contentHeight = 0;
   private offset = 0;
   private maxOffset = 0;
