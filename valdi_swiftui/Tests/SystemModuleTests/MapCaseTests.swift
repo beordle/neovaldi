@@ -335,6 +335,18 @@ extension SystemModules.MapTests {
             let rect = map.convert(MapKitCase.region, toRectTo: view)
             #expect(near(CGPoint(x: rect.midX, y: rect.midY), point) && near(map.convert(rect, toRegionFrom: view).center, berlin, 1e-3))
         }
+        // As every view converts: also into one that shows another part of itself.
+        around.bounds.origin.y = 100
+        #expect(near(map.convert(berlin, toPointTo: around), map.convert(map.convert(berlin, toPointTo: map), to: around)))
+    }
+    @Test func controlsStandOnAMapWhereTheirConstraintsSay() {
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 300, height: 400)), button = MKUserTrackingButton(mapView: map)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        map.addSubview(button)
+        NSLayoutConstraint.activate([button.trailingAnchor.constraint(equalTo: map.trailingAnchor, constant: -10), button.bottomAnchor.constraint(equalTo: map.bottomAnchor, constant: -20)])
+        map.layoutIfNeeded()
+        // It brings its own size.
+        #expect(button.frame == CGRect(x: 246, y: 336, width: 44, height: 44))
     }
     enum MapKitCase { static let region = around(berlin) }
 

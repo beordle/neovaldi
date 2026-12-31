@@ -86,7 +86,7 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
 ```sh
 swift test                       # Linux 或 macOS，不需要引擎
 valdi_swiftui/tools/stage_web.sh <输出目录>   # 编 Demo 并放进一份网页，需要 Swift 的 wasm SDK
-tools/ci/swiftui_web_checks.sh   # 在仓库根目录：检查网页上的系统模块，再编 Demo、在 Chromium 里用一遍；CI 里也跑它
+tools/ci/swiftui_web_checks.sh   # 在仓库根目录：检查网页上的系统模块，再编 Demo、在 Chromium 里用一遍，并跑下面各页的检查；CI 里也跑它
 ```
 
 ### 把一个现有的 App 原样编成网页
@@ -144,6 +144,7 @@ Foundation 自带约 34 MB 各国语言的数据（日期、数字、排序、�
 - `python3 tools/api_coverage.py --missing` 按苹果文档的目录说出还缺哪些声明；iPhone App 用不到的（别的系统、别的框架、小组件）和理由写在 `tools/api_scope.json`。
 - 自动化测试靠无障碍信息找控件：`accessibilityIdentifier`、名称、值、选中和禁用都要到网页的镜像上（`data-testid`、`aria-label`、`data-value`、`aria-pressed`、`aria-disabled`）。新控件要有名称，只有图标的按钮由 `SymbolNames` 命名。
 - 相机、照片和 UIKit 的选择器由 `node tools/system_check.mjs <网址>` 守着：它打开 Demo 的 `--gallery system`，用浏览器自带的假相机拍照、选图、裁图，再试一遍拒绝权限和没有相机。播放、录音、朗读和快速查看由 `tools/media_check.mjs` 守着（`--gallery media`），位置、通知、剪贴板、网络和交出文件由 `tools/device_check.mjs` 守着（`--gallery device`），前三者共用 `tools/gallery_checks.mjs`。文件留不留得住由 `tools/files_check.mjs` 守着：随机地改文件，随时关掉、重新加载或弄垮网页，再和应有的样子比，然后用 `--gallery files` 试一遍 App；同一个随机模型在 `node --test valdi_glass/tools/page_kept_files_test.mjs` 里配一块随时会断的假磁盘。页面这边的逻辑有 `node --test valdi_glass/tools/page_*test.mjs`。
+- 空间里的图由 `node tools/space_check.mjs <网址>` 守着：它打开 Demo 的 `--gallery space`，用手指和按钮转动图，在图上选中，再读出标记。
 - 地图由 `node tools/map_check.mjs <网址>` 守着：它打开 Demo 的 `--gallery map`，地图来自脚本自己造的一小块世界（`map_tiles.mjs`），用手指和滚轮移动它，并在画面上量标记和底图差多少；页面那一半（署名、虚线、很多地图、不回答的来源）不用 App，由 `node valdi_glass/tools/page_map_check.mjs` 守着；`REAL=1` 再看一眼 OpenFreeMap。
 - 读屏、按键、快捷键和鼠标悬停由 `node tools/assisted_check.mjs <网址>` 守着：它打开 Demo 的 `--gallery assisted`，用镜像上的元素和真的键盘操作。引擎只把手指碰得到的控件当控件，碰不到的（`accessibilityRepresentation` 里的）它当普通视图，由页面按 `SpokenDetails` 说明它是什么。转子、成对的标签、念法、代替手势的动作、拖放和放大由 `node tools/places_check.mjs <网址> [放图的文件夹]` 守着（`--gallery places`）。
 - 控件的外观照 iOS 26：系统颜色、标签栏、导航栏按钮、面板的尺寸和深浅是从真机截图上量的（402×874 的窗口，深浅两色）。玻璃在浅色里另有一套参数（`GlassPaint.isBright`）：白底上看不见边上的光，所以四周有一圈细的影子，融在一起的玻璃则描一条淡边。列表的行高、边距、分隔线、段头段尾、角标、开关和滑块，还有菜单、整页的面板和窗口底部的栏，也照浅色截图量过；浅色的弹窗和浮着的面板用菜单的参数，还没有对过真机。

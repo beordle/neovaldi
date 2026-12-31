@@ -132,6 +132,39 @@ import UIKit
         }
         #expect(contours("S").contains { if case .quadCurve = $0 { true } else { false } })
     }
+    @Test func oneAreaCoversWhatTheStrokesDo() {
+        // Letters whose strokes meet in many ways, at the weights and sizes that place their points anew each time.
+        let letters = "AKRXfktwĄĘĮŲąęįųÇŞŢçşţĐØŁđøłŦŧĦħÆŒæœ&@$%#"
+        for size in [12.0, 16, 27] {
+            for name in ["Regular", "AvenirNext-DemiBold", "Heavy"] {
+                let face = CTFontCreateWithName(name, size, nil).face!
+                for letter in letters.unicodeScalars {
+                    var glyph: [CGGlyph] = [0]
+                    guard CTFontGetGlyphsForCharacters(CTFontCreateWithName(name, size, nil), Array(String(letter).utf16), &glyph, 1) else { continue }
+                    let strokes = CGPath(_elements: face.outline(Int(glyph[0]))), area = face.area(Int(glyph[0])), box = strokes.boundingBox
+                    let (a, b) = (strokes.lines(), area.lines())
+                    var wrong = 0
+                    for x in 0..<13 {
+                        for y in 0..<13 {
+                            let p = CGPoint(x: box.minX + box.width * (CGFloat(x) + 0.37) / 13, y: box.minY + box.height * (CGFloat(y) + 0.41) / 13)
+                            if CGPath.contains(a, p, eoFill: false) != CGPath.contains(b, p, eoFill: false) { wrong += 1 }
+                        }
+                    }
+                    #expect(wrong == 0, "\(letter) \(name) \(size)")
+                }
+            }
+        }
+    }
+    @Test func aPathOfItsOwnStaysAsItWas() {
+        let path = CGMutablePath()
+        path.addRect(CGRect(x: 0, y: 0, width: 10, height: 10))
+        let made = [path.normalized(), path.union(CGMutablePath())]
+        path.addRect(CGRect(x: 50, y: 50, width: 10, height: 10))
+        #expect(made.allSatisfy { $0.boundingBox == CGRect(x: 0, y: 0, width: 10, height: 10) })
+        // The transform is that of the point.
+        let box = CGPath(rect: CGRect(x: 0, y: 0, width: 10, height: 10), transform: nil), way = CGAffineTransform(translationX: -100, y: 0)
+        #expect(box.contains(CGPoint(x: 105, y: 5), transform: way) && !box.contains(CGPoint(x: 5, y: 5), transform: way))
+    }
     @Test func whatNoFontHereWritesHasNoShape() {
         let runs = CTLineGetGlyphRuns(line("ab中文c")) as! [CTRun]
         #expect(runs.count == 3 && glyphs(runs[1]) == [0, 0] && CTFontCreatePathForGlyph(font(), 0, nil) == nil)

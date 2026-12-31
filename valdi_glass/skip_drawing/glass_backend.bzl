@@ -57,8 +57,6 @@ SNAP_DRAWING_GLASS_OVERRIDES = [
     "src/snap_drawing/cpp/Layers/ScrollLayer.cpp",
     "src/snap_drawing/cpp/Layers/ScrollLayer.hpp",
     "src/snap_drawing/cpp/Text/TextLayoutBuilder.cpp",
-    "src/snap_drawing/cpp/Touches/ScrollGestureRecognizer.cpp",
-    "src/snap_drawing/cpp/Touches/ScrollGestureRecognizer.hpp",
     "src/snap_drawing/cpp/Touches/TouchDispatcher.cpp",
     "src/snap_drawing/cpp/Utils/VelocityTracker.cpp",
 ]

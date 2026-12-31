@@ -92,9 +92,9 @@ extension CGPath {
         let turns = turns(lines, around: point)
         return eoFill ? turns.crossings % 2 != 0 : turns.winding != 0
     }
+    /// The transform is that of the point.
     public func contains(_ point: CGPoint, using rule: CGPathFillRule = .winding, transform: CGAffineTransform = .identity) -> Bool {
-        let path = transform.isIdentity ? self : CGPath(_elements: _elements.map { $0.applying(transform) })
-        return Self.contains(path.lines(), point, eoFill: rule == .evenOdd)
+        Self.contains(lines(), point.applying(transform), eoFill: rule == .evenOdd)
     }
 }
 

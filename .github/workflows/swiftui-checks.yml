@@ -44,7 +44,7 @@ jobs:
     name: SwiftUI on the web
     runs-on: ubuntu-24.04
     container: swift:6.4.1-noble
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       # The SDK must be of the compiler's own version.
       SWIFT_WASM_SDK: swift-6.4.1-RELEASE_wasm

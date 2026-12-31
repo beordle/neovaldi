@@ -19,8 +19,20 @@ extension CGPath {
         guard scale > 0 else { return CGPath(_elements: []) }
         // Points closer than this are one.
         let near = scale * 1e-7
-        func key(_ p: CGPoint) -> SIMD2<Int64> { SIMD2(Int64((p.x / near / 4).rounded()), Int64((p.y / near / 4).rounded())) }
-        var pieces: [(from: CGPoint, to: CGPoint)] = [], known: Set<[SIMD2<Int64>]> = [], turned = 0
+        var places: [SIMD2<Int64>: [Int]] = [:], points: [CGPoint] = []
+        /// The number of a point, that of the one near it if there is one.
+        func key(_ p: CGPoint) -> Int {
+            let cell = SIMD2(Int64((p.x / near / 4).rounded()), Int64((p.y / near / 4).rounded()))
+            for x in -1...1 {
+                for y in -1...1 {
+                    for index in places[SIMD2(cell.x + Int64(x), cell.y + Int64(y))] ?? [] where hypot(points[index].x - p.x, points[index].y - p.y) <= near * 4 { return index }
+                }
+            }
+            points.append(p)
+            places[cell, default: []].append(points.count - 1)
+            return points.count - 1
+        }
+        var pieces: [(from: CGPoint, to: CGPoint)] = [], known: Set<[Int]> = [], turned = 0
         let sides = Self.sides(ours + theirs), parts = Self.cutAtCrossings(sides, near)
         for (a, b) in parts {
             let ends = [key(a), key(b)]
@@ -36,8 +48,8 @@ extension CGPath {
             if one != two { pieces.append(one ? (a, b) : (b, a)); turned += one ? 0 : 1 }
         }
         // Nothing crosses, lies within or goes the other way around: this is it already.
-        if theirs.isEmpty, pieces.count == sides.count, parts.count == sides.count, turned == 0 || turned == pieces.count, ours.allSatisfy(\.isClosed) { return self }
-        var starts: [SIMD2<Int64>: [Int]] = [:]
+        if theirs.isEmpty, pieces.count == sides.count, parts.count == sides.count, turned == 0 || turned == pieces.count, ours.allSatisfy(\.isClosed) { return CGPath(_elements: _elements) }
+        var starts: [Int: [Int]] = [:]
         for (index, piece) in pieces.enumerated() { starts[key(piece.from), default: []].append(index) }
         var used = [Bool](repeating: false, count: pieces.count)
         let path = CGMutablePath()
