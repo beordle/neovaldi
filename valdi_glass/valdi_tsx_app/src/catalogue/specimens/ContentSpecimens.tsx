@@ -676,6 +676,7 @@ const ICONS: Record<GlassIconName, true> = {
   chartScatter: true,
   chartLineDown: true,
   chartLineFlat: true,
+  signalBars: true,
   chartBarHorizontal: true,
   chartAxes: true,
   scopeDot: true,

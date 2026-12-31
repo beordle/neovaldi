@@ -68,7 +68,9 @@ private struct SymbolEffectModifier: ViewModifier {
     @State private var poses: [SymbolPose] = []
     @State private var lights: SymbolMotion.Lights?
     @State private var count = SymbolCount()
-    private struct Run: Equatable { let configuration: SymbolEffectConfiguration, options: SymbolEffectOptions, trigger: Int?, isOn: Bool, count: SymbolCount? }
+    /// The last trigger that was followed.
+    @State private var followed = 0
+    private struct Run: Equatable { let configuration: SymbolEffectConfiguration?, options: SymbolEffectOptions?, trigger: Int?, isOn: Bool, count: SymbolCount? }
     private var rests: Bool { if case .rest = configuration.kind { true } else { false } }
 
     private var motion: SymbolMotion {
@@ -83,12 +85,12 @@ private struct SymbolEffectModifier: ViewModifier {
         return motion
     }
     func body(content: Content) -> some View {
-        // Another symbol has other layers. What is done once is not done again for that.
-        let count = trigger == nil && !rests ? count : nil
+        // Another symbol has other layers. What is done for a change is not done again for that, nor for other options.
+        let isLasting = trigger == nil, count = isLasting && !rests ? count : nil
         content.modifier(SymbolMotionModifier(motion: motion))
             .onPreferenceChange(SymbolCount.self) { self.count = $0 }
             .animation(.smooth(duration: SymbolMotion.way / options.pace), value: isOn && rests)
-            .task(id: Run(configuration: configuration, options: options, trigger: trigger, isOn: isOn, count: count)) { await run() }
+            .task(id: Run(configuration: isLasting ? configuration : nil, options: isLasting ? options : nil, trigger: trigger, isOn: isOn, count: count)) { await run() }
     }
 
     /// Something that happens at a time of one round.
@@ -130,7 +132,10 @@ private struct SymbolEffectModifier: ViewModifier {
     }
     private func run() async {
         guard !rests else { return }
-        if isOn, trigger != 0 {
+        // A view that comes back starts its tasks again, and nothing has changed for that.
+        let isDue = trigger != followed
+        if let trigger { followed = trigger }
+        if isOn, isDue {
             let times: Int? = switch options.times ?? (trigger == nil ? .always : .once) { case .once: 1; case .times(let count): count; case .always: nil }
             var done = 0
             while times.map({ done < $0 }) ?? true {

@@ -1,15 +1,15 @@
 /// How a symbol, or a layer of it, is moved, and how much of it is drawn.
 package struct SymbolPose: Hashable, Sendable {
     package var opacity = 1.0, scale = 1.0, turn = 0.0
-    /// Of its own height.
-    package var x = 0.0, y = 0.0
+    /// Of its own height; `x` to the right, `ahead` the way the language is read.
+    package var x = 0.0, y = 0.0, ahead = 0.0
     /// Its lines are drawn from here to there.
     package var begun = 0.0, drawn = 1.0
-    package init(opacity: Double = 1, scale: Double = 1, turn: Double = 0, x: Double = 0, y: Double = 0, begun: Double = 0, drawn: Double = 1) {
-        (self.opacity, self.scale, self.turn, self.x, self.y, self.begun, self.drawn) = (opacity, scale, turn, x, y, begun, drawn)
+    package init(opacity: Double = 1, scale: Double = 1, turn: Double = 0, x: Double = 0, y: Double = 0, ahead: Double = 0, begun: Double = 0, drawn: Double = 1) {
+        (self.opacity, self.scale, self.turn, self.x, self.y, self.ahead, self.begun, self.drawn) = (opacity, scale, turn, x, y, ahead, begun, drawn)
     }
     package func joined(with other: SymbolPose) -> SymbolPose {
-        SymbolPose(opacity: opacity * other.opacity, scale: scale * other.scale, turn: turn + other.turn, x: x + other.x, y: y + other.y, begun: max(begun, other.begun), drawn: min(drawn, other.drawn))
+        SymbolPose(opacity: opacity * other.opacity, scale: scale * other.scale, turn: turn + other.turn, x: x + other.x, y: y + other.y, ahead: ahead + other.ahead, begun: max(begun, other.begun), drawn: min(drawn, other.drawn))
     }
     package static let rest = SymbolPose()
 }
@@ -101,9 +101,10 @@ public struct SymbolEffectOptions: Hashable, Sendable {
     public static func speed(_ speed: Double) -> SymbolEffectOptions { SymbolEffectOptions().speed(speed) }
     public var repeating: SymbolEffectOptions { var options = self; options.times = .always; return options }
     public var nonRepeating: SymbolEffectOptions { var options = self; options.times = .once; return options }
-    public func `repeat`(_ count: Int?) -> SymbolEffectOptions { var options = self; options.times = count.map { .times($0) } ?? .always; return options }
+    public func `repeat`(_ count: Int?) -> SymbolEffectOptions { var options = self; options.times = count.map { .times($0) }; return options }
     public func `repeat`(_ behavior: RepeatBehavior) -> SymbolEffectOptions {
-        var options = `repeat`(behavior.count)
+        var options = self
+        options.times = behavior.count.map { .times($0) } ?? .always
         options.delay = max(behavior.delay ?? 0.6, 0)
         return options
     }

@@ -66,7 +66,7 @@ extension SymbolDrawing {
     /// The lines of an icon, of the engine's or put together from its name.
     static func outline(of icon: String) -> String? { iconOutlines[icon] ?? ComposedSymbol(icon)?.outline }
     /// The parts of an outline that do not hang together.
-    private static func pieces(_ outline: String) -> [String] {
+    static func pieces(_ outline: String) -> [String] {
         var single: [String] = []
         for token in outline.split(separator: " ") {
             if "MOR".contains(token.first!) || single.isEmpty { single.append(String(token)) } else { single[single.count - 1] += " " + token }
@@ -464,12 +464,14 @@ struct SymbolLayer {
             return group(transition, node.surroundings, frame, &pass, from: first)
         }
         // An effect moves it in an element of its own.
-        pass.add(elementID("posed"), "view", frame, Self.attributes(motion.whole, frame.size)) { draw(motion, transition, CGRect(origin: .zero, size: frame.size), &$0) }
+        pass.add(elementID("posed"), "view", frame, Self.attributes(motion.whole, frame.size, pass)) { draw(motion, transition, CGRect(origin: .zero, size: frame.size), &$0) }
         group(transition, node.surroundings, frame, &pass, from: first)
     }
-    private static func attributes(_ pose: SymbolPose, _ size: CGSize) -> [String: AttributeValue] {
-        ["opacity": .number(pose.opacity), "scaleX": .number(pose.scale), "scaleY": .number(pose.scale), "rotation": .number(pose.turn),
-         "translationX": .number(pose.x * Double(size.height)), "translationY": .number(pose.y * Double(size.height))]
+    private static func attributes(_ pose: SymbolPose, _ size: CGSize, _ pass: RenderPass) -> [String: AttributeValue] {
+        // The engine turns sides and turns around with the language. Left stays left, and a clock runs as it does.
+        let side: Double = pass.window.isMirrored ? -1 : 1
+        return ["opacity": .number(pose.opacity), "scaleX": .number(pose.scale), "scaleY": .number(pose.scale), "rotation": .number(pose.turn * side),
+                "translationX": .number((pose.x * side + pose.ahead) * Double(size.height)), "translationY": .number(pose.y * Double(size.height))]
     }
     private func draw(_ motion: SymbolMotion?, _ transition: ContentTransition, _ frame: CGRect, _ pass: inout RenderPass) {
         let layers = layers(motion?.lights, frame.size), first = pass.elements.count
@@ -486,7 +488,7 @@ struct SymbolLayer {
             // What all of them do, each does a moment after the one before.
             let after = motion.stagger * Double(motion.isReversed ? layers.count - 1 - index : index)
             if after > 0, goal?.number == graph.transactionNumber, let animation = outer.animation { pass.transaction.animation = animation.delay(after) }
-            pass.add(elementID("moved \(index)"), "view", frame, Self.attributes(pose, frame.size)) { inside in
+            pass.add(elementID("moved \(index)"), "view", frame, Self.attributes(pose, frame.size, pass)) { inside in
                 for figure in layer.figures { paint(figure, motion.whole.joined(with: pose), CGRect(origin: .zero, size: frame.size), &inside) }
             }
             pass.transaction = outer
@@ -609,11 +611,44 @@ struct SymbolLayer {
         func figure(_ purpose: String, _ path: Path, isStroked: Bool = true, isFilled: Bool = false, layer: Int = 0, weight: CGFloat = 1) -> SymbolLayer.Figure {
             .init(purpose: purpose, path: path, style: layers[layer], line: isStroked ? line * weight : nil, isFilled: isFilled)
         }
+        // What shows a value is drawn piece by piece where it does, or is moved so.
+        let series = lights != nil || style.value != nil || isMoved ? symbol.series : nil
+        let isDrawn = lights == nil && (style.variableValue ?? node.surroundings.symbolVariableValueMode ?? .color) == .draw
+        /// How much is on of a piece, and how it is drawn: its inside, or its lines.
+        func share(_ index: Int) -> CGFloat {
+            if let lights { return lights.layers.contains(index) ? 1 : 0 }
+            let part = CGFloat(style.value ?? 1) * CGFloat(series!.steps.count) - CGFloat(index)
+            return isDrawn && !series!.steps[index].isFilled ? min(max(part, 0), 1) : part > 0 ? 1 : 0
+        }
+        func stroke(_ path: Path, _ share: CGFloat = 1) -> Path { path.outline(ofLines: line * share) }
+        /// The pieces, each in a layer of its own. In a body that is all of one color they are holes, and those that are off are filled a little again.
+        func pieces(in grid: CGRect, areHoles: Bool, weight: CGFloat = 1) -> [SymbolLayer] {
+            guard let series else { return [] }
+            return series.steps.enumerated().map { index, step in
+                let path = SymbolDrawing.path(step.outline, in: grid), share = share(index)
+                var figures: [SymbolLayer.Figure] = []
+                if share < 1, lights?.hidesOthers != true {
+                    if areHoles { figures.append(figure("off\(index)", step.isFilled ? path : stroke(path, weight), isStroked: false, isFilled: true, layer: SymbolLayers.off)) }
+                    else { figures.append(figure("off\(index)", path, isStroked: !step.isInside || !step.isFilled, isFilled: step.isFilled, layer: SymbolLayers.off, weight: weight)) }
+                }
+                if share > 0, !areHoles { figures.append(figure("step\(index)", share < 1 ? path.trimmedPath(from: 0, to: share) : path, isStroked: !step.isInside || !step.isFilled, isFilled: step.isFilled, weight: weight)) }
+                return SymbolLayer(name: "\(symbol.icon) \(index)", showsValue: true, figures: figures)
+            }
+        }
+        /// The holes that the pieces are in a body. One that is not to be seen at all is none.
+        func holes(in grid: CGRect, _ weight: CGFloat) -> Path {
+            var all = Path()
+            for (index, step) in (series?.steps ?? []).enumerated() where share(index) > 0 || lights?.hidesOthers != true {
+                let path = SymbolDrawing.path(step.outline, in: grid)
+                all.addPath(step.isFilled ? path : stroke(path, weight))
+            }
+            return all
+        }
         /// What is left out is a hole, through which all that is behind is seen; or it is drawn over the body in a color of its own.
         func filled(_ name: String, on ground: String, _ body: Path, without cut: Path = Path(), and marks: Path = Path(), _ share: CGFloat = 1) -> [SymbolLayer] {
             guard !cut.isEmpty || !marks.isEmpty else { return [SymbolLayer(name: name, figures: [figure("icon", body, isFilled: true)])] }
             var over = cut
-            over.addPath(marks.outline(ofLines: line * share))
+            over.addPath(stroke(marks, share))
             if layers.areApart {
                 return [SymbolLayer(role: .ground, name: ground, figures: [figure("icon", body, isFilled: true, layer: 1)]),
                         SymbolLayer(name: name, figures: [figure("sign", over, isStroked: false, isFilled: true)])]
@@ -623,29 +658,37 @@ struct SymbolLayer {
             return [SymbolLayer(name: name, figures: [figure("icon", whole, isStroked: false, isFilled: true), figure("edge", body)])]
         }
         if let plate = symbol.plate {
-            let onPlate = SymbolDrawing.path(outline, in: grid.insetBy(dx: grid.width * (1 - SymbolDrawing.shareOfPlate) / 2, dy: grid.height * (1 - SymbolDrawing.shareOfPlate) / 2))
-            let shapeOfPlate = SymbolDrawing.path(SymbolDrawing.outline(of: plate), in: grid)
-            if symbol.isFilled { return filled("\(symbol.icon) in \(plate)", on: "full \(plate)", shapeOfPlate, and: onPlate) }
-            return [SymbolLayer(role: .ground, name: "\(plate)", figures: [figure("plate", shapeOfPlate, layer: 1)]), SymbolLayer(name: "\(symbol.icon) on it", figures: [figure("icon", onPlate)])]
-        }
-        var drawn: [SymbolLayer]
-        if let steps = symbol.steps, lights != nil || style.value != nil {
-            let isDrawn = lights == nil && (style.variableValue ?? node.surroundings.symbolVariableValueMode ?? .color) == .draw
-            drawn = steps.enumerated().map { index, step in
-                let path = SymbolDrawing.path(step, in: grid), part = CGFloat(style.value ?? 1) * CGFloat(steps.count) - CGFloat(index)
-                let isOn = lights?.layers.contains(index) ?? (isDrawn ? part >= 1 : part > 0)
-                var figures: [SymbolLayer.Figure] = []
-                if !isOn, lights?.hidesOthers != true { figures.append(figure("off\(index)", path, layer: SymbolLayers.off)) }
-                if isOn || isDrawn && part > 0 { figures.append(figure("step\(index)", isOn ? path : path.trimmedPath(from: 0, to: part))) }
-                return SymbolLayer(name: "\(symbol.icon) \(index)", showsValue: true, figures: figures)
+            let inner = grid.insetBy(dx: grid.width * (1 - SymbolDrawing.shareOfPlate) / 2, dy: grid.height * (1 - SymbolDrawing.shareOfPlate) / 2)
+            let onPlate = SymbolDrawing.path(series?.rest.lines ?? outline, in: inner), shapeOfPlate = SymbolDrawing.path(SymbolDrawing.outline(of: plate), in: grid)
+            if symbol.isFilled {
+                let areHoles = !layers.areApart
+                let name = series == nil ? "\(symbol.icon) in \(plate)" : "\(plate) of \(symbol.icon)"
+                return filled(name, on: "full \(plate)", shapeOfPlate, without: areHoles ? holes(in: inner, 1) : Path(), and: onPlate) + pieces(in: inner, areHoles: areHoles)
             }
-        } else if let steps = symbol.steps, isMoved {
-            drawn = steps.enumerated().map { index, step in SymbolLayer(name: "\(symbol.icon) \(index)", showsValue: true, figures: [figure("step\(index)", SymbolDrawing.path(step, in: grid))]) }
-        } else if symbol.isFilled {
-            let parts = SymbolDrawing.parts(of: symbol.icon, outline)
-            drawn = filled("full " + symbol.icon, on: "body of " + symbol.icon, SymbolDrawing.path(parts.filled, in: grid), without: SymbolDrawing.path(parts.cut, in: grid), and: SymbolDrawing.path(parts.onTop, in: grid), parts.share)
-            if !parts.lines.isEmpty { drawn[drawn.count - 1].figures.append(figure("lines", SymbolDrawing.path(parts.lines, in: grid), weight: parts.weight)) }
-        } else { drawn = [SymbolLayer(name: symbol.icon, figures: [figure("icon", SymbolDrawing.path(outline, in: grid), layer: symbol.isSlashed ? 1 : 0)])] }
+            let sign = onPlate.isEmpty ? [] : [SymbolLayer(name: "\(symbol.icon) on it", figures: [figure("icon", onPlate)])]
+            return [SymbolLayer(role: .ground, name: "\(plate)", figures: [figure("plate", shapeOfPlate, layer: 1)])] + sign + pieces(in: inner, areHoles: false)
+        }
+        var drawn: [SymbolLayer] = []
+        if symbol.isFilled {
+            let parts = series?.rest ?? SymbolDrawing.parts(of: symbol.icon, outline), isInside = series?.steps.first?.isInside == true, areHoles = isInside && !layers.areApart
+            let body = SymbolDrawing.path(parts.filled, in: grid)
+            var cut = SymbolDrawing.path(parts.cut, in: grid)
+            if areHoles { cut.addPath(holes(in: grid, parts.share)) }
+            if !body.isEmpty {
+                // What the pieces lie on is another color than they, also where nothing else lies on it.
+                if isInside, layers.areApart, cut.isEmpty, parts.onTop.isEmpty { drawn = [SymbolLayer(role: .ground, name: "body of " + symbol.icon, figures: [figure("icon", body, isFilled: true, layer: 1)])] }
+                else { drawn = filled("full " + symbol.icon, on: "body of " + symbol.icon, body, without: cut, and: SymbolDrawing.path(parts.onTop, in: grid), parts.share) }
+            }
+            if !parts.lines.isEmpty {
+                let lines = figure("lines", SymbolDrawing.path(parts.lines, in: grid), weight: parts.weight)
+                if drawn.isEmpty { drawn = [SymbolLayer(name: "full " + symbol.icon, figures: [lines])] } else { drawn[drawn.count - 1].figures.append(lines) }
+            }
+            drawn += pieces(in: grid, areHoles: areHoles, weight: isInside ? parts.share : parts.weight)
+        } else {
+            let rest = series?.rest.lines ?? outline
+            if !rest.isEmpty { drawn = [SymbolLayer(name: symbol.icon, figures: [figure("icon", SymbolDrawing.path(rest, in: grid), layer: symbol.isSlashed ? 1 : 0)])] }
+            drawn += pieces(in: grid, areHoles: false)
+        }
         if symbol.isSlashed { drawn.append(SymbolLayer(role: .stroke, name: "slash", figures: [figure("slash", SymbolDrawing.path("M4 4 L20 20", in: grid))])) }
         return drawn
     }

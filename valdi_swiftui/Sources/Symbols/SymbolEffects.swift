@@ -41,18 +41,19 @@ public struct RotateSymbolEffect: SymbolEffect, DiscreteSymbolEffect, Indefinite
     }
 }
 public struct WiggleSymbolEffect: SymbolEffect, DiscreteSymbolEffect, IndefiniteSymbolEffect {
-    /// Turned to a side first, or moved along an angle.
-    private var turn = 1.0, angle: Double?, order = SymbolEffectConfiguration.Order.whole
-    private func moved(_ degrees: Double) -> WiggleSymbolEffect { with { ($0.turn, $0.angle) = (0, degrees * .pi / 180) } }
-    private func turned(_ way: Double) -> WiggleSymbolEffect { with { ($0.turn, $0.angle) = (way, nil) } }
+    /// Turned to a side first, or moved: along an angle, or the way the language is read.
+    private var turn = 1.0, angle: Double?, ahead: Double?, order = SymbolEffectConfiguration.Order.whole
+    private func moved(_ degrees: Double) -> WiggleSymbolEffect { with { ($0.turn, $0.angle, $0.ahead) = (0, degrees * .pi / 180, nil) } }
+    private func turned(_ way: Double) -> WiggleSymbolEffect { with { ($0.turn, $0.angle, $0.ahead) = (way, nil, nil) } }
+    private func going(_ way: Double) -> WiggleSymbolEffect { with { ($0.turn, $0.angle, $0.ahead) = (0, nil, way) } }
     public var clockwise: WiggleSymbolEffect { turned(1) }
     public var counterClockwise: WiggleSymbolEffect { turned(-1) }
     public var left: WiggleSymbolEffect { moved(180) }
     public var right: WiggleSymbolEffect { moved(0) }
     public var up: WiggleSymbolEffect { moved(270) }
     public var down: WiggleSymbolEffect { moved(90) }
-    public var forward: WiggleSymbolEffect { right }
-    public var backward: WiggleSymbolEffect { left }
+    public var forward: WiggleSymbolEffect { going(1) }
+    public var backward: WiggleSymbolEffect { going(-1) }
     /// In degrees, clockwise from the right.
     public func custom(angle: Double) -> WiggleSymbolEffect { moved(angle) }
     public var byLayer: WiggleSymbolEffect { with { $0.order = .byLayer } }
@@ -60,7 +61,7 @@ public struct WiggleSymbolEffect: SymbolEffect, DiscreteSymbolEffect, Indefinite
     public var configuration: SymbolEffectConfiguration {
         .init(.steps([1, -0.8, 0.5, -0.25, 0].map { far in
             let shift = 0.16 * far
-            return .init(angle.map { SymbolPose(x: cos($0) * shift, y: sin($0) * shift) } ?? SymbolPose(turn: turn * far * 0.24), 0.12)
+            return .init(angle.map { SymbolPose(x: cos($0) * shift, y: sin($0) * shift) } ?? ahead.map { SymbolPose(ahead: $0 * shift) } ?? SymbolPose(turn: turn * far * 0.24), 0.12)
         }), order)
     }
 }

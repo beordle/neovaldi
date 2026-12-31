@@ -77,7 +77,7 @@ import Testing
             let all = await seen(screen, { lit(screen) }) { $0.count >= expected.count }
             #expect(all == expected)
         }
-        let steps = SymbolDrawing(systemName: "wifi")!.steps!.count
+        let steps = SymbolDrawing(systemName: "wifi")!.series!.steps.count
         #expect(steps == 4)
         await isSeen(.variableColor, .default, [[1, 2, 3, 4], [1, -2, -3, -4], [1, 2, -3, -4], [1, 2, 3, -4], [1, 2, 3, 4], [1, -2, -3, -4]])
         await isSeen(.variableColor.iterative, .default, [[1, 2, 3, 4], [1, -2, -3, -4], [-1, 2, -3, -4], [-1, -2, 3, -4], [-1, -2, -3, 4], [1, -2, -3, -4]])
@@ -88,6 +88,92 @@ import Testing
         let before = star.backend.batches
         await wait(star)
         #expect(shapes(star).count == 1 && star.backend.batches <= before + 1)
+    }
+    /// Whatever symbol has waves, bars, dots or rays by its name shows a value with them, filled or not, and in a circle as well.
+    @Test func symbolsShowAValueWithWhatTheyAreMadeOf() {
+        let known = ["speaker.wave.1": 1, "speaker.wave.2": 2, "speaker.wave.3": 3, "wave.3.right": 3, "wave.3.left": 3, "cellularbars": 4, "chart.bar": 3, "ellipsis": 3, "wifi": 4, "waveform": 5, "dot.radiowaves.left.and.right": 3,
+                     "antenna.radiowaves.left.and.right": 2, "rainbow": 3, "water.waves": 3, "chart.bar.horizontal": 3, "ellipsis.message": 3, "wifi.router": 2, "person.wave.2": 2, "hand.rays": 5]
+        for (name, count) in known.sorted(by: { $0.key < $1.key }) {
+            for variant in ["", ".fill", ".circle", ".circle.fill"] {
+                guard let symbol = SymbolDrawing(systemName: name + variant) else { Issue.record("\(name + variant)"); continue }
+                #expect(symbol.series?.steps.count == count, "\(name + variant)")
+                #expect(symbol.with(.slash).series == nil)
+                /// How many of them are on, and how many are dimmed or not there.
+                func shown(_ image: Image) -> (on: Int, off: Int, all: Int) {
+                    let screen = Screen { image.font(.system(size: 40)) }, off = ForegroundStyle()._level(2, in: EnvironmentValues()), all = shapes(screen)
+                    guard case .color(let color) = off.paint else { return (0, 0, 0) }
+                    let dimmed = all.filter { $0.attributes["strokeColor"] as? String == color.css || $0.attributes["strokeColor"] == nil && $0.attributes["fillColor"] as? String == color.css }.count
+                    return (count - dimmed, dimmed, all.count)
+                }
+                for value in [0, 0.3, 0.5, 1] {
+                    let isOn = (0..<count).filter { value * Double(count) - Double($0) > 0 }.count, seen = shown(Image(systemName: name + variant, variableValue: value))
+                    #expect(seen.on == isOn && seen.all > 0, "\(name + variant) at \(value): \(seen)")
+                }
+                // Without a value it is whole.
+                #expect(shown(Image(systemName: name + variant)).off == 0)
+            }
+        }
+        // No piece is lost, and none is there twice.
+        for name in SymbolDrawing.icons.keys {
+            guard let symbol = SymbolDrawing(systemName: name), !symbol.isFilled, let series = symbol.series else { continue }
+            let pieces = SymbolDrawing.pieces(SymbolDrawing.outline(of: symbol.icon)!), shown = series.steps.flatMap { SymbolDrawing.pieces($0.outline) } + SymbolDrawing.pieces(series.rest.lines)
+            #expect(pieces.sorted() == shown.sorted(), "\(name)")
+        }
+        // Others have none, though something in them is there more than once.
+        for name in ["star", "sun.max", "list.bullet", "line.3.horizontal", "calendar", "hand.wave", "person.3", "gauge", "slider.horizontal.3"] { #expect(SymbolDrawing(systemName: name)!.series == nil, "\(name)") }
+    }
+    @Test func lightsGoThroughAnySuchSymbol() async {
+        let screen = watched { Image(systemName: "speaker.wave.3.fill").symbolEffect(.variableColor.iterative.hideInactiveLayers, options: .speed(4)) }
+        // The body is there all the time, and one wave after another.
+        let all = await seen(screen, { shapes(screen).count }) { $0.count >= 3 }
+        #expect(all.contains(4) && all.contains(2))
+    }
+    /// Left is left. Forward is where the language goes.
+    @Test func aWiggleGoesWithTheLanguageOrNot() async {
+        func first(_ effect: WiggleSymbolEffect, _ direction: LayoutDirection) async -> (x: Double, turn: Double) {
+            let screen = watched { Image(systemName: "star").symbolEffect(effect).environment(\.layoutDirection, direction) }
+            _ = await seen(screen, { shapes(screen)[0].parent!.number("translationX") + shapes(screen)[0].parent!.number("rotation") }) { $0.contains { abs($0) > 0.01 } }
+            // The engine turns both around where the language goes to the left.
+            let side: Double = direction == .rightToLeft ? -1 : 1, moved = shapes(screen)[0].parent!
+            return (moved.number("translationX") * side, moved.number("rotation") * side)
+        }
+        for direction in LayoutDirection.allCases {
+            let ahead: Double = direction == .rightToLeft ? -1 : 1
+            for effect in [WiggleSymbolEffect.wiggle.right, .wiggle.custom(angle: 0.0)] { #expect(await first(effect, direction).x > 0) }
+            #expect(await first(.wiggle.left, direction).x < 0)
+            #expect(await first(.wiggle.clockwise, direction).turn > 0)
+            #expect(await first(.wiggle.counterClockwise, direction).turn < 0)
+            #expect(await first(.wiggle.forward, direction).x * ahead > 0)
+            #expect(await first(.wiggle.backward, direction).x * ahead < 0)
+        }
+        #expect(WiggleSymbolEffect.wiggle.forward != .wiggle.right && WiggleSymbolEffect.wiggle.forward.left == .wiggle.left && WiggleSymbolEffect.wiggle.left.backward == .wiggle.backward)
+    }
+    @Observable final class Bouncing { var count = 0; var speed = 4.0; var name = "star"; var tab = 0; var other = false }
+    /// It is done for a change of the value, and for nothing else.
+    @Test func anEffectForAValueWaitsForIt() async {
+        let model = Bouncing()
+        let screen = watched {
+            TabView(selection: Binding(get: { model.tab }, set: { model.tab = $0 })) {
+                Tab("a", systemImage: "gear", value: 0) { Image(systemName: model.name).symbolEffect(.bounce, options: .speed(model.speed), value: model.count).opacity(model.other ? 0.5 : 1) }
+                Tab("b", systemImage: "gear", value: 1) { Text("other") }
+            }
+        }
+        func bounces() async -> Bool {
+            var isMoved = false
+            screen.session.update()
+            for _ in 0..<250 { screen.pass(0.002); try? await Task.sleep(for: .milliseconds(1)); isMoved = isMoved || screen.all.contains { ($0.attributes["scaleX"] as? Double ?? 1) > 1.05 } }
+            return isMoved
+        }
+        #expect(await !bounces())
+        model.count = 1
+        #expect(await bounces())
+        for change in [{ model.speed = 5 }, { model.name = "heart" }, { model.other = true }, { model.tab = 1 }, { model.tab = 0 }] {
+            change()
+            #expect(await !bounces())
+        }
+        model.count = 2
+        #expect(await bounces())
+        #expect(SymbolEffectOptions.repeat(nil as Int?).times == nil && SymbolEffectOptions.repeat(3).times == .times(3) && SymbolEffectOptions.repeat(.periodic(nil)).times == .always && SymbolEffectOptions.repeating.repeat(nil as Int?).times == nil)
     }
     @Test func aBounceGoesThroughTheLayers() async {
         let model = Model()

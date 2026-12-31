@@ -77,7 +77,7 @@ extension SymbolDrawing {
         "app": "square", "rectangle": "rectangle", "rectangle.portrait": "tablet", "diamond": "diamond", "hexagon": "hexagon", "capsule": "capsule",
         "seal": "seal", "octagon": "octagon", "rectangle.portrait.and.arrow.right": "exit", "rectangle.portrait.and.arrow.forward": "exit", "command": "command", "at": "at",
         "number": "number",
-        "chart.bar": "chartBar", "chart.bar.xaxis": "chartBar", "chart.line.uptrend.xyaxis": "chartLine", "chart.xyaxis.line": "chartLine", "chart.pie": "chartPie",
+        "cellularbars": "signalBars", "chart.bar": "chartBar", "chart.bar.xaxis": "chartBar", "chart.line.uptrend.xyaxis": "chartLine", "chart.xyaxis.line": "chartLine", "chart.pie": "chartPie",
         "arrow.3.trianglepath": "recycle", "arrow.branch": "arrowBranch", "arrow.down.app": "squareArrowDown", "arrow.down.doc": "documentDownload", "arrow.left.and.right": "arrowLeftRight",
         "arrow.merge": "arrowMerge", "arrow.rectanglepath": "loopRectangle", "arrow.turn.down.left": "turnDownLeft", "arrow.turn.up.right": "turnUpRight", "arrow.turn.down.right": "turnDownRight",
         "arrow.turn.up.left": "turnUpLeft", "arrow.up.and.down": "arrowUpDown", "arrow.up.and.down.and.arrow.left.and.right": "arrowsMove", "arrow.up.bin": "binUpload", "arrow.up.to.line": "arrowUpToLine",
