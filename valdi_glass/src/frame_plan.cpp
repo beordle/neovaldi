@@ -267,6 +267,14 @@ void FramePlanner::add_to(PixelRegion& region, const PixelRect& rect) const {
     region.rects[region.count++] = added;
 }
 
+// What of `reads` a pyramid that holds `held` has to capture: each part that it does not hold,
+// and of the others what is `stale`.
+FramePlanner::PixelRegion FramePlanner::to_capture(const PixelRegion& reads, const PixelRegion& held, const PixelRect& stale) const {
+    PixelRegion region;
+    for (const PixelRect& rect : reads) add_to(region, held.contains(rect) ? pixels_common(stale, rect) : rect);
+    return region;
+}
+
 // The parts of the screen, in scene pixels, where batches [first, end) of `layer` read the
 // backdrop: glass and variable blur around themselves, vibrant text under itself. None when
 // none of them that is drawn is on screen. `background_only`: without those that read a capture of
@@ -355,45 +363,41 @@ size_t FramePlanner::overlap_span_end(const GlassScene& scene, size_t first) con
 // `region` is the only part that will be read: just that part is refreshed and the
 // rest of the pyramid keeps what it had. A region covering most of the screen is captured whole.
 void FramePlanner::capture(FramePyramid pyramid, const PixelRegion& region, FrameTarget from) {
-    for (const PixelRect& rect : region) capture(pyramid, rect, from);
-}
-
-void FramePlanner::capture(FramePyramid pyramid, const PixelRect& region, FrameTarget from) {
-    const bool use_region = pixels_area(region) * 100u < static_cast<uint64_t>(target_.w) * target_.h * 75u;
-    // Fills in the part of a target `shift` levels below the scene that covers the region,
-    // grown by `pad` texels of that target; the whole target without a region.
-    const auto set_rect = [&](FramePlanStep& step, uint32_t shift, uint32_t pad) {
+    // Most of the target is as well captured whole.
+    const bool use_region = std::none_of(region.begin(), region.end(), [&](const PixelRect& rect) {
+        return pixels_area(rect) * 100u >= static_cast<uint64_t>(target_.w) * target_.h * 75u;
+    });
+    // Adds `step` for the part of a target `shift` levels below the scene that covers each rectangle of
+    // the region, grown by `pad` texels of that target; for the whole target without a region. One after
+    // the other, so that a renderer can draw them in one pass.
+    const auto add_steps = [&](FramePlanStep step, uint32_t shift, uint32_t pad) {
         const uint32_t w = shift == 0 ? target_.w : level_side(target_.w, shift);
         const uint32_t h = shift == 0 ? target_.h : level_side(target_.h, shift);
-        if (!use_region) {
-            step.x0 = 0;
-            step.y0 = 0;
-            step.x1 = w;
-            step.y1 = h;
-            return;
-        }
         const uint32_t round = (1u << shift) - 1u;
         const auto low = [&](uint32_t v) { return (v >> shift) > pad ? (v >> shift) - pad : 0u; };
-        step.x0 = low(region.x0);
-        step.y0 = low(region.y0);
-        step.x1 = std::min(w, ((region.x1 + round) >> shift) + pad);
-        step.y1 = std::min(h, ((region.y1 + round) >> shift) + pad);
+        for (const PixelRect& rect : region) {
+            step.x0 = use_region ? low(rect.x0) : 0;
+            step.y0 = use_region ? low(rect.y0) : 0;
+            step.x1 = use_region ? std::min(w, ((rect.x1 + round) >> shift) + pad) : w;
+            step.y1 = use_region ? std::min(h, ((rect.y1 + round) >> shift) + pad) : h;
+            steps_.push_back(step);
+            if (!use_region) break;
+        }
     };
     const auto copy = [&](FrameTarget src, uint32_t level, uint32_t pad) {
         FramePlanStep step = make_step(FrameStepKind::CopyToPyramid);
         step.pyramid = static_cast<uint32_t>(pyramid);
         step.src = static_cast<uint32_t>(src);
         step.level = level;
-        set_rect(step, level, pad);
-        steps_.push_back(step);
+        add_steps(step, level, pad);
     };
     const auto blur = [&](FrameStepKind kind, FrameTarget src, FrameTarget dst, float offset, uint32_t shift, uint32_t pad) {
         FramePlanStep step = make_step(kind);
         step.src = static_cast<uint32_t>(src);
         step.dst = static_cast<uint32_t>(dst);
         step.blur_offset = offset;
-        set_rect(step, shift, pad);
-        steps_.push_back(step);
+        step.pyramid = static_cast<uint32_t>(pyramid);
+        add_steps(step, shift, pad);
     };
     static_assert(kBlurOffsetHalf < kBlurDownNarrowFromOffset && kBlurOffsetQuarter >= kBlurDownNarrowFromOffset);
     copy(from, 0, kPadLevel0);
@@ -404,19 +408,13 @@ void FramePlanner::capture(FramePyramid pyramid, const PixelRect& region, FrameT
     const auto widen = [&](FrameTarget eighth, FrameTarget level) {
         if (!wide_blur_) return;
         blur(FrameStepKind::BlurDown, eighth, FrameTarget::Sixteenth, kBlurOffsetSixteenth, 4, kPadSixteenth);
-        steps_.back().pyramid = static_cast<uint32_t>(pyramid);
         blur(FrameStepKind::BlurUp, FrameTarget::Sixteenth, level, kBlurOffsetBlur4, 4, kPadBlur4);
-        steps_.back().pyramid = static_cast<uint32_t>(pyramid);
     };
     if (down_only_pyramid_ && pyramid_levels_are_targets_) {
         // The same three passes, each into the level it is for.
-        const auto into_level = [&](FrameTarget src, FrameTarget dst, float offset, uint32_t shift, uint32_t pad) {
-            blur(FrameStepKind::BlurDown, src, dst, offset, shift, pad);
-            steps_.back().pyramid = static_cast<uint32_t>(pyramid);
-        };
-        into_level(from, FrameTarget::PyramidLevel1, kBlurOffsetHalf, 1, pad_half);
-        into_level(FrameTarget::PyramidLevel1, FrameTarget::PyramidLevel2, kBlurOffsetQuarter, 2, pad_quarter);
-        into_level(FrameTarget::PyramidLevel2, FrameTarget::PyramidLevel3, kBlurOffsetEighth, 3, pad_eighth);
+        blur(FrameStepKind::BlurDown, from, FrameTarget::PyramidLevel1, kBlurOffsetHalf, 1, pad_half);
+        blur(FrameStepKind::BlurDown, FrameTarget::PyramidLevel1, FrameTarget::PyramidLevel2, kBlurOffsetQuarter, 2, pad_quarter);
+        blur(FrameStepKind::BlurDown, FrameTarget::PyramidLevel2, FrameTarget::PyramidLevel3, kBlurOffsetEighth, 3, pad_eighth);
         widen(FrameTarget::PyramidLevel3, FrameTarget::PyramidLevel4);
         return;
     }
@@ -911,7 +909,11 @@ FramePlanner::PixelRect FramePlanner::opaque_part(const GlassScene& scene, const
         if (id >= scene.clips.size()) return {};
         const ClipRect& clip = scene.clips[id];
         if (clip.plane != 0u || clip.rotation != 0.0f) return {};
+        // Where a clip fades, it lets what is behind through.
+        const RectD whole{static_cast<double>(clip.x) + clip.fade_left, static_cast<double>(clip.y) + clip.fade_top,
+                          static_cast<double>(clip.w) - clip.fade_left - clip.fade_right, static_cast<double>(clip.h) - clip.fade_top - clip.fade_bottom};
         cut(rect_of<RectD>(clip), clip.radius, clip.squircle_n);
+        cut(whole, 0.0f, clip.squircle_n);
     }
     if (!(x1 > x0 && y1 > y0)) return {};
     return {static_cast<uint32_t>(x0), static_cast<uint32_t>(y0), static_cast<uint32_t>(x1), static_cast<uint32_t>(y1), true};
@@ -1624,15 +1626,11 @@ bool FramePlanner::redraw_background_in_part(const GlassScene& scene, size_t ove
     }
     const uint32_t reach = capture_reach_px(down_only_pyramid_, wide_blur_);
     const PixelRegion reads = background_read_region(scene, overlay_first);
-    // What of it has to be captured again: where it is stale, or all when not all is held. (The
-    // pyramid still holds the background of the scene planned last, if it held that.)
-    PixelRegion again = reads;
-    if (held_background_ != 0 && held_background_ == content_background_ && held_background_region_.contains(reads)) {
-        PixelRect stale;
-        for (const PixelRect& rect : background_damage_) pixels_add(stale, spread(rect, reach));
-        again = {};
-        for (const PixelRect& rect : reads) add_to(again, pixels_common(stale, rect));
-    }
+    // (The pyramid still holds the background of the scene planned last, if it held that.)
+    PixelRect stale;
+    for (const PixelRect& rect : background_damage_) pixels_add(stale, spread(rect, reach));
+    const bool holds_last = held_background_ != 0 && held_background_ == content_background_;
+    const PixelRegion again = to_capture(reads, holds_last ? held_background_region_ : PixelRegion{}, stale);
     content_damage_.insert(content_damage_.end(), background_damage_.begin(), background_damage_.end());
     if (again.any() && layer_draws(scene, 0, overlay_first, CompositorLayer::Content)) {
         // The capture is taken from the target the content is in: it has to be the background
@@ -1831,17 +1829,9 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
                 if (content_changed) local_capture_ = {};
             } else {
                 backdrop = FramePyramid::Local;
-                if (content_whole || !local_capture_.contains(region)) {
-                    capture(FramePyramid::Local, region, FrameTarget::Content);
-                    local_capture_ = region;
-                } else if (content_changed) {
-                    // Only where it is stale; beyond `region` nothing reads it, and it is no
-                    // longer counted as captured there.
-                    PixelRegion again;
-                    for (const PixelRect& rect : region) add_to(again, pixels_common(stale, rect));
-                    capture(FramePyramid::Local, again, FrameTarget::Content);
-                    local_capture_ = region;
-                }
+                capture(FramePyramid::Local, to_capture(region, content_whole ? PixelRegion{} : local_capture_, stale), FrameTarget::Content);
+                // Beyond `region` nothing reads it, and it is no longer counted as captured there.
+                local_capture_ = region;
             }
 
             if (!composite_whole) {

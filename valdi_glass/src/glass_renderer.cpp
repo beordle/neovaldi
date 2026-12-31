@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -448,14 +449,22 @@ private:
                        RhiTextureHandle src,
                        RhiTextureHandle dst,
                        float offset,
-                       RhiRect roi = {}) {
+                       RhiRect roi = {},
+                       std::span<const FramePlanStep> parts = {}) {
         ++work_.blur_passes;
         enc.begin_render_pass(dst, RhiLoadAction::DontCare, {0.0f, 0.0f, 0.0f, 1.0f}, roi);
         enc.set_pipeline(dev_->get_pipeline(shader_id));
         RhiBlurParams bp{1.0f / static_cast<float>(src.width), 1.0f / static_cast<float>(src.height), offset, 0.0f};
         enc.set_fragment_bytes(0, &bp, sizeof(bp));
         enc.set_fragment_texture(0, src);
-        enc.draw(6);
+        // All of `roi`, or only these parts of it.
+        if (parts.empty()) enc.draw(6);
+        for (const FramePlanStep& part : parts) {
+            const RhiRect rect = rect_of_step(part);
+            if (!rect.valid()) continue;
+            enc.set_scissor(rect.x, rect.y, rect.width, rect.height);
+            enc.draw(6);
+        }
         enc.end_render_pass();
     }
 
@@ -2257,7 +2266,7 @@ private:
                     break;
                 case FrameStepKind::CopyToPyramid: {
                     end_pass();
-                    if (st.level == 0) {
+                    if (st.level == 0 && !(si > 0 && goes_on_with_capture(steps[si - 1], st))) {
                         ++stats.captures;
                         ++work_.captures;
                     }
@@ -2270,13 +2279,23 @@ private:
                     const RhiTextureHandle src = plan_target(st.src, st.pyramid);
                     ensure_smaller_target(static_cast<FrameTarget>(st.dst), px_w, px_h);
                     const RhiTextureHandle dst = plan_target(st.dst, st.pyramid);
-                    RhiRect rect = rect_of_step(st);
+                    const size_t first = si;
+                    FramePlanStep all = st;
+                    while (si + 1 < steps.size() && goes_on_with_pass(st, steps[si + 1])) {
+                        const FramePlanStep& part = steps[++si];
+                        all.x0 = std::min(all.x0, part.x0);
+                        all.y0 = std::min(all.y0, part.y0);
+                        all.x1 = std::max(all.x1, part.x1);
+                        all.y1 = std::max(all.y1, part.y1);
+                    }
+                    RhiRect rect = rect_of_step(all);
                     if (!rect.valid()) break;
                     // The whole target is the pass's default area.
                     if (rect.x == 0 && rect.y == 0 && rect.width >= dst.width && rect.height >= dst.height) rect = {};
                     run_blur_pass(enc,
                                   static_cast<FrameStepKind>(st.kind) == FrameStepKind::BlurDown ? RhiShaderId::BlurDown : RhiShaderId::BlurUp,
-                                  src, dst, st.blur_offset, rect);
+                                  src, dst, st.blur_offset, rect,
+                                  si == first ? std::span<const FramePlanStep>{} : std::span<const FramePlanStep>(&st, si - first + 1));
                     ++stats.blur_passes;
                     break;
                 }

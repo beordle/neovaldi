@@ -16,7 +16,7 @@
 
 namespace valdi_glass {
 
-VALDI_GLASS_ABI_STRUCT(ClipRect, 48);
+VALDI_GLASS_ABI_STRUCT(ClipRect, 64);
 VALDI_GLASS_ABI_MEMBER(ClipRect, x, float, 0);
 VALDI_GLASS_ABI_MEMBER(ClipRect, y, float, 4);
 VALDI_GLASS_ABI_MEMBER(ClipRect, w, float, 8);
@@ -29,6 +29,10 @@ VALDI_GLASS_ABI_MEMBER(ClipRect, corners, uint32_t, 32);
 VALDI_GLASS_ABI_MEMBER(ClipRect, plane, uint32_t, 36);
 VALDI_GLASS_ABI_MEMBER(ClipRect, tilt_x, float, 40);
 VALDI_GLASS_ABI_MEMBER(ClipRect, tilt_y, float, 44);
+VALDI_GLASS_ABI_MEMBER(ClipRect, fade_left, float, 48);
+VALDI_GLASS_ABI_MEMBER(ClipRect, fade_top, float, 52);
+VALDI_GLASS_ABI_MEMBER(ClipRect, fade_right, float, 56);
+VALDI_GLASS_ABI_MEMBER(ClipRect, fade_bottom, float, 60);
 
 VALDI_GLASS_ABI_STRUCT(QuadInstance, 96);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, x, float, 0);

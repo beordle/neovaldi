@@ -339,6 +339,14 @@ struct alignas(16) ClipRect {
     // The sines of the tilt (valdi_glass::Tilt). A link that is its own `plane` clips nothing: the
     // links under it are in the plane, the ones above it are not.
     float tilt_x = 0.0f, tilt_y = 0.0f;
+    // Over how many points inside each side what is drawn comes to be seen whole (ClipFade); 0 cuts hard.
+    float fade_left = 0.0f, fade_top = 0.0f, fade_right = 0.0f, fade_bottom = 0.0f;
+};
+
+// What scrolls out of a clip fades towards these sides of it instead of being cut there.
+struct ClipFade {
+    float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
+    bool any() const { return left > 0.0f || top > 0.0f || right > 0.0f || bottom > 0.0f; }
 };
 
 inline bool is_plane(const std::vector<ClipRect>& clips, uint32_t id) { return id != 0 && clips[id].plane == id; }
@@ -424,8 +432,8 @@ struct GlassScene {
     // that would grow past kMaxClipChainDepth keeps its nearest clips exact and replaces the
     // rest by their bounding rectangle, so far ancestors lose their rounded corners only.
     // `rotation` turns the rectangle about its centre; a turned clip dropped from a full chain is
-    // replaced by the box around it, as a rounded one is.
-    uint32_t push_child_clip(uint32_t parent, Rect r, Corners corners = {}, float squircle_n = 4.0f, float rotation = 0.0f);
+    // replaced by the box around it, as a rounded one is, and so is one with a `fade`.
+    uint32_t push_child_clip(uint32_t parent, Rect r, Corners corners = {}, float squircle_n = 4.0f, float rotation = 0.0f, ClipFade fade = {});
     // A clip nested in nothing but the viewport.
     uint32_t push_clip(Rect r, Corners corners = {}, float squircle_n = 4.0f) {
         return push_child_clip(0, r, corners, squircle_n);
