@@ -4,6 +4,9 @@
 //   const notice = new Notice();
 //   notice.show({ zh, en }, [{ zh, en, run }]);   in the user's language, in place of what it said before. Each button takes it away
 //   notice.hide()
+//   Notice.has(element)      whether it is one of a notice
+//   Notice.first(isBack)     what the Tab key comes to where the app ends, or with `isBack` where it begins: undefined without a notice. The app's own
+//                            keys go round and round in it (page_keyboard.mjs), and the browser's would never leave it
 
 const LOOK = `
   position: fixed; z-index: 1; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -20,6 +23,7 @@ export class Notice {
     this.hide();
     const box = document.createElement('div');
     box.style.cssText = LOOK;
+    box.setAttribute('data-page-notice', '');
     box.lang = isChinese() ? 'zh' : 'en';
     // Read out when it comes, but it interrupts nobody.
     box.setAttribute('role', 'status');
@@ -36,8 +40,9 @@ export class Notice {
       });
       return button;
     }));
-    // Its keys and touches are not the app's.
-    for (const event of ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'keyup', 'wheel']) box.addEventListener(event, (ev) => ev.stopPropagation());
+    // Its keys and touches are not the app's, but for the one that goes on to the app from its last button, or back from its first.
+    const leaves = (ev) => ev.key === 'Tab' && ev.target === [...box.querySelectorAll('button')].at(ev.shiftKey ? 0 : -1);
+    for (const event of ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'keyup', 'wheel']) box.addEventListener(event, (ev) => { if (!leaves(ev)) ev.stopPropagation(); });
     document.body.append(box);
     this._box = box;
   }
@@ -45,4 +50,6 @@ export class Notice {
     this._box?.remove();
     this._box = undefined;
   }
+  static has(element) { return element instanceof Element && element.closest('[data-page-notice]') !== null; }
+  static first(isBack) { return [...document.querySelectorAll('[data-page-notice] button')].at(isBack ? -1 : 0); }
 }
