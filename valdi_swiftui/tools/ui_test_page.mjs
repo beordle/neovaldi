@@ -80,6 +80,10 @@ async function rest() {
   }
 }
 
+const frames = count => page().page.evaluate(async count => {
+  for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
+}, count);
+
 const commands = {
   /** `files` are paths on this computer, which the app finds under the same paths. */
   async launch({ options, files }) {
@@ -98,8 +102,11 @@ const commands = {
   size: async () => ({ w: page().viewport.width, h: page().viewport.height }),
   rest,
   async press({ x, y, seconds }) {
+    // Both ends of a tap are sent at once: a busy computer may take so long to answer the first that it would be a long press.
+    if (seconds === 0) return page().tapAt(x, y);
     await page().press(x, y);
-    await sleep(Math.max(seconds * 1000, 60));
+    // The engine takes no frame for more than a tenth of a second of a hold, however slow it was.
+    await Promise.all([sleep(seconds * 1000), frames(seconds * 10)]);
     await page().release();
   },
   async drag({ x, y, toX, toY, seconds }) {
