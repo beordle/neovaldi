@@ -17,6 +17,7 @@ extension RebuildTests {
                         Annotation(row.name, coordinate: place(row), anchor: .bottom) { Text(verbatim: "at \(row.id)") }.annotationTitles(model.isOpen ? .hidden : .automatic)
                     }
                 }
+                Marker(coordinate: CLLocationCoordinate2D(latitude: 51, longitude: 11)) { Text(verbatim: "place"); Text(verbatim: "below \(model.choice)") }.annotationSubtitles(model.isLarge ? .visible : .automatic)
                 if model.isWide { MapPolyline(coordinates: model.rows.map(place)).stroke(LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom), lineWidth: 1 + model.spacing) }
             }
             .mapStyle(.standard(emphasis: model.isOpen ? .muted : .automatic)).mapControls { if model.isLarge { MapCompass(); MapPitchToggle() }; MapScaleView() }

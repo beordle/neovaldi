@@ -126,6 +126,32 @@ await step('marks and places of the map are chosen by a tap', async () => {
   await pause(500);
   await shot('4 chosen');
 });
+await step('without a finger the map is moved and its marks are chosen too', async () => {
+  await press('All');
+  await pause(1500);
+  const { page } = checks.session;
+  const focus = () => page.evaluate(() => { let at = document.activeElement; while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement; return `${at?.getAttribute('aria-label') ?? at?.textContent ?? ''}`; });
+  const reached = [];
+  const tabTo = async (name) => {
+    for (let turn = 0; turn < 40; turn += 1) {
+      await page.keyboard.press('Tab');
+      await checks.session.draw();
+      reached.push(await focus());
+      if (reached.at(-1).startsWith(name)) return;
+    }
+    throw new Error(`Tab never came to ${name}: ${reached.join(' | ')}`);
+  };
+  await tabTo('Map');
+  let [before, after] = await moved(() => page.keyboard.press('ArrowUp'));
+  same(after.latitude > before.latitude && Math.abs(after.distance - before.distance) < 10, `the arrow led from ${JSON.stringify(before)} to ${JSON.stringify(after)}`);
+  [before, after] = await moved(() => page.keyboard.press('+'));
+  same(Math.abs(before.distance / after.distance - 2) < 0.05, `${before.distance} m became ${after.distance} m`);
+  await press('All');
+  await pause(1500);
+  await tabTo('Harbor');
+  await page.keyboard.press('Enter');
+  await shows('Chosen: Harbor');
+});
 await step('the user is shown when they ask for it', async () => {
   await checks.session.page.context().setGeolocation({ latitude: 52.5185, longitude: 13.402, accuracy: 30 });
   await moved(() => press('My Location'), 90000);

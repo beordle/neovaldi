@@ -364,7 +364,7 @@ extension SystemModules {
             let steps = window.page.asked("map.shapes").last!.values["steps"] as! [[String: Any]]
             #expect(steps.map { $0["above"] as! String } == ["roads", "roads", "names"] && steps[0]["fill"] != nil && steps[1]["line"] != nil)
             let dashed = steps[2]["line"] as! [String: Any], shape = (dashed["shapes"] as! [[String: Any]])[0]
-            #expect(dashed["dash"] as! [Double] == [2, 1] && shape["width"] as? Double == 4 && near(((shape["points"] as! [[[Double]]])[0][0])[1], berlin.latitude))
+            #expect(dashed["dash"] as! [Double] == [2, 1] && shape["width"] as? Double == 4 && dashed["width"] as? Double == 4 && near(((shape["points"] as! [[[Double]]])[0][0])[1], berlin.latitude))
             let circle = ((steps[0]["fill"] as! [String: Any])["shapes"] as! [[String: Any]])[0]["points"] as! [[[Double]]]
             for point in circle[0] { #expect(near(MKMapPoint(CLLocationCoordinate2D(latitude: point[1], longitude: point[0])).distance(to: MKMapPoint(berlin)), 300, 2)) }
         }
