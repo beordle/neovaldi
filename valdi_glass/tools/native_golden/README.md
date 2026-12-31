@@ -43,7 +43,7 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngpm --plann
 
 - 记录文件是 `golden_desktop_planned.txt` / `golden_mobile_planned.txt`。每帧多一行 `executed`：渲染器实际执行的计划的步骤数、绘制数、截取数、模糊通道数、新建的距离场数、在场景目标上开的渲染通道数、背景是重画还是沿用。
 - 计划路径上六条 `finding` 全部是 `not-observed`，68 条 `retained-vs-fresh` 全部是 `identical`（`--planned` 不带保留层，每帧整帧重画；背景沿用和距离场槽位是仅有的跨帧状态）。
-- Android 档的计划带 `FramePlanInputs::down_only_pyramid` 和 `pyramid_levels_are_targets`：一次截取是 1 次拷贝加 3 个降采样通道（留边 22/9/2），通道的目标就是金字塔的第 1–3 级（`PyramidLevel1..3`），计划里不再有逐级拷贝；桌面档是 5 个通道加 4 次拷贝。
+- Android 档的计划带 `FramePlanInputs::down_only_pyramid` 和 `pyramid_levels_are_targets`：一次截取是 1 次拷贝加 3 个降采样通道（留边 22/9/2），通道的目标就是金字塔的第 1–3 级（`PyramidLevel1..3`），计划里不再有逐级拷贝；桌面档也只降采样（`glass_renderer.cpp` 里固定打开，免得第 1、2 级里混进更糊的内容），3 个通道加 4 次拷贝。
 - 执行端声明能力、计划决定用不用：`simple_quad_pipeline`（Quad 步骤带 `QuadVariant`）、`quarter_res_wallpaper`（`DrawBatchQuarterRes` 步骤取代 `ClearScene` 加一次绘制，所以桌面档每个有壁纸的帧少一步）。屏外的批次不在计划里（`y_*` 场景）。
 
 ### 默认路径与计划路径逐帧的差（`old_vs_planned_*.txt`）
@@ -138,7 +138,8 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngrm --retai
 
 ## 限制
 
-- 哈希只对同一个 SwiftShader 和同一版 naga 有效。换机器后先 `--write-golden` 到别处，再比 `finding` 和 `retained-vs-fresh` 行；这两类行不该随机器变。同一台机器上重复运行逐位相同。
+- CI 每次用 `tools/ci/glass_native_golden.sh` 核对两个档的 `*_retained.txt`；有意改了画面就在同一个提交里重录它和 `*_planned.txt`。旧路径的 `golden_desktop.txt`、`golden_mobile.txt`、`old_vs_planned_*`、`work_*` 还是 2026-12-26 的，CI 不查，本文里引用它们的数字也是那时的。
+- 哈希只对同一个 SwiftShader 和同一版 naga 有效。Chromium（SwiftShader）由 `valdi_glass/package.json` 里 Playwright 的版本钉住，naga 由工作流钉住；这两样相同，换一台机器哈希也相同。换机器后先 `--write-golden` 到别处，再比 `finding` 和 `retained-vs-fresh` 行；这两类行不该随机器变。同一台机器上重复运行逐位相同。
 - 没有文字光栅化。「字形」是程序里画的掩码（横条、几道竖线、圆环、十字），经 `TextAtlas::insert_r8_glyph` 放进图集，和 Android、Wasm 宿主走的是同一个入口。
 - `rhi_vulkan.cpp` 在非 Apple 平台写出的其实是 `<路径>.ppm`（没有 PNG 编码器）；本工具读回它，自己写 PNG 并删掉 `.ppm`。
 - 场景是手写的合成场景，不是展馆页面。要展馆的十个状态，需要把图层树场景构建器接进来。
