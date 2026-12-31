@@ -146,10 +146,11 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where 
     private unowned let node: _ViewNode
     private let view: UIView
     private let size: (ProposedViewSize) -> CGSize?
-    private let dispatcher = _TouchDispatcher()
+    private let dispatcher = _TouchDispatcher(), place = GeometryPlace()
     init(_ node: _ViewNode, _ view: UIView, size: @escaping (ProposedViewSize) -> CGSize?) {
         (self.node, self.view, self.size) = (node, view, size)
         super.init(node.graph)
+        view._windowPlace = { [place] in MainActor.assumeIsolated { place.frame(in: .global).origin } }
         view._onChange = { [weak graph = node.graph] in
             graph?.invalidateLayout()
             graph?.backend.requestUpdate()
@@ -168,6 +169,7 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V> where 
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         if view.frame.size != frame.size { view.frame = CGRect(origin: .zero, size: frame.size) }
         view.layoutIfNeeded()
+        place.move(to: frame, pass)
         show(view, frame, &pass, handlers: ["onTouch": { [weak self] event in
             guard let self else { return }
             let phase: _Touches.Phase = switch event.state { case 0: .began; case 2: .ended; default: .changed }
