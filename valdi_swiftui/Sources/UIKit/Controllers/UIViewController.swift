@@ -59,8 +59,13 @@ import CoreGraphics
 
     /// Takes away what it was presented in. Set by what shows it.
     public var _dismiss: (() -> Void)?
-    /// What the controller, or one that it is in, was presented in goes away; nothing happens where it was not.
+    /// What this one presents goes away, or what it, or one that it is in, was presented in; nothing happens where it was not.
     open func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
+        if presentedViewController != nil {
+            _presented.end()
+            completion?()
+            return
+        }
         guard let _dismiss else {
             parent?.dismiss(animated: flag, completion: completion)
             return
@@ -68,6 +73,16 @@ import CoreGraphics
         _dismiss()
         completion?()
     }
+
+    // What is over it: see Presenting.swift.
+    public private(set) final lazy var _presented = _Presented(self)
+    open var modalPresentationStyle = UIModalPresentationStyle.automatic
+    open var modalTransitionStyle = UIModalTransitionStyle.coverVertical
+    /// Whether only the app puts it away.
+    open var isModalInPresentation = false { didSet { _presented.changes += 1 } }
+    final var presentation: UIPresentationController?
+    /// The one that stands for what it is in; set while it is presented.
+    public final weak var _presenter: UIViewController?
 
     private var isShown = false
     /// Its view came to the screen or went, and with it those of its children.

@@ -2,7 +2,7 @@
 //
 //   choose({ accept, multiple, id, startIn }) -> paths    the user chooses files, which become the app's to read; none if they change their mind
 //   handOver({ path, shares }) -> isGiven    gives the user a file of the app's; false if they change their mind
-//   shareText({ title, text, url })          opens the system's share sheet for a text, a link or both; fails where there is none
+//   shareText({ title, text, url })          -> isGiven    opens the system's share sheet for a text, a link or both; fails where there is none
 //   move({ paths, id, startIn }) -> isMoved  the user chooses where files of the app's go; false if they change their mind. A browser that does not let a page
 //                                            save where they choose, or not so long after a touch, gives them as downloads
 //   takeIn(files) -> paths                   the same as `choose` for files that came another way
@@ -53,7 +53,11 @@ export class FileExchange {
   async shareText({ title, text, url }) {
     const shared = Object.fromEntries(Object.entries({ title, text, url }).filter(([, said]) => said));
     if (!navigator.canShare?.(shared)) throw new DOMException('This browser has no share sheet', 'NotSupportedError');
-    try { await navigator.share(shared); } catch (error) { if (error.name !== 'AbortError') throw error; }
+    try { await navigator.share(shared); } catch (error) {
+      if (error.name !== 'AbortError') throw error;
+      return false;
+    }
+    return true;
   }
 
   async move({ paths, id, startIn }) {

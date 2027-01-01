@@ -2,7 +2,7 @@
 //   node --test valdi_glass/tools/page_viewport_test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { renderedDensity } from '../web/page_viewport.mjs';
+import { covered, renderedDensity } from '../web/page_viewport.mjs';
 
 const DENSITIES = [0.25, 0.333, 0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.2, 2.625, 3];
 const near = (a, b) => Math.abs(a - b) < 1e-3;
@@ -38,4 +38,14 @@ test('a large page is drawn no larger than a device can, and stays on whole pixe
       if (density >= 1) assert.ok(near(dpr, density * perScreenPixel), `${width} at ${density}`);
     }
   }
+});
+
+test('an app hears of the keyboard each time that it changes', async () => {
+  const stop = new AbortController(), told = [];
+  const changes = covered.changes({}, { signal: stop.signal, tell: (values) => told.push(values) });
+  for (const height of [0, 300, 300, 260, 0]) covered._tell(height);
+  stop.abort();
+  await changes;
+  covered._tell(200);
+  assert.deepEqual(told, [{ height: 300 }, { height: 260 }, { height: 0 }]);
 });

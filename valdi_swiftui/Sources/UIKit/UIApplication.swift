@@ -28,13 +28,16 @@ import RunLoops
     public nonisolated static let didEnterBackgroundNotification = NSNotification.Name("UIApplicationDidEnterBackgroundNotification")
     public nonisolated static let willEnterForegroundNotification = NSNotification.Name("UIApplicationWillEnterForegroundNotification")
 
+    /// Where an app sends the user to change what they let it do. On a page that is in the browser's own menu, which no page can open: `open(_:)` says that it cannot.
+    public nonisolated static let openSettingsURLString = "app-settings:"
+
     open weak var delegate: (any UIApplicationDelegate)?
     open private(set) var applicationState = State.active
 
     /// Shows a URL outside of the app. Set by what has the screen.
     public var _open: ((URL) -> Void)?
     /// Whether anything can show it is only known once it was tried.
-    open func canOpenURL(_ url: URL) -> Bool { _open != nil && url.scheme != nil }
+    open func canOpenURL(_ url: URL) -> Bool { _open != nil && url.scheme != nil && url.scheme != "app-settings" }
     open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:], completionHandler completion: (@MainActor @Sendable (Bool) -> Void)? = nil) {
         let canOpen = canOpenURL(url)
         if canOpen { _open?(url) }
@@ -59,12 +62,16 @@ import RunLoops
     private var badge = 0
 
     private func post(_ name: NSNotification.Name) { NotificationCenter.default.post(name: name, object: self) }
+    private let keyboard = KeyboardTeller()
     public func _launch() {
+        keyboard.listen()
         applicationState = .inactive
         _ = delegate?.application(self, willFinishLaunchingWithOptions: nil)
         _ = delegate?.application(self, didFinishLaunchingWithOptions: nil)
         post(Self.didFinishLaunchingNotification)
+        connectScene()
         applicationState = .active
+        sceneBecomes(UIScene.didActivateNotification) { $0.sceneDidBecomeActive($1) }
         delegate?.applicationDidBecomeActive(self)
         post(Self.didBecomeActiveNotification)
     }
@@ -73,15 +80,19 @@ import RunLoops
         guard isActive != (applicationState == .active) else { return }
         if isActive {
             applicationState = .inactive
+            sceneBecomes(UIScene.willEnterForegroundNotification) { $0.sceneWillEnterForeground($1) }
             delegate?.applicationWillEnterForeground(self)
             post(Self.willEnterForegroundNotification)
             applicationState = .active
+            sceneBecomes(UIScene.didActivateNotification) { $0.sceneDidBecomeActive($1) }
             delegate?.applicationDidBecomeActive(self)
             post(Self.didBecomeActiveNotification)
         } else {
+            sceneBecomes(UIScene.willDeactivateNotification) { $0.sceneWillResignActive($1) }
             delegate?.applicationWillResignActive(self)
             post(Self.willResignActiveNotification)
             applicationState = .background
+            sceneBecomes(UIScene.didEnterBackgroundNotification) { $0.sceneDidEnterBackground($1) }
             delegate?.applicationDidEnterBackground(self)
             post(Self.didEnterBackgroundNotification)
         }
@@ -96,6 +107,8 @@ import RunLoops
     func applicationWillResignActive(_ application: UIApplication)
     func applicationDidEnterBackground(_ application: UIApplication)
     func applicationWillEnterForeground(_ application: UIApplication)
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration
+    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool
 }
 extension UIApplicationDelegate {
     public func application(_ application: UIApplication, willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { true }
@@ -104,6 +117,10 @@ extension UIApplicationDelegate {
     public func applicationWillResignActive(_ application: UIApplication) {}
     public func applicationDidEnterBackground(_ application: UIApplication) {}
     public func applicationWillEnterForeground(_ application: UIApplication) {}
+    public func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        connectingSceneSession.configuration
+    }
+    public func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool { false }
 }
 
 /// Makes an object of a class that is only known when the app runs. Swift lets only a `required` initializer be called so, which no app writes in its

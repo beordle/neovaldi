@@ -1,3 +1,4 @@
+import FoundationAdditions
 import Foundation
 import HostServices
 import UniformTypeIdentifiers
@@ -39,7 +40,7 @@ private func handOver(_ thing: Any, _ target: Any?, _ selector: Selector?, _ con
                 if let error { print("It was not saved: \(error.localizedDescription)") }
                 return
             }
-            selector.call(target, [thing, error, context])
+            _ = selector._call(target, [thing, error, context])
         }
         // Never before this returns.
         guard let file = write(folder) else {

@@ -47,6 +47,7 @@ import { Sound } from './page_sound.mjs';
 import { Speech } from './page_speech.mjs';
 import { readersTimeZone, timeZoneFile, timeZoneNames } from './page_time_zones.mjs';
 import { Videos } from './page_video.mjs';
+import { covered } from './page_viewport.mjs';
 import { Words } from './page_words.mjs';
 
 const utf8 = new TextEncoder();
@@ -292,7 +293,7 @@ export async function loadNativeApp({ mod, rhi }, url, { files: list = '', exten
     const said = values === undefined || values === null ? '' : JSON.stringify(values);
     give(said, (at, size) => give(content ?? '', (from, length) => app.swiftui_service_answer(call, kind, at, size, from, length, picture, ...pictures.size(picture))));
   }, pictures, {
-    camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), edges: new Edges(), files: exchange, fonts: new Fonts(), identity: new Identity(name),
+    camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), edges: new Edges(), files: exchange, fonts: new Fonts(), identity: new Identity(name), keyboard: covered,
     location: new Locations(motions), map: new Maps(pictures, map), motion: new Motion(motions), notifications: new Notifications(files, sound), photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
     player: new Players(files, pictures, sound), recorder: new Recorders(files, access), site: new Site(), sound, speech: new Speech(sound), video: new Videos(pictures), words: new Words(),
   });

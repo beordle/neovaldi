@@ -210,7 +210,12 @@ struct TypedText: View {
                 node.view.isEditing(false)
                 node.graph.invalidate(node)
             },
-            "onChange": { [unowned node] event in if let text = event.string("text") { node.view.type(text) } },
+            "onChange": { [unowned node] event in
+                guard let text = event.string("text") else { return }
+                node.view.type(text)
+                // What the app did not take goes out of the field again.
+                node.graph.invalidate(node)
+            },
         ]
         if !isWrapped {
             handlers["onReturn"] = { [unowned node] _ in

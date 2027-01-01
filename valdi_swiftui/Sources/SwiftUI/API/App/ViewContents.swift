@@ -70,6 +70,14 @@ import UIKit
         (values.truncationMode, values.multilineTextAlignment) = (.tail, .leading)
         // Left is left in a `UIView`, whichever way the language goes.
         values.layoutDirection = .leftToRight
+        func aligned(_ alignment: NSTextAlignment) -> TextAlignment {
+            switch alignment {
+            case .center: .center
+            case .left: .leading
+            case .right: .trailing
+            case .natural, .justified: isRightToLeft ? .trailing : .leading
+            }
+        }
         switch contents {
         case .writing(let writing):
             values.lineLimit = writing.lines > 0 ? writing.lines : nil
@@ -82,16 +90,13 @@ import UIKit
             }
             // Only a single line gives way so.
             if writing.lines == 1 { (values.minimumScaleFactor, values.allowsTightening) = (writing.leastScale, writing.tightens) }
-            values.multilineTextAlignment = switch writing.alignment {
-            case .center: .center
-            case .left: .leading
-            case .right: .trailing
-            case .natural, .justified: isRightToLeft ? .trailing : .leading
-            }
+            values.multilineTextAlignment = aligned(writing.alignment)
             values.fillsLines = writing.isInParagraphs
         case .picture(let showing):
             values.font = .system(size: 17)
             if showing.image.renderingMode != .alwaysOriginal { values.foreground = AnyShapeStyle(Color(uiColor: showing.tint)) }
+        case .typing(let typing): values.multilineTextAlignment = aligned(typing.alignment)
+        case .reading(_, let isSelectable, _, let alignment): (values.isTextSelectable, values.multilineTextAlignment) = (isSelectable, aligned(alignment))
         }
         return values
     }
@@ -145,9 +150,68 @@ extension _ViewContents {
         switch self {
         case .writing(let writing): AnyView(writing.view(isRightToLeft: isRightToLeft))
         case .picture(let showing): AnyView(showing.view)
+        case .typing(let typing): AnyView(TypingView(typing: typing))
+        case .reading(let text, _, let scrolls, let alignment): AnyView(ReadingView(text: _Writing(text: text, alignment: alignment, breakMode: .byWordWrapping, lines: 0).view(isRightToLeft: isRightToLeft), scrolls: scrolls))
         }
     }
 }
+
+// MARK: Typing
+
+private struct ReadingView<Page: View>: View {
+    let text: Page, scrolls: Bool
+    @Environment(\.multilineTextAlignment) private var alignment
+    var body: some View {
+        let page = text.frame(maxWidth: .infinity, alignment: alignment == .center ? .top : alignment == .trailing ? .topTrailing : .topLeading)
+        if scrolls { ScrollView { page } } else { page }
+    }
+}
+/// The field of a `UITextField` or a `UITextView`, which says what it holds and hears what is typed.
+private struct TypingView: View {
+    let typing: _Typing
+    @FocusState private var isFocused: Bool
+    /// Where the caret is, as the user put it.
+    @State private var place: TextSelection?
+    var body: some View {
+        let owner = typing.owner, text = typing.text
+        let selected = Binding<TextSelection?> {
+            typing.selection.map { TextSelection($0.location, $0.location + $0.length, in: text) } ?? place
+        } set: { new in
+            place = new
+            if let range = new?.range(in: text) { owner?._selected(NSRange(location: Int(range[0]), length: Int(range[1] - range[0]))) }
+        }
+        TypedText(kind: typing.kind == .page ? .page : typing.kind == .secret ? .secret : .line, placeholder: typing.placeholder, name: typing.placeholder, value: text,
+                  type: { owner?._typed(typing.capitals == .allCharacters ? $0.uppercased() : $0) }, selected: selected.wrappedValue, select: { selected.wrappedValue = $0 }, submit: { owner?._returned() })
+            .font(Font(typing.font)).foregroundStyle(Color(uiColor: typing.color)).tint(Color(uiColor: typing.tint)).disabled(!typing.isEnabled).modifier(typing.traits)
+            .focused($isFocused).onChange(of: typing.isFocused, initial: true) { if isFocused != typing.isFocused { isFocused = typing.isFocused } }
+            .onChange(of: isFocused) {
+                owner?._focused(isFocused)
+                // The app may have refused.
+                if let typing = (owner as? UIView).flatMap({ ($0 as? UITextField)?._typing ?? ($0 as? UITextView)?._typing }), typing.isFocused != isFocused { isFocused = typing.isFocused }
+            }
+            .frame(maxHeight: .infinity)
+    }
+}
+struct TypingTraits: ViewModifier {
+    let typing: _Typing
+    func body(content: Content) -> some View {
+        content.keyboardType(typing.keyboard).textContentType(typing.content).autocapitalization(typing.capitals).autocorrectionDisabled(!typing.corrects).submitLabel(label)
+    }
+    private var label: SubmitLabel {
+        switch typing.returns {
+        case .default, .emergencyCall: .return
+        case .go: .go
+        case .google, .yahoo, .search: .search
+        case .join: .join
+        case .next: .next
+        case .route: .route
+        case .send: .send
+        case .done: .done
+        case .continue: .continue
+        }
+    }
+}
+extension _Typing { var traits: TypingTraits { TypingTraits(typing: self) } }
 
 // MARK: Writing
 

@@ -4,10 +4,6 @@ import CoreGraphics
 public enum UISemanticContentAttribute: Int, Sendable { case unspecified, playback, spatial, forceLeftToRight, forceRightToLeft }
 public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, rightToLeft }
 
-@preconcurrency @MainActor open class UIResponder: NSObject {
-    nonisolated public override init() {}
-}
-
 /// A view that a `UIViewRepresentable` brings in. It takes touches and shows its color, its subviews, and
 /// what a subclass draws into a picture of its own.
 @preconcurrency @MainActor open class UIView: UIResponder {

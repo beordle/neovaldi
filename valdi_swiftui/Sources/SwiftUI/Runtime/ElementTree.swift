@@ -88,6 +88,8 @@ import Foundation
         return Set(now.keys).union(told.keys).sorted().filter { now[$0] != told[$0] }.map { ($0, now[$0]) }
     }
 
+    /// The user typed: that is what the engine has in the field, whatever it was given last.
+    func typed(_ text: String, in element: UInt32) { if live[element]?.attributes["value"] != nil { live[element]!.attributes["value"] = .string(text) } }
     func handler(_ element: UInt32, _ name: String) -> Element.Handler? { handlers[element]?[name] }
 
     private struct Change { let id: UInt32, name: String, old, value: AttributeValue?, transaction: Transaction? }

@@ -4,7 +4,10 @@ import SwiftUI
 
 /// What the system shows for UIKit, made of SwiftUI and the modules that have the camera and the photos.
 @MainActor public enum SystemScreens {
-    public static func install() { UIImagePickerController._system = ImagePicker.self }
+    public static func install() {
+        UIImagePickerController._system = ImagePicker.self
+        UIActivityViewController._makeScreen = ActivityScreen.make
+    }
 }
 
 @MainActor @Observable private final class ImagePicker: _ImagePickerSystem {

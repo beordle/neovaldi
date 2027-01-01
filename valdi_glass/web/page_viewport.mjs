@@ -108,6 +108,26 @@ export function createViewport(canvas, safeAreaProbe) {
   return viewport;
 }
 
+/** How much of the page the keyboard on the screen covers, for an app that asks: the service "keyboard" of page_services.mjs. */
+class CoveredByKeyboard extends EventTarget {
+  #height = 0;
+
+  _tell(height) {
+    if (height === this.#height) return;
+    this.#height = height;
+    this.dispatchEvent(new Event('change'));
+  }
+
+  /** changes({}, call)    tells `{ height }` in points each time that it comes, goes or changes */
+  changes(values, call) {
+    return new Promise((ended) => {
+      this.addEventListener('change', () => call.tell({ height: this.#height }), { signal: call.signal });
+      call.signal.addEventListener('abort', ended);
+    });
+  }
+}
+export const covered = new CoveredByKeyboard();
+
 /** Tells the engine whether the system is set to show less motion, now and whenever that changes. */
 export function followReducedMotion(mod) {
   const query = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -147,6 +167,7 @@ export function followViewport(mod, viewport) {
         (visible ? Math.max(0, viewport.h - visible.offsetTop - visible.height) : 0);
     }
     mod._neovaldi_set_keyboard_inset(Math.round(inset));
+    covered._tell(Math.round(inset));
   };
   window.visualViewport?.addEventListener('resize', applyKeyboard);
   window.visualViewport?.addEventListener('scroll', applyKeyboard);

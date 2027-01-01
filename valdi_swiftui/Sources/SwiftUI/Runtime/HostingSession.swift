@@ -30,7 +30,7 @@ import Foundation
         graph = ViewGraph(backend: backend, now: now)
         graph.coveredBottom = coveredBottom
         rootElement = graph.makeElementID()
-        makeRoot = { root().modifier(PageScope()) }
+        makeRoot = { root().modifier(PresentedControllers(presenter: UIApplication.shared.keyWindow!.rootViewController!)).modifier(PageScope()) }
         (shownSizeClass, shownVerticalClass, wasTall) = (sizeClass, verticalSizeClass, isTall)
         tellScreen()
         UIDisplay._width = { [weak backend] text, font in backend?.measureText(text, font: Font(font).attribute, maxWidth: nil, maxLines: 1, letterSpacing: 0).size.width }
@@ -87,7 +87,10 @@ import Foundation
     }
 
     /// Hands a URL that the app was opened with to its `onOpenURL`.
-    public func open(_ url: URL) { openedURLs.open(url) }
+    public func open(_ url: URL) {
+        openedURLs.open(url)
+        UIApplication.shared._opened(url)
+    }
 
     /// A phone's width is compact, as is a narrow window's. Of the phones that lie on their side only the largest are wide, those from 414 points across.
     private var sizeClass: UserInterfaceSizeClass { size.width < 600 || size.height < 414 ? .compact : .regular }
@@ -353,6 +356,7 @@ import Foundation
             if event.state == 2 { drags[element] = nil }
         }
         if name == "onTap", event.fields["absoluteX"] != nil { graph.lastTouch = (element, event.place) }
+        if name == "onChange", let text = event.string("text") { tree.typed(text, in: element) }
         if name == "onHoverChange" { hover(element, event) } else { tree.handler(element, name)?(event) }
         StoredEntry.refreshAll()
     }

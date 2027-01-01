@@ -51,6 +51,10 @@ import CoreGraphics
 @preconcurrency @MainActor open class UIScene: UIResponder {
     public enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
     nonisolated override init() { super.init() }
+    open var session: UISceneSession { .only }
+    open weak var delegate: (any UISceneDelegate)?
+    /// The one that was made for the app, which nobody else keeps.
+    var made: (any UISceneDelegate)?
     open var activationState: ActivationState {
         switch UIApplication.shared.applicationState {
         case .active: .foregroundActive
@@ -76,6 +80,8 @@ import CoreGraphics
     open var isKeyWindow: Bool { true }
     /// What the system's own things, such as the bar of a phone, take of each side.
     open override var safeAreaInsets: UIEdgeInsets { UIScreen.main.safeArea }
+    /// Stands for the app's own views, which are SwiftUI's, so that another controller can be presented from it.
+    open private(set) lazy var rootViewController: UIViewController? = UIViewController()
     /// Ends the typing in whatever field there is. Set by what has the keyboard.
     public static var _endEditing: () -> Void = {}
     @discardableResult open override func endEditing(_ force: Bool) -> Bool {
@@ -84,7 +90,7 @@ import CoreGraphics
     }
 }
 extension UIApplication {
-    private static let scene = UIWindowScene()
+    static let scene = UIWindowScene()
     public var connectedScenes: Set<UIScene> { [Self.scene] }
     public var windows: [UIWindow] { Self.scene.windows }
     public var keyWindow: UIWindow? { Self.scene.keyWindow }

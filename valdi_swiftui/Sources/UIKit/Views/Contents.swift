@@ -2,7 +2,9 @@ import CoreGraphics
 
 /// What a view of the system shows that is drawn as SwiftUI draws it: writing, and pictures.
 public enum _ViewContents: Equatable {
-    case writing(_Writing), picture(_Showing)
+    case writing(_Writing), picture(_Showing), typing(_Typing)
+    /// A page to read.
+    case reading(NSAttributedString, isSelectable: Bool, scrolls: Bool, alignment: NSTextAlignment)
 }
 /// How large the contents of a view are in some room, and where the baselines of its first and its last line are, from the top.
 public struct _ContentsSize {
@@ -30,4 +32,9 @@ public struct _Writing: Equatable {
     public var isEnabled = true, shadow: Shadow?
     /// Whether its fonts grow with the size that the user has chosen while it is shown.
     public var growsWithUser = false
+    init(text: NSAttributedString, alignment: NSTextAlignment, breakMode: NSLineBreakMode, lines: Int, leastScale: CGFloat, adjustment: UIBaselineAdjustment, tightens: Bool, isEnabled: Bool, shadow: Shadow?, growsWithUser: Bool) {
+        (self.text, self.alignment, self.breakMode, self.lines) = (text, alignment, breakMode, lines)
+        (self.leastScale, self.adjustment, self.tightens, self.isEnabled, self.shadow, self.growsWithUser) = (leastScale, adjustment, tightens, isEnabled, shadow, growsWithUser)
+    }
+    public init(text: NSAttributedString, alignment: NSTextAlignment, breakMode: NSLineBreakMode, lines: Int) { (self.text, self.alignment, self.breakMode, self.lines) = (text, alignment, breakMode, lines) }
 }

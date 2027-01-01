@@ -312,8 +312,10 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V>, Hosts
                 host.render(contents, place.offsetBy(dx: -view.bounds.minX, dy: -view.bounds.minY), in: node, isRightToLeft: view.effectiveUserInterfaceLayoutDirection == .rightToLeft, &inside, clipID: elementID("cut \(id)"))
                 shown[id] = host.hosted
             }
-            // It may be scrolled.
-            for child in view.subviews { show(child, child.frame.offsetBy(dx: -view.bounds.minX, dy: -view.bounds.minY), &inside, &shown) }
+            if let scroll = view as? UIScrollView, !(view is UITextView) { showScrolled(scroll, frame.size, &inside, &shown) } else {
+                // An app may move its bounds itself.
+                for child in view.subviews { show(child, child.frame.offsetBy(dx: -view.bounds.minX, dy: -view.bounds.minY), &inside, &shown) }
+            }
             if let effect = view._effect as? UIGlassContainerEffect {
                 let flow = view._host as? GlassFlow ?? GlassFlow()
                 view._host = flow
@@ -322,6 +324,53 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V>, Hosts
             }
         }
         describe(view, &pass)
+    }
+
+    /// What was asked of the engine last, by the view: it is asked once for each wish.
+    private var wishes: [ObjectIdentifier: Int] = [:]
+    /// What a scroll view shows, in the engine's own scroller, which one axis moves: one that goes to the sides as well stands in one that goes up and down.
+    private func showScrolled(_ view: UIScrollView, _ size: CGSize, _ pass: inout RenderPass, _ shown: inout [ObjectIdentifier: HostedView]) {
+        let id = ObjectIdentifier(view), inset = view.contentInset, room = CGRect(origin: .zero, size: size)
+        let whole = CGSize(width: max(view.contentSize.width + inset.left + inset.right, size.width), height: max(view.contentSize.height + inset.top + inset.bottom, size.height))
+        let isWide = whole.width > size.width + 0.5 || view.alwaysBounceHorizontal, isTall = whole.height > size.height + 0.5 || view.alwaysBounceVertical || !isWide
+        let wish = view._wish.flatMap { wishes[id] == $0.number ? nil : $0 }, wanted = view._wish?.offset
+        if let wish {
+            wishes[id] = wish.number
+            if wish.isAnimated { view._wasSent() }
+        }
+        func attributes(isVertical: Bool) -> [String: AttributeValue] {
+            var all: [String: AttributeValue] = ["horizontal": .bool(!isVertical), "accessibilityCategory": .string("scroll"), "scrollEnabled": .bool(view.isScrollEnabled), "bounces": .bool(view.bounces),
+                                                 "showsVerticalScrollIndicator": .bool(view.showsVerticalScrollIndicator), "showsHorizontalScrollIndicator": .bool(view.showsHorizontalScrollIndicator)]
+            if view.isPagingEnabled { all["pagingEnabled"] = .bool(true) }
+            if view.keyboardDismissMode != .none { all["dismissKeyboardOnDrag"] = .bool(true) }
+            if isVertical, view.alwaysBounceVertical { all["bouncesVerticalWithSmallContent"] = .bool(true) }
+            if !isVertical, view.alwaysBounceHorizontal { all["bouncesHorizontalWithSmallContent"] = .bool(true) }
+            if let wanted {
+                all[isVertical ? "contentOffsetY" : "contentOffsetX"] = .number(Double(isVertical ? wanted.y + inset.top : wanted.x + inset.left))
+                all["contentOffsetAnimated"] = .bool(view._wish?.isAnimated == true)
+            }
+            return all
+        }
+        func handlers(isVertical: Bool) -> [String: Element.Handler] {
+            ["onScroll": { [weak view] event in
+                guard let view else { return }
+                let at = event.location
+                view._scrolled(to: isVertical ? CGPoint(x: isWide ? view.contentOffset.x : at.x - inset.left, y: at.y - inset.top) : CGPoint(x: at.x - inset.left, y: isTall ? view.contentOffset.y : at.y - inset.top))
+            }, "onDragStart": { [weak view] _ in view?._dragBegan() },
+             "onDragEnd": { [weak view] in view?._dragEnded(velocity: CGPoint(x: $0.number("velocityX"), y: $0.number("velocityY"))) },
+             "onScrollEnd": { [weak view] _ in view?._rested() }]
+        }
+        func document(_ pass: inout RenderPass) {
+            pass.add(elementID("document \(id)"), "view", CGRect(origin: .zero, size: whole), isRightToLeft: false) { inside in
+                for child in view.subviews { show(child, child.frame.offsetBy(dx: inset.left, dy: inset.top), &inside, &shown) }
+            }
+            pass.elements[pass.elements.count - 1].attributes["position"] = .string("relative")
+        }
+        guard isWide, isTall else { return pass.add(elementID("scroll \(id)"), "scroll", room, attributes(isVertical: isTall), handlers: handlers(isVertical: isTall)) { document(&$0) } }
+        pass.add(elementID("scroll \(id)"), "scroll", room, attributes(isVertical: true), handlers: handlers(isVertical: true)) { outer in
+            outer.add(elementID("sideways \(id)"), "scroll", CGRect(x: 0, y: 0, width: size.width, height: whole.height), attributes(isVertical: false), handlers: handlers(isVertical: false)) { document(&$0) }
+            outer.elements[outer.elements.count - 1].attributes["position"] = .string("relative")
+        }
     }
 
     /// What an effect puts under what is in its view.

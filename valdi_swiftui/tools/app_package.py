@@ -64,6 +64,40 @@ def as_on_ios(text):
     return CONDITION.sub(lambda line: re.sub(r"\b(?:os|platform)\(\s*iOS\s*\)", IS_IOS, line[0]), text)
 
 
+# What may hold words that mean nothing: comments and texts. And what counts here: which type the place is in, and what needs Objective-C.
+WORDS = re.compile(r'''//[^\n]*|/\*.*?\*/|#*"""(?:\\.|.)*?"""\#*|"(?:\\.|[^"\\\n])*"|(?P<type>\b(?:class|struct|enum|actor|extension)\s+(?!(?:func|var|let|subscript|override|final)\b)(?P<name>[A-Z_]\w*(?:\.\w+)*))|[{}]|(?P<mark>@(?:objcMembers|objc(?:\([^)]*\))?))(?!\w)|\#selector\(''', re.S)
+
+
+def without_objective_c(text):
+    """The source with what it says to Objective-C said in Swift: `@objc` goes, and `#selector(tapped(_:))` becomes `Selector(Screen.tapped(_:))`, which holds the
+    method itself. Each line stays where it was."""
+    if "#selector(" not in text and "@objc" not in text:
+        return text
+    made, at, around, coming = [], 0, [], None
+    for word in WORDS.finditer(text):
+        found = word[0]
+        if word["type"]:
+            coming = word["name"]
+        elif found == "{":
+            around.append(coming)
+            coming = None
+        elif found == "}":
+            if around:
+                around.pop()
+        elif word["mark"]:
+            made += [text[at:word.start()], " " * len(found)]
+            at = word.end()
+        elif found == "#selector(":
+            made += [text[at:word.start()], "Selector("]
+            at = word.end()
+            method = re.match(r"(\s*)(?:(?:self|Self)\.)?(?=\w+\s*[()])", text[at:])
+            owner = next((name for name in reversed(around) if name), None)
+            if method and owner:
+                made.append(method[1] + owner + ".")
+                at += method.end()
+    return "".join(made) + text[at:]
+
+
 def fill(folder, contents):
     """Links the contents into a folder and takes out what is no longer there; what stays keeps its time, so it is not built again."""
     for old in [path for path in folder.rglob("*") if path.is_symlink()] if folder.exists() else []:
@@ -90,8 +124,9 @@ def make(module, folders):
     changed = {}
     for name, path in sources.items():
         text = path.read_text(encoding="utf-8")
-        if as_on_ios(text) != text:
-            changed[name] = as_on_ios(text)
+        said = without_objective_c(as_on_ios(text))
+        if said != text:
+            changed[name] = said
     for old in place.glob("*.swift"):
         if old.is_symlink() == (old.name in changed) or old.name not in sources and old.name not in MADE:
             old.unlink()
