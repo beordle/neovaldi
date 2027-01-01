@@ -201,7 +201,7 @@ private struct MovableTab: ViewModifier {
     let id: String?
     func body(content: Content) -> some View { if let id { content.draggable(MovedTab(id: id)) } else { content } }
 }
-private struct TabWords: ViewModifier {
+struct TabWords: ViewModifier {
     let entry: _TabEntry
     func body(content: Content) -> some View {
         content.accessibilityLabel(entry.name ?? "", isEnabled: entry.name != nil).accessibilityValue(entry.said ?? "", isEnabled: entry.said != nil)

@@ -102,12 +102,13 @@ private struct TabLabelStyle: LabelStyle {
         changed?()
     }
 }
-@MainActor final class TabBarHolder { lazy var bar = TabBarState(); var before: AnyHashable?; nonisolated init() {} }
+@MainActor final class TabBarHolder { lazy var bar = TabBarState(); lazy var more = MoreLink(); var before: AnyHashable?; nonisolated init() {} }
 
 struct TabStack<Content: View>: ContainerView {
     let selected: AnyHashable?
     let select: (AnyHashable) -> Void
     let bar: TabBarState
+    let more: MoreLink
     /// Where the tabs can stand in a sidebar.
     let sidebar: TabSidebarEdge?
     let content: Content
@@ -124,6 +125,13 @@ struct TabStack<Content: View>: ContainerView {
     private var hadSidebar = false
     /// The page that searched last had a field where the bar is, and the tab that was left for it.
     private var fieldTakesBar = false, last: AnyHashable?
+    /// The tab that stands for those without a place in the bar, the pages of those, and whether their list shows instead of the one that is chosen.
+    private lazy var more = TabItemItem(TabItemModifier(entry: _TabEntry(label: EmptyView())), LayoutItem(graph), node)
+    private let morePages = SideView()
+    private var isAtList = false
+    /// The one that is chosen, to know when that is another; and which of the list was open when the user left it for a tab of the bar.
+    private var known: AnyHashable?, leftOpen: AnyHashable?
+    private lazy var row = TabRowScroll()
     init(_ node: ContainerNode<TabStack<Content>>) {
         self.node = node
         super.init(node.graph)
@@ -134,7 +142,7 @@ struct TabStack<Content: View>: ContainerView {
         }
     }
     private lazy var container = LayoutContainer(graph)
-    override func unmount() { accessory.unmount(); sidebar.unmount(); sidebarButton.unmount() }
+    override func unmount() { accessory.unmount(); sidebar.unmount(); sidebarButton.unmount(); more.unmount(); morePages.unmount() }
     private var all: [LayoutItem] { node.content.items }
     private func key(_ item: LayoutItem) -> AnyHashable { PagesView<Content>.key(item) }
     private var chosen: LayoutItem? { all.first { key($0) == node.view.selected } ?? all.first { $0.tabTraits.entry.isThere } ?? all.first }
@@ -188,19 +196,30 @@ struct TabStack<Content: View>: ContainerView {
     private func showPage(_ chosen: LayoutItem, _ frame: CGRect, under covered: CGFloat, _ edge: TabSidebarEdge?, _ arrangement: TabArrangement, _ isEditing: Bool, _ pass: inout RenderPass) {
         let hasBar = edge?.isShown != true || isEditing
         let items: [LayoutItem] = if edge == nil { all.filter { $0.tabTraits.entry.isThere } } else { arrangement.bar.compactMap { tab in all.first { key($0) == tab.id } } }
-        let pages = node.content.pieces.flat
-        node.note(pages.map(\.node), shown: pages.filter { $0.item === chosen }.map(\.node))
-        let look = chosen.barTraits.looks[.tab]
         var environment = node.environment
+        let isAbove = environment.horizontalSizeClass == .regular
+        let search = isAbove ? nil : items.first { $0.tabTraits.entry.role == .prominent } ?? items.first { $0.tabTraits.isSearch }, listed = items.filter { $0 !== search }
+        var tabs = listed, others: [LayoutItem] = []
+        if !isAbove { (tabs, others) = parted(listed, search == nil ? TabRow.places : TabRow.places - 1, frame.width - 2 * margin - (search == nil ? 0 : height + gap), environment) }
+        // Another choice shows its page.
+        if known != key(chosen) { (known, isAtList) = (key(chosen), false) }
+        let isInMore = others.contains { $0 === chosen }, showsList = isAtList && !others.isEmpty, page = isInMore || showsList ? showMore(others, chosen, isInMore: isInMore, showsList, environment) : chosen
+        // Made anew when it comes back, so that it does not move on from where it was.
+        if page === chosen { morePages.unmount() }
+        if isInMore, !showsList { leftOpen = key(chosen) } else if !isAbove, !others.contains(where: { key($0) == leftOpen }) { leftOpen = nil }
+        node.view.more.back = isInMore && chosen.barTraits.isStack ? { [weak self] in self?.showList() } : nil
+        let pages = node.content.pieces.flat
+        node.note(pages.map(\.node), shown: showsList ? [] : pages.filter { $0.item === chosen }.map(\.node))
+        let traits = showsList ? BarTraits() : chosen.barTraits, look = traits.looks[.tab]
         environment.colorScheme = look?.colorScheme ?? environment.colorScheme
-        let isAbove = environment.horizontalSizeClass == .regular, searches = !isAbove && chosen.tabTraits.isSearch
+        let searches = page === chosen && !isAbove && chosen.tabTraits.isSearch
         // From the edge of what can be seen of the window: the bar lies partly beside the safe area.
         let window = pass.safeArea?.outer ?? frame, end = isAbove ? max(window.minY, frame.minY - margin / 2) : max(window.maxY - graph.coveredBottom, frame.maxY) - margin
         let extra = environment.tabAccessory == nil ? 0 : small + gap
         func show(_ takesBar: Bool) -> CGFloat {
-            let taken = takesBar || !hasBar || chosen.barTraits.hidesTabBar == true && !isEditing ? 0 : isAbove ? height + margin / 2 : max(frame.maxY - end + height, 0), low = taken == 0 && hasBar ? 0 : extra
+            let taken = takesBar || !hasBar || traits.hidesTabBar == true && !isEditing ? 0 : isAbove ? height + margin / 2 : max(frame.maxY - end + height, 0), low = taken == 0 && hasBar ? 0 : extra
             let room = CGRect(x: frame.minX, y: frame.minY + (isAbove ? taken : 0), width: frame.width, height: max(frame.height - taken - low, 0))
-            let offered = ProposedViewSize(room.size), size = chosen.measure(offered), around = pass.safeArea
+            let offered = ProposedViewSize(room.size), size = page.measure(offered), around = pass.safeArea
             container.size = room.size
             // The bar floats: a page's background goes on behind it.
             var blurs = around?.blurs ?? [.top: 0]
@@ -210,7 +229,7 @@ struct TabStack<Content: View>: ContainerView {
             blurs[.bottom] = isPainted && !isAbove ? nil : blurs[.bottom].map { $0 + frame.maxY - room.maxY }
             pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame, blurs: blurs)
             graph.hasLowSearch = false
-            chosen.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
+            page.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
             pass.safeArea = around
             return taken
         }
@@ -225,7 +244,7 @@ struct TabStack<Content: View>: ContainerView {
         guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { return }
         if searches, fieldTakesBar {
             guard !graph.isEditingText, let back = items.first(where: { key($0) == last && $0 !== chosen }) ?? items.first(where: { $0 !== chosen }) else { return }
-            return circle(back, CGRect(x: frame.minX + 16, y: frame.maxY - 48, width: 44, height: 44), .icon, glass, environment, &pass) { [unowned self] in choose(key(back)) }
+            return circle(back, CGRect(x: frame.minX + 16, y: frame.maxY - 48, width: 44, height: 44), .icon, glass, environment, &pass) { [unowned self] in choose(back) }
         }
         if !searches { last = key(chosen) }
         guard taken > 0 else { return showAccessory(isAbove && !hasBar ? environment : nil, frame, glass, &pass) }
@@ -236,7 +255,8 @@ struct TabStack<Content: View>: ContainerView {
             draw(Path(CGRect(origin: .zero, size: place.size)), _ResolvedStyle(paint: paint), place, &pass, purpose: "bar")
         }
 
-        let search = isAbove ? nil : items.first { $0.tabTraits.entry.role == .prominent } ?? items.first { $0.tabTraits.isSearch }, tabs = items.filter { $0 !== search }, isSmall = node.view.bar.isSmall && !isAbove && node.view.bar.direction != 0
+        // What shows is in the bar, or behind the tab that stands for the others.
+        let current = page === chosen ? chosen : more, isSmall = node.view.bar.isSmall && !isAbove && node.view.bar.direction != 0
         let line = isAbove ? frame.minY + margin / 4 + height / 2 : end - (isSmall ? small : height) / 2
         // What brings the sidebar stands at the beginning of the line, where there can be one: in a wide window. The tabs have the rest of the line.
         let toggle = edge?.isShown == false ? CGRect(x: frame.minX + margin / 2, y: line - BarGroup.height / 2, width: BarGroup.height, height: BarGroup.height) : nil
@@ -244,16 +264,16 @@ struct TabStack<Content: View>: ContainerView {
         if let search {
             let side = isSmall ? small : height
             right -= side
-            circle(search, CGRect(x: right, y: line - side / 2, width: side, height: side), search === chosen ? .chosenIcon : .icon, glass, environment, &pass) { [unowned self] in choose(key(search)) }
+            circle(search, CGRect(x: right, y: line - side / 2, width: side, height: side), search === current ? .chosenIcon : .icon, glass, environment, &pass) { [unowned self] in choose(search) }
             right -= gap
         }
         if isSmall {
-            circle(chosen === search ? tabs.first ?? chosen : chosen, CGRect(x: left, y: line - small / 2, width: small, height: small), .chosenIcon, glass, environment, &pass) { [unowned self] in node.view.bar.set(false) }
+            circle(current === search ? tabs.first ?? current : current, CGRect(x: left, y: line - small / 2, width: small, height: small), .chosenIcon, glass, environment, &pass) { [unowned self] in node.view.bar.set(false) }
             left += small + gap
         } else if !tabs.isEmpty {
-            let width = min(each * CGFloat(tabs.count), max(right - left, 0))
+            let widths = widths(tabs, environment, isEditing), room = TabRow.bar(widths, each: each, ends: 2 * (inset + reach), room: max(right - left, 0))
             // In the middle, or as near to it as there is room.
-            drawBar(tabs, chosen, CGRect(x: search == nil ? min(max(frame.midX - width / 2, left), right - width) : left, y: line - height / 2, width: width, height: height), glass, environment, isEditing, &pass)
+            drawBar(tabs, current, widths, CGRect(x: search == nil ? min(max(frame.midX - room / 2, left), right - room) : left, y: line - height / 2, width: room, height: height), scrolls: isAbove, glass, environment, isEditing, &pass)
         }
         if let toggle {
             let scheme = environment.colorScheme
@@ -274,8 +294,43 @@ struct TabStack<Content: View>: ContainerView {
         }
     }
     private func choose(_ value: AnyHashable) {
-        guard value != chosen.map(key) else { return }
-        withAnimation(.snappy(duration: 0.3)) { node.view.select(value) }
+        let wasAtList = isAtList
+        isAtList = false
+        if value != chosen.map(key) { withAnimation(.snappy(duration: 0.3)) { node.view.select(value) } } else if wasAtList { graph.moveLayout(.push) }
+    }
+    private func choose(_ item: LayoutItem) {
+        guard item === more else { return choose(key(item)) }
+        // Back to where the user was among them, and from there to the list.
+        if let leftOpen, leftOpen != chosen.map(key) { choose(leftOpen) } else { showList() }
+    }
+
+    // MARK: Tabs without a place in the bar
+
+    /// The app's choice stays as it is: it has no name for the list.
+    private func showList() {
+        guard !isAtList else { return }
+        (isAtList, leftOpen) = (true, nil)
+        graph.moveLayout(.push)
+    }
+    /// How wide each has to be for all of its title to show.
+    private func widths(_ items: [LayoutItem], _ environment: EnvironmentValues, _ isEditing: Bool = false) -> [CGFloat] {
+        items.map { item in
+            let label = item.tabTraits.label?(item === chosen ? .chosen : .usual, environment.colorScheme, isEditing ? move(item) : nil)
+            return max((label?.measure(ProposedViewSize(width: nil, height: height)).width ?? 0) + TabRow.between, TabRow.least)
+        }
+    }
+    /// Those in the bar, the last of which stands for the rest where not all have a place.
+    private func parted(_ items: [LayoutItem], _ places: Int, _ room: CGFloat, _ environment: EnvironmentValues) -> ([LayoutItem], [LayoutItem]) {
+        more.modifier.entry = _TabEntry(label: Label(environment.locale.identifier.hasPrefix("zh") ? "更多" : "More", systemImage: "ellipsis"))
+        let widths = widths(items, environment), count = TabRow.count(widths, more: items.count > 1 ? self.widths([more], environment)[0] : 0, places: places, room: room - 2 * (inset + reach))
+        return count == items.count ? (items, []) : (items[..<count] + [more], Array(items[count...]))
+    }
+    private func showMore(_ others: [LayoutItem], _ chosen: LayoutItem, isInMore: Bool, _ showsList: Bool, _ environment: EnvironmentValues) -> LayoutItem {
+        var token = others.flatMap { [AnyHashable($0.tabTraits.stamp), key($0)] }
+        token += [AnyHashable(key(chosen)), AnyHashable(showsList)]
+        let view = MoreTabs(tabs: others.map(tab), open: showsList || !isInMore ? nil : key(chosen), select: { [weak self] in self?.choose($0) }, back: { [weak self] in self?.showList() },
+                            page: { [weak self] in self?.chosen }, sized: { [weak self] in self?.container.size = $0 })
+        return morePages.item(view.environment(\.isInTabs, true).environment(\.tabBarPlacement, .bottomBar).environment(\.tabSidebar, TabSidebarSettings()).environment(\.tabAccessory, nil), .center, node, token: token)
     }
     /// What a tab does and tells, wherever it is drawn; and its label in the middle of `size`, with its badge.
     private func show(_ item: LayoutItem, _ look: TabTraits.Look, _ purpose: String, _ elementClass: String, _ place: CGRect, _ around: [String: AttributeValue], _ environment: EnvironmentValues, isEditing: Bool = false, _ pass: inout RenderPass, act: @escaping () -> Void) {
@@ -307,21 +362,99 @@ struct TabStack<Content: View>: ContainerView {
     private func circle(_ item: LayoutItem, _ place: CGRect, _ look: TabTraits.Look, _ glass: GlassPaint, _ environment: EnvironmentValues, _ pass: inout RenderPass, act: @escaping () -> Void) {
         show(item, look, "tab pane", "LiquidGlassView", place, glass.attributes.merging(["borderRadius": .number(Double(place.height / 2)), "squircleN": .number(2)]) { $1 }, environment, &pass, act: act)
     }
-    private func drawBar(_ items: [LayoutItem], _ chosen: LayoutItem, _ bar: CGRect, _ glass: GlassPaint, _ environment: EnvironmentValues, _ isEditing: Bool, _ pass: inout RenderPass) {
-        let one = (bar.width - 2 * (inset + reach)) / CGFloat(items.count)
-        pass.add(elementID("tabs"), "LiquidGlassView", bar, glass.attributes.merging(["borderRadius": .number(Double(height / 2)), "squircleN": .number(4), "accessibilityCategory": .string("tab-list")]) { a, _ in a },
-                 // What lies between the tabs is the bar's, not the page's behind it.
-                 handlers: ["onTap": { _ in }]) { inside in
-            if let index = items.firstIndex(where: { $0 === chosen }) {
-                inside.add(elementID("thumb"), "view", CGRect(x: inset + CGFloat(index) * one, y: inset, width: one + 2 * reach, height: height - 2 * inset), [
+    private func drawBar(_ items: [LayoutItem], _ chosen: LayoutItem, _ needed: [CGFloat], _ bar: CGRect, scrolls: Bool, _ glass: GlassPaint, _ environment: EnvironmentValues, _ isEditing: Bool, _ pass: inout RenderPass) {
+        let start = inset + reach, widths = TabRow.widths(needed, room: bar.width - 2 * start, scrolls: scrolls)
+        var x = start
+        let places = widths.map { width in
+            defer { x += width }
+            return CGRect(x: x, y: 0, width: width, height: height)
+        }
+        let length = x + start, index = items.firstIndex { $0 === chosen }
+        func draw(_ inside: inout RenderPass) {
+            if let index {
+                inside.add(elementID("thumb"), "view", CGRect(x: places[index].minX - reach, y: inset, width: places[index].width + 2 * reach, height: height - 2 * inset), [
                     "background": .string(Color.tabThumb.resolved(in: environment).css), "borderRadius": .number(Double(height / 2 - inset)), "squircleN": .number(4), "touchEnabled": .bool(false),
                 ])
             }
-            for (index, item) in items.enumerated() {
-                let value = key(item), place = CGRect(x: inset + reach + CGFloat(index) * one, y: 0, width: one, height: height)
-                show(item, item === chosen ? .chosen : .usual, "tab", "view", place, [:], environment, isEditing: isEditing, &inside) { [unowned self] in choose(value) }
+            for (item, place) in zip(items, places) {
+                show(item, item === chosen ? .chosen : .usual, "tab", "view", place, [:], environment, isEditing: isEditing && item !== more, &inside) { [unowned self] in choose(item) }
             }
         }
+        pass.add(elementID("tabs"), "LiquidGlassView", bar, glass.attributes.merging(["borderRadius": .number(Double(height / 2)), "squircleN": .number(4), "accessibilityCategory": .string("tab-list")]) { a, _ in a },
+                 // What lies between the tabs is the bar's, not the page's behind it.
+                 handlers: ["onTap": { _ in }]) { inside in
+            guard length > bar.width + 0.5 else {
+                row.rest()
+                return draw(&inside)
+            }
+            // The chosen one is as near to the middle as it can be, so that one sees what is beside it.
+            let goal = min(max((index.map { places[$0].midX } ?? 0) - bar.width / 2, 0), length - bar.width)
+            row.draw(CGRect(origin: .zero, size: bar.size), length, goal: goal, chosen: index.map { key(items[$0]) }, ids: (elementID("tab scroll"), elementID("tab row")), &inside, draw)
+        }
+    }
+}
+
+/// How the tabs of a bar share it. Each has room for its title, and as far as there is more, all have the same.
+enum TabRow {
+    /// A bar at the bottom has no more, as Apple says of it: with six tabs or more, the last of five stands for those that are not there. And fewer where the titles of these are too long.
+    static let places = 5
+    /// What a finger needs, and the room between two titles.
+    static let least: CGFloat = 44, between: CGFloat = 8
+    /// How long the bar is, where there is that much room.
+    static func bar(_ needed: [CGFloat], each: CGFloat, ends: CGFloat, room: CGFloat) -> CGFloat {
+        let usual = each - ends / CGFloat(needed.count)
+        return min(needed.reduce(ends) { $0 + max($1, usual) }, room)
+    }
+    static func widths(_ needed: [CGFloat], room: CGFloat, scrolls: Bool) -> [CGFloat] {
+        let all = needed.reduce(0, +)
+        // One title may be longer than a whole window is wide.
+        guard all < room else { return scrolls ? needed : needed.map { $0 * room / all } }
+        var left = room, level: CGFloat = 0
+        for (index, width) in needed.sorted(by: >).enumerated() {
+            level = left / CGFloat(needed.count - index)
+            if width <= level { break }
+            left -= width
+        }
+        return needed.map { max($0, level) }
+    }
+    /// How many have a place beside the one that stands for the others, or all of them.
+    static func count(_ needed: [CGFloat], more: CGFloat, places: Int, room: CGFloat) -> Int {
+        guard needed.count > 1, needed.count > places || needed.reduce(0, +) > room else { return needed.count }
+        var count = min(needed.count, places) - 1
+        while count > 1, needed[..<count].reduce(more, +) > room { count -= 1 }
+        return count
+    }
+}
+/// Tabs that are longer than their bar. The engine scrolls them.
+@MainActor private final class TabRowScroll {
+    private let places = ScrollPlaces()
+    private var isMirrored = false
+    private var offset: CGFloat = 0 { didSet { places.moved.width += isMirrored ? offset - oldValue : oldValue - offset } }
+    /// Where the engine was sent last, and for which tab, and whether the user has moved it since.
+    private var sent: (to: CGFloat, chosen: AnyHashable?)?, isMoved = false, isNudged = false
+    func rest() { (sent, isMoved, isNudged, offset) = (nil, false, false, 0) }
+    func draw(_ frame: CGRect, _ length: CGFloat, goal: CGFloat, chosen: AnyHashable?, ids: (scroll: UInt32, row: UInt32), _ pass: inout RenderPass, _ draw: (inout RenderPass) -> Void) {
+        isMirrored = pass.window.isMirrored
+        var attributes: [String: AttributeValue] = ["horizontal": .bool(true), "showsHorizontalScrollIndicator": .bool(false), "fadingEdgeLength": .number(28)]
+        if sent == nil || sent!.to != goal || sent!.chosen != chosen {
+            // The engine takes a place that it was sent to before for no change: a hundredth of a point makes it another.
+            if isMoved, let sent, abs(sent.to - goal) < 0.5 { isNudged.toggle() }
+            if sent != nil, pass.transaction.animation != nil { attributes["contentOffsetAnimated"] = .bool(true) }
+            (sent, isMoved, offset) = ((goal, chosen), false, goal)
+        }
+        attributes["contentOffsetX"] = .number(Double(goal + (isNudged ? 0.01 : 0)))
+        places.visible = CGRect(x: offset, y: 0, width: frame.width, height: frame.height)
+        (places.seen, places.axes, places.place) = (places.visible, .horizontal, pass.place(of: frame))
+        var flow = pass.within(CGPoint(x: frame.minX - offset, y: frame.minY))
+        flow.safeArea = nil
+        flow.scrolls.append(places)
+        flow.add(ids.row, "view", CGRect(x: 0, y: 0, width: length, height: frame.height), children: draw)
+        flow.elements[0].attributes["position"] = .string("relative")
+        pass.add(ids.scroll, "scroll", frame, attributes, handlers: ["onScroll": { [weak self] event in
+            guard let self, let sent else { return }
+            offset = event.location.x
+            if abs(offset - sent.to) >= 1 { isMoved = true }
+        }]) { $0.elements = flow.elements }
     }
 }
 

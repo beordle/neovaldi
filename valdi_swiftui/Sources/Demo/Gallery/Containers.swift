@@ -4,13 +4,13 @@ import SwiftUI
 struct ContainersGallery: View {
     enum Page: String, CaseIterable, Identifiable {
         case navigation = "导航", columns = "分栏", list = "列表", styles = "列表样式", tree = "层级列表", index = "索引", scrolling = "滚动", sheets = "面板"
-        case dialogs = "对话框与菜单", inspector = "检查器", toolbar = "工具栏", tabs = "标签栏", sidebar = "标签的边栏", tools = "自己排列的工具栏", zoom = "放大", pages = "翻页", search = "搜索", table = "表格"
+        case dialogs = "对话框与菜单", inspector = "检查器", toolbar = "工具栏", tabs = "标签栏", sidebar = "标签的边栏", manyTabs = "很多标签", tools = "自己排列的工具栏", zoom = "放大", pages = "翻页", search = "搜索", table = "表格"
         var id: Self { self }
         var symbol: String {
             switch self {
             case .navigation: "arrow.right"; case .columns: "sidebar.trailing"; case .list: "list.bullet"; case .styles: "paintpalette"; case .tree: "folder"; case .index: "text.alignleft"
             case .scrolling: "arrow.up.arrow.down"; case .sheets: "square.stack.3d.up"; case .dialogs: "bubble.left"; case .inspector: "info"; case .toolbar: "slider.horizontal.3"
-            case .tabs: "square.grid.2x2"; case .sidebar: "sidebar.left"; case .tools: "pencil"; case .zoom: "arrow.up.left.and.arrow.down.right"; case .pages: "doc.on.doc"; case .search: "magnifyingglass"; case .table: "square.grid.3x3"
+            case .tabs: "square.grid.2x2"; case .sidebar: "sidebar.left"; case .manyTabs: "ellipsis"; case .tools: "pencil"; case .zoom: "arrow.up.left.and.arrow.down.right"; case .pages: "doc.on.doc"; case .search: "magnifyingglass"; case .table: "square.grid.3x3"
             }
         }
     }
@@ -19,7 +19,7 @@ struct ContainersGallery: View {
         NavigationStack {
             List(Page.allCases) { page in
                 // These have a stack or a bar of their own, so they fill the window.
-                if [.columns, .inspector, .tabs, .sidebar, .tools, .zoom, .search].contains(page) { Button { shown = page } label: { Label(page.rawValue, systemImage: page.symbol) }.buttonStyle(.plain) } else {
+                if [.columns, .inspector, .tabs, .sidebar, .manyTabs, .tools, .zoom, .search].contains(page) { Button { shown = page } label: { Label(page.rawValue, systemImage: page.symbol) }.buttonStyle(.plain) } else {
                     NavigationLink(value: page) { Label(page.rawValue, systemImage: page.symbol) }
                 }
             }
@@ -42,6 +42,7 @@ struct ContainersGallery: View {
         case .toolbar: ToolbarPage()
         case .tabs: TabsPage()
         case .sidebar: SidebarPage()
+        case .manyTabs: ManyTabsPage()
         case .tools: ToolsPage()
         case .zoom: ZoomPage()
         case .pages: PagesPage()
@@ -381,6 +382,24 @@ private struct ToolsPage: View {
     }
 }
 /// In a wide window the tabs stand in a sidebar too, where the user puts them in order.
+/// More tabs than there is room for: a bar at the bottom has the others in a list, and one at the top scrolls.
+private struct ManyTabsPage: View {
+    private static let places = [("Overview", "house"), ("Collections", "square.grid.2x2"), ("Photographs", "photo"), ("Recently Added", "clock"), ("Documents", "doc"), ("Favorites", "star"), ("Messages", "bubble.left"), ("Settings", "gearshape")]
+    @State private var tab = "Overview"
+    var body: some View {
+        TabView(selection: $tab) {
+            ForEach(Self.places, id: \.0) { name, symbol in
+                Tab(name, systemImage: symbol, value: name) {
+                    NavigationStack {
+                        List(1..<4) { NavigationLink("\(name) \($0)", value: $0) }
+                            .navigationTitle(name).navigationDestination(for: Int.self) { Text("\(name) \($0)").font(.title).navigationTitle("\($0)") }.toolbar { CloseButton() }
+                    }
+                }
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+    }
+}
 private struct SidebarPage: View {
     @State private var tab = "首页"
     @AppStorage("gallery.tabs") private var customization: TabViewCustomization

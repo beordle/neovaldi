@@ -137,7 +137,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         (values.listSelection, values.selectionMenu, values.editMode, values.scroll, values.refresh) = (nil, nil, nil, ScrollSettings(), nil)
         // A menu is one of the controls of its page: a link in it opens where one beside it would.
         if case .menu = presentation.kind {} else { (values.stack, values.columnLink) = (nil, nil) }
-        (values.outerBack, values.sidebarToggle, values.isPresented) = (nil, nil, true)
+        (values.outerBack, values.moreLink, values.sidebarToggle, values.isPresented) = (nil, nil, nil, true)
         switch presentation.kind {
         // It has the room of a phone, however wide the window is.
         case .sheet, .popover: (values.isInSheet, values.horizontalSizeClass) = (true, .compact)

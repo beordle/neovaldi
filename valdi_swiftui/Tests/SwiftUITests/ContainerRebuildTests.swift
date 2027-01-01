@@ -267,7 +267,7 @@ import Testing
             case 0, 1: model.placement = [.sidebar, .tabBar].randomElement(using: &random)!
             case 2: model.chosen = [-1, 0, 1, 2, 3, 107, 108].randomElement(using: &random)!
             case 3: model.names.shuffle(using: &random)
-            case 4: if model.names.isEmpty { model.names = ["a", "b", "c"] } else { model.names.removeLast() }
+            case 4: if model.names.isEmpty { model.names = [["a", "b", "c"], ["a", "b", "c", "d with a longer name", "e as well"]].randomElement(using: &random)! } else { model.names.removeLast() }
             case 5: model.hidden.formSymmetricDifference([Int.random(in: 1...2, using: &random)])
             case 6: model.badge = Int.random(in: 0..<3, using: &random)
             case 7: model.hasHeader.toggle(); model.hasBottom.toggle()
@@ -280,7 +280,7 @@ import Testing
             case 14: model.isEditor.toggle()
             case 15: model.tools = Int.random(in: 0..<9, using: &random)
             case 16: model.store.set([#"{"order":[],"isShown":{}}"#, #"{"order":["tool 3","tool 0"],"isShown":{"tool 1":true,"tool 3":false}}"#].randomElement(using: &random)!, forKey: "toolbar home")
-            default: model.size = [CGSize(width: 1180, height: 820), CGSize(width: 820, height: 1180), CGSize(width: 390, height: 844)].randomElement(using: &random)!
+            default: model.size = [CGSize(width: 1180, height: 820), CGSize(width: 820, height: 1180), CGSize(width: 390, height: 844), CGSize(width: 320, height: 568), CGSize(width: 610, height: 900)].randomElement(using: &random)!
             }
         }
         let screen = Screen(model.size, safeArea: edges) { Tabs(model: model) }
