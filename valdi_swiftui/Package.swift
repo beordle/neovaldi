@@ -48,7 +48,7 @@ let package = Package(
                                                  .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // What Apple's Foundation has and the open one has not: texts looked up in the app's languages, Markdown, and objects that can be observed.
-        .target(name: "FoundationAdditions", dependencies: ["Combine", .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi])), .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)], linkerSettings: [.linkedLibrary("_FoundationICU", .when(platforms: [.linux, .wasi, .android]))]),
+        .target(name: "FoundationAdditions", dependencies: ["Combine", "FoundationMacros", .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi])), .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)], linkerSettings: [.linkedLibrary("_FoundationICU", .when(platforms: [.linux, .wasi, .android]))]),
         // Kinds of files by their identifiers, for systems that have no such module.
         .target(name: "UniformTypeIdentifiers"),
         // What is told of a chart to those who do not see it.
@@ -72,8 +72,11 @@ let package = Package(
         .target(name: "CoreText", dependencies: ["CoreGraphics", "HostServices", "UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Scenes of nodes in three dimensions.
         .target(name: "SceneKit", dependencies: ["UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        // Runs in the compiler: `@Entry`, `#Preview` and `@Previewable`.
-        .macro(name: "SwiftUIMacros", swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Run in the compiler: `@Entry`, `#Preview`, `@Model`. Foundation's `#Predicate` and `#Expression` take the place of those of the open Foundation, which
+        // refuse what Apple's can do with texts.
+        .target(name: "MacroSupport", swiftSettings: [.swiftLanguageMode(.v5)]),
+        .macro(name: "FoundationMacros", dependencies: ["MacroSupport"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .macro(name: "SwiftUIMacros", dependencies: ["MacroSupport"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // SwiftUI's declarations with a runtime behind them. Knows of the engine only as an `ElementBackend`.
         .target(name: "SwiftUI", dependencies: ["Accessibility", "FoundationAdditions", "Combine", "HostServices", "Spatial", "Symbols", "UIKit", "UniformTypeIdentifiers", "CoreTransferable", "SwiftUIMacros",
                                                 .product(name: "FoundationNetworking", package: "web_system", condition: .when(platforms: [.wasi]))],

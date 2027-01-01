@@ -1,3 +1,5 @@
+import MacroSupport
+
 /// A declaration of a variable among the members of a type, as far as a macro has to know it.
 struct StoredVariable {
     /// Its attributes and modifiers as they are written.
