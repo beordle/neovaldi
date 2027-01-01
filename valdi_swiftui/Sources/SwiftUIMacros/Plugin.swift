@@ -1,8 +1,8 @@
 import Foundation
 
-/// The macros of SwiftUI, as the compiler runs them: a program that is asked in JSON for the source text a macro
+/// The macros of SwiftUI and SwiftData, as the compiler runs them: a program that is asked in JSON for the source text a macro
 /// stands for, each message behind its length in eight bytes. It works on that text itself, so that the package
-/// does not have every app compile a whole parser of Swift for three small macros.
+/// does not have every app compile a whole parser of Swift for a few small macros.
 @main enum Plugin {
     static func main() throws {
         while let head = read(8) {
@@ -34,6 +34,12 @@ import Foundation
             let text = switch name {
             case "EntryMacro":
                 try expandEntry(source("declSyntax"), role: request["macroRole"] as? String ?? "", around: (request["lexicalContext"] as? [[String: Any]] ?? []).first?["source"] as? String ?? "")
+            case "ModelMacro":
+                request["macroRole"] as? String == "extension" ? expandModelConformance(source("extendedTypeSyntax"))
+                    : try expandModel(source(request["macroRole"] as? String == "memberAttribute" ? "parentDeclSyntax" : "declSyntax"), member: source("declSyntax"), role: request["macroRole"] as? String ?? "")
+            case "PersistedPropertyMacro": try expandPersistedProperty(source("declSyntax"), role: request["macroRole"] as? String ?? "")
+            case "QueryMacro": try expandQuery(source("declSyntax"), attribute: source("attributeSyntax"), role: request["macroRole"] as? String ?? "")
+            case "ModelActorMacro": try expandModelActor(source("declSyntax"), role: request["macroRole"] as? String ?? "", type: source("extendedTypeSyntax"))
             // A preview shows in an editor only, and in the app there is nothing of it. The compiler has checked it by now.
             default: ""
             }

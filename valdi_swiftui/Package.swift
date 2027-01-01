@@ -34,6 +34,7 @@ let package = Package(
         .library(name: "UserNotifications", targets: ["UserNotifications"]),
         .library(name: "StoreKit", targets: ["StoreKit"]),
         .library(name: "SafariServices", targets: ["SafariServices"]),
+        .library(name: "SwiftData", targets: ["SwiftData"]),
         .library(name: "NeoValdiHost", targets: ["NeoValdiHost"]),
         .library(name: "XCUITest", targets: ["XCUITest"]),
     ],
@@ -79,6 +80,8 @@ let package = Package(
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Charts of marks with scales, axes and a legend, made of SwiftUI's shapes, texts and layouts.
         .target(name: "Charts", dependencies: ["SceneKit", "Spatial", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Models that are kept, and the queries of views for them.
+        .target(name: "SwiftData", dependencies: ["SwiftUI", "SwiftUIMacros", .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The user's photos, which they give to an app one by one.
         .target(name: "Photos", dependencies: ["HostServices"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "PhotosUI", dependencies: ["HostServices", "Photos", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
@@ -119,6 +122,7 @@ let package = Package(
         .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "PhotosUI", "AVKit", "QuickLook", "MapKit", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "ChartsTests", dependencies: ["Charts", "SceneKit", "SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "AVKit", "CoreLocation", "MapKit", "CoreMotion", "HostServices", "Network", "SafariServices", "Spatial", "StoreKit", "UserNotifications", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "SwiftDataTests", dependencies: ["SwiftData", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "CoreTextTests", dependencies: ["CoreGraphics", "CoreText", "HostServices", "UIKit"], exclude: ["reference.json"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]

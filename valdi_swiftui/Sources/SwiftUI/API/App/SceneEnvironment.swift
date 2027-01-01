@@ -10,6 +10,8 @@ struct ChangedScene<Base: Scene>: Scene {
     func _root() -> AnyView { change(scene._root()) }
 }
 extension Scene {
+    /// For modules that have modifiers of scenes of their own.
+    nonisolated public func _changingRoot(_ change: @escaping (AnyView) -> AnyView) -> some Scene { ChangedScene(scene: self, change: change) }
     nonisolated public func environment<V>(_ keyPath: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some Scene { ChangedScene(scene: self) { AnyView($0.environment(keyPath, value)) } }
     nonisolated public func environment<T: AnyObject & Observable>(_ object: T?) -> some Scene { ChangedScene(scene: self) { AnyView($0.environment(object)) } }
     nonisolated public func environmentObject<T: ObservableObject>(_ object: T) -> some Scene { ChangedScene(scene: self) { AnyView($0.environmentObject(object)) } }
