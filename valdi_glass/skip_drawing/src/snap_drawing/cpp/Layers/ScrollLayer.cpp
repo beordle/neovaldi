@@ -96,8 +96,10 @@ void ScrollLayer::setContentSize(Size size) {
 
     auto currentOffsetX = _contentOffset.x;
     auto currentOffsetY = _contentOffset.y;
-    auto clampedOffsetX = clampContentOffsetX(currentOffsetX);
-    auto clampedOffsetY = clampContentOffsetY(currentOffsetY);
+    // Only what the size leaves past the far end is brought in. An offset before the start is a pull, which
+    // no size accounts for: a finger holds it, or the spring that takes it back is under way and is to go on.
+    auto clampedOffsetX = std::min(currentOffsetX, getMaxContentOffsetX());
+    auto clampedOffsetY = std::min(currentOffsetY, getMaxContentOffsetY());
     if (currentOffsetX != clampedOffsetX || currentOffsetY != clampedOffsetY) {
         setContentOffset(Point::make(clampedOffsetX, clampedOffsetY), Vector(0, 0), false);
     }

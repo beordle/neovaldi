@@ -113,6 +113,16 @@ export abstract class EditingComponent<
     };
   }
 
+  /** The attributes of a recess in place of the glass, for a control inside another glass surface. */
+  protected recessAttributes(theme: GlassTheme) {
+    const { width, marginTop } = this.viewModel;
+    return {
+      width: width ?? '100%',
+      marginTop,
+      fillColor: this.state.focused ? theme.platterPressedFill : theme.platterFill,
+    };
+  }
+
   /** The attributes of the text element that don't depend on how many lines it has. */
   protected textAttributes(theme: GlassTheme) {
     const { value, placeholder, enabled, accessibilityLabel } = this.viewModel;

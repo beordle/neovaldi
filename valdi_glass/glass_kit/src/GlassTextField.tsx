@@ -4,11 +4,17 @@ import {
   TextFieldInteractive,
   TextFieldReturnKeyText,
 } from 'valdi_tsx/src/NativeTemplateElements';
-import { GLASS_CONTROL_SIZES, pillRadius } from './GlassMetrics';
+import { GlassIcon, GlassIconName } from './GlassIcon';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius } from './GlassMetrics';
+import { GlassPlatter } from './GlassPlatter';
 import { LiquidGlass } from './GlassSurface';
 import { EditingComponent, EditingViewModel } from './GlassTextEditing';
+import { GlassTheme } from './GlassTheme';
 
 const { height: FIELD_HEIGHT, paddingLeading, paddingTrailing } = GLASS_CONTROL_SIZES.textField;
+/** In a glass surface the field is a control among others, and as high as they are. */
+const FLAT_HEIGHT = GLASS_METRICS.height.control;
+const ICON_SIZE = 18;
 
 export interface GlassTextFieldViewModel extends EditingViewModel {
   /** The return key. The field stops editing afterwards. */
@@ -19,10 +25,19 @@ export interface GlassTextFieldViewModel extends EditingViewModel {
   contentType?: TextFieldContentType;
   /** What the return key of the on-screen keyboard says. */
   returnKeyText?: TextFieldReturnKeyText;
+  /** Drawn before the text. */
+  icon?: GlassIconName;
+  /**
+   * Makes the field a recess, for one inside a glass surface: glass does not show on glass. A
+   * recess is 44 points high, and stays in its place when the keyboard comes, since what it is
+   * cut into would not go with it. It is not to change while the field is there. Defaults to
+   * false.
+   */
+  flat?: boolean;
 }
 
 /**
- * A single-line text field in a glass capsule. A tap on the text starts editing with the
+ * A single-line text field in a glass capsule, or in a recess of one (`flat`). A tap on the text starts editing with the
  * platform's keyboard and input method: the caret goes where the text is tapped, and text still
  * being composed shows underlined in the field as it is typed. Text wider than the field scrolls
  * to keep the caret in sight, and shows its start again when editing ends. If the keyboard would
@@ -35,7 +50,24 @@ export class GlassTextField extends EditingComponent<GlassTextFieldViewModel, Te
 
   onRender(): void {
     const theme = this.resolveTheme();
+    if (this.viewModel.flat) {
+      <GlassPlatter
+        key="recess"
+        {...this.recessAttributes(theme)}
+        height={FLAT_HEIGHT}
+        borderRadius={pillRadius(FLAT_HEIGHT)}
+        flexDirection="row"
+        alignItems="center"
+        paddingLeft={GLASS_METRICS.spacing.tilePadding}
+        paddingRight={GLASS_METRICS.spacing.gap}
+      >
+        {this.renderText(theme, FLAT_HEIGHT)}
+        <slot />
+      </GlassPlatter>;
+      return;
+    }
     <LiquidGlass
+      key="glass"
       {...this.surfaceAttributes(theme, 0)}
       height={FIELD_HEIGHT}
       borderRadius={pillRadius(FIELD_HEIGHT)}
@@ -44,15 +76,31 @@ export class GlassTextField extends EditingComponent<GlassTextFieldViewModel, Te
       paddingLeft={paddingLeading}
       paddingRight={paddingTrailing}
     >
-      <textfield
-        ref={this.input}
-        {...this.textAttributes(theme)}
-        contentType={this.viewModel.secure ? 'password' : this.viewModel.contentType ?? 'default'}
-        returnKeyText={this.viewModel.returnKeyText}
-        height={FIELD_HEIGHT}
-        onReturn={this.onReturn}
-      />
+      {this.renderText(theme, FIELD_HEIGHT)}
       <slot />
     </LiquidGlass>;
+  }
+
+  private renderText(theme: GlassTheme, height: number): void {
+    const { icon, enabled } = this.viewModel;
+    if (icon !== undefined) {
+      <GlassIcon
+        key="icon"
+        name={icon}
+        size={ICON_SIZE}
+        color={theme.secondaryText}
+        opacity={enabled === false ? theme.disabledOpacity : undefined}
+        marginRight={GLASS_METRICS.spacing.gap}
+      />;
+    }
+    <textfield
+      key="text"
+      ref={this.input}
+      {...this.textAttributes(theme)}
+      contentType={this.viewModel.secure ? 'password' : this.viewModel.contentType ?? 'default'}
+      returnKeyText={this.viewModel.returnKeyText}
+      height={height}
+      onReturn={this.onReturn}
+    />;
   }
 }

@@ -7,6 +7,8 @@ import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPager } from 'glass_kit/src/GlassPager';
 import { GlassMenuHost } from 'glass_kit/src/GlassMenuHost';
 import { GlassMenuProvider, GlassMenuStore } from 'glass_kit/src/GlassMenuStore';
+import { GlassPanelHost } from 'glass_kit/src/GlassPanelHost';
+import { GlassPanelProvider, GlassPanelStore } from 'glass_kit/src/GlassPanelStore';
 import { GlassSelectHost } from 'glass_kit/src/GlassSelectHost';
 import { GlassSelectProvider, GlassSelectStore } from 'glass_kit/src/GlassSelectStore';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
@@ -35,7 +37,7 @@ import { DateSelectionProvider, DateSelectionStore } from './stores/DateSelectio
 import { DisplaySettingsProvider, DisplaySettingsStore } from './stores/DisplaySettingsStore';
 import { LoupeProvider, LoupeStore } from './stores/LoupeStore';
 import { PullMenuProvider, PullMenuStore } from './stores/PullMenuStore';
-import { SWATCH_COLORS, SwatchProvider, SwatchStore } from './stores/SwatchStore';
+import { SwatchProvider, SwatchStore } from './stores/SwatchStore';
 import { ThemeSelectionProvider, ThemeSelectionStore } from './stores/ThemeSelectionStore';
 import { GalleryOpticsProvider, GalleryOpticsStore } from './theme/GalleryOptics';
 import { GalleryThemeResolver } from './theme/GalleryThemeResolver';
@@ -175,6 +177,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private readonly displaySettingsStore = new DisplaySettingsStore();
   private readonly loupeStore = new LoupeStore();
   private readonly selectStore = new GlassSelectStore();
+  private readonly panelStore = new GlassPanelStore();
   private readonly menuStore = new GlassMenuStore();
 
   /** The page showing: the active tab's, or the catalogue while the controls tab shows it. */
@@ -228,9 +231,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
    * is one.
    */
   private applyTheme(themeIndex: number, customRecipe: GlassThemeRecipe): void {
-    const picked = this.swatchStore.current;
-    const accent = picked === undefined ? undefined : SWATCH_COLORS[picked].hex;
-    const { pair, own } = this.themeResolver.resolve(themeIndex, customRecipe, accent);
+    const { pair, own } = this.themeResolver.resolve(themeIndex, customRecipe, this.swatchStore.current);
     this.swatchStore.ownTheme = own;
     this.themes.setPair(pair);
   }
@@ -442,7 +443,9 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
                     <ThemeSelectionProvider value={this.themeSelectionStore}>
                       <GlassSelectProvider value={this.selectStore}>
                         <GlassMenuProvider value={this.menuStore}>
-                          {this.viewModel?.compact ? this.renderCompact() : this.renderDesktop()}
+                          <GlassPanelProvider value={this.panelStore}>
+                            {this.viewModel?.compact ? this.renderCompact() : this.renderDesktop()}
+                          </GlassPanelProvider>
                         </GlassMenuProvider>
                       </GlassSelectProvider>
                     </ThemeSelectionProvider>
@@ -515,6 +518,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         onPresent={this.present}
         onToggleBanner={this.onToggleBanner}
       />
+      <GlassPanelHost top={top} bottom={bottom} />
       <GlassSelectHost top={top} bottom={bottom} side={side} />
       <GlassMenuHost top={top} bottom={bottom} side={side} />
     </OpticalView>;
