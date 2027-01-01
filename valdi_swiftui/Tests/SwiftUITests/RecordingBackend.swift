@@ -226,6 +226,12 @@ import Testing
         session.event(element: named[index].id, name: event, arguments: "[\(arguments)]")
         session.update()
     }
+    /// The user typed, so that a field holds this. As in the engine, it is there before anyone is told.
+    func type(_ text: String, in field: RecordingBackend.Node) {
+        field.attributes["value"] = text
+        session.event(element: field.id, name: "onChange", arguments: String(decoding: try! JSONSerialization.data(withJSONObject: [["text": text]]), as: UTF8.self))
+        session.update()
+    }
     /// A finger scrolls the `index`th scroll view to there.
     func scroll(to offset: CGPoint, _ index: Int = 0) {
         let scroll = all.filter { $0.name == "scroll" }[index]

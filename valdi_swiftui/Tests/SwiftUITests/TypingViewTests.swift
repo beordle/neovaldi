@@ -7,10 +7,7 @@ private extension Screen {
     /// Tells the first element of a kind what the engine would.
     func send(_ element: String, _ event: String, _ values: [String: Any] = [:]) {
         let arguments = String(decoding: try! JSONSerialization.data(withJSONObject: [values]), as: UTF8.self)
-        let node = all.first { $0.name == element }!
-        // The engine has what was typed before anyone is told.
-        if event == "onChange" { node.attributes["value"] = values["text"] }
-        session.event(element: node.id, name: event, arguments: arguments)
+        session.event(element: all.first { $0.name == element }!.id, name: event, arguments: arguments)
         session.update()
     }
     func has(_ text: String) -> Bool { texts.contains(text) }
@@ -55,11 +52,11 @@ private extension Screen {
         #expect(shown().attributes["placeholder"] as? String == "Name" && shown().attributes["contentType"] as? String == "email" && shown().place.midY == 200)
         screen.send("textfield", "onEditBegin")
         #expect(field.isFirstResponder && field.isEditing)
-        screen.send("textfield", "onChange", ["text": "Anna"])
-        screen.send("textfield", "onChange", ["text": "Anja"])
+        screen.type("Anna", in: screen.all.first { $0.name == "textfield" }!)
+        screen.type("Anja", in: screen.all.first { $0.name == "textfield" }!)
         #expect(field.text == "Anja" && shown().attributes["value"] as? String == "Anja")
         ear.refuses = { $0 == "!" }
-        screen.send("textfield", "onChange", ["text": "Anja!"])
+        screen.type("Anja!", in: screen.all.first { $0.name == "textfield" }!)
         // The engine has what was typed until it is told otherwise.
         #expect(field.text == "Anja" && shown().attributes["value"] as? String == "Anja" && screen.backend.allAnimated.isEmpty)
         screen.send("textfield", "onReturn")
@@ -171,7 +168,7 @@ private extension Screen {
         _ = screen.all
         UIApplication.shared.keyWindow?.rootViewController?.present(alert, animated: true)
         #expect(screen.has("Name it") && screen.has("Anything"))
-        screen.send("textfield", "onChange", ["text": "Rex"])
+        screen.type("Rex", in: screen.all.first { $0.name == "textfield" }!)
         screen.send("onTap", to: "Save")
         screen.settle()
         #expect(chosen == ["Rex"] && !screen.has("Name it") && UIApplication.shared.keyWindow?.rootViewController?.presentedViewController == nil)

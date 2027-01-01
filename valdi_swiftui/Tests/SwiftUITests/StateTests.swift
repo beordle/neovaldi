@@ -161,8 +161,7 @@ private struct Counter: View {
         struct Form: View { @State var name = ""; var body: some View { VStack { TextField("name", text: $name); Text(verbatim: "hello \(name)") } } }
         let screen = Screen { Form() }
         let field = screen.all.first { $0.name == "textfield" }!
-        screen.session.event(element: field.id, name: "onChange", arguments: #"[{"text":"凯"}]"#)
-        screen.session.update()
+        screen.type("凯", in: field)
         #expect(screen.texts == ["凯", "hello 凯"])
     }
 

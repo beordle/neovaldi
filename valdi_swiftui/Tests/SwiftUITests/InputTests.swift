@@ -168,10 +168,7 @@ import Testing
     // MARK: Text
 
     private func field(_ screen: Screen) -> RecordingBackend.Node { screen.all.first { $0.name == "textfield" || $0.name == "textview" }! }
-    private func type(_ screen: Screen, _ text: String) {
-        screen.session.event(element: field(screen).id, name: "onChange", arguments: "[{\"text\":\"\(text)\"}]")
-        screen.session.update()
-    }
+    private func type(_ screen: Screen, _ text: String) { screen.type(text, in: field(screen)) }
 
     @Test func whatIsTypedIsAValueAtTheEnd() {
         let box = Box(2.5)
