@@ -14,14 +14,13 @@ import zlib from 'node:zlib';
 
 export const { chromium } = createRequire(import.meta.url)('playwright');
 
-/** Chromium with WebGPU on SwiftShader: no GPU is needed, and every frame is slow. */
-export const CHROMIUM_ARGS = [
-  '--enable-unsafe-webgpu',
-  '--enable-features=Vulkan,WebGPU',
-  '--use-vulkan=swiftshader',
-  '--use-angle=swiftshader',
-  '--ignore-gpu-blocklist',
-];
+/**
+ * Chromium with WebGPU on SwiftShader: no GPU is needed, every frame is slow, and a picture is the same on every machine.
+ * With GPU=1 in the environment it draws on the GPU of the machine, which is quick; its pixels are that GPU's.
+ */
+export const CHROMIUM_ARGS = process.env.GPU === '1'
+  ? ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])]
+  : ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'];
 
 export const PHONE = { name: 'phone', width: 393, height: 852, touch: true };
 export const DESKTOP = { name: 'desktop', width: 1100, height: 720, touch: false };
