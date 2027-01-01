@@ -16,6 +16,7 @@ let package = Package(
         .library(name: "Spatial", targets: ["Spatial"]),
         .library(name: "UIKit", targets: ["UIKit"]),
         .library(name: "CoreText", targets: ["CoreText"]),
+        .library(name: "CoreImage", targets: ["CoreImage"]),
         .library(name: "SceneKit", targets: ["SceneKit"]),
         .library(name: "Charts", targets: ["Charts"]),
         .library(name: "HostServices", targets: ["HostServices"]),
@@ -66,8 +67,12 @@ let package = Package(
         // Pictures out of their files while an app waits.
         .target(name: "CPictures", exclude: ["LICENSE.txt"]),
         // Views with recognizers, for what an app shows by `UIViewRepresentable`; and what the host draws meshes with.
-        .target(name: "UIKit", dependencies: ["CoreGraphics", "CoreTransferable", "CPictures", "HostServices",
+        .target(name: "UIKit", dependencies: ["CoreGraphics", "CSubmodules", "CoreTransferable", "CPictures", "HostServices",
                                               .product(name: "RunLoops", package: "web_system", condition: .when(platforms: [.wasi]))], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // The names of parts of modules, which only modules of C can have.
+        .target(name: "CSubmodules"),
+        // Pictures made of others, and codes that cameras read.
+        .target(name: "CoreImage", dependencies: ["CoreGraphics", "CSubmodules", "HostServices", "UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Lines, glyphs and their outlines, out of the files of the page's own fonts.
         .target(name: "CoreText", dependencies: ["CoreGraphics", "HostServices", "UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // Scenes of nodes in three dimensions.
@@ -126,6 +131,7 @@ let package = Package(
         .testTarget(name: "ChartsTests", dependencies: ["Charts", "SceneKit", "SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "AVKit", "CoreLocation", "MapKit", "CoreMotion", "HostServices", "Network", "SafariServices", "Spatial", "StoreKit", "UserNotifications", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SwiftDataTests", dependencies: ["SwiftData", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "CoreImageTests", dependencies: ["CoreImage", "HostServices", "UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "CoreTextTests", dependencies: ["CoreGraphics", "CoreText", "HostServices", "UIKit"], exclude: ["reference.json"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]

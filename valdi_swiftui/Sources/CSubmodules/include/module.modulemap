@@ -1,0 +1,11 @@
+// Apple's modules have parts that an app can import by their names, which only modules of C can: `import CoreImage.CIFilterBuiltins`. The Swift module
+// beside the one of this name here has all that is in them.
+module CSubmodules {
+    header "CSubmodules.h"
+}
+module CoreImage {
+    explicit module CIFilterBuiltins {}
+}
+module UIKit {
+    explicit module UIGestureRecognizerSubclass {}
+}

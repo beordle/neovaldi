@@ -36,7 +36,6 @@ extension UIImage {
         guard let answer = nowOnMain({ [values = Sent(values), content] in HostServices.now("pictures.encode", values.content, content: content) }), !answer.content.isEmpty else { return nil }
         return answer.content
     }
-    private struct Sent: @unchecked Sendable { let content: [String: Any]; init(_ content: [String: Any]) { self.content = content } }
 }
 extension UIImage: NSItemProviderReading, NSItemProviderWriting {
     public static var readableTypeIdentifiersForItemProvider: [String] { [UTType.image.identifier] }
@@ -61,6 +60,53 @@ extension CGImage {
         }
     }
 }
+
+extension CGImage {
+    /// Its pixels, the topmost row first: red, green, blue and opacity, which is not in the colors. `isWide` says that they are of Display P3. Nil for a picture in a file that
+    /// only the page can decode, which takes time.
+    public func _pixels() -> (width: Int, height: Int, bytes: Data, isWide: Bool)? {
+        guard let file = _file else {
+            var values: [String: Any] = [:]
+            switch _source {
+            case .steps(let json): values["steps"] = try? JSONSerialization.jsonObject(with: Data(json.utf8))
+            case .held(let number): values["held"] = number
+            case .file, .path: return nil
+            }
+            struct Size: Decodable { let width, height: Int }
+            guard let answer = nowOnMain({ [values = Sent(values)] in HostServices.now("pictures.read", values.content) }), let size = try? answer.read(Size.self) else { return nil }
+            return (size.width, size.height, answer.content, false)
+        }
+        guard let pixels = PicturePixels(file) else { return nil }
+        let turn = Self._turn(ofFile: file), isWide = PicturePixels.isWide(file)
+        guard turn > 1 else { return (pixels.width, pixels.height, pixels.bytes, isWide) }
+        let (width, height) = turn > 4 ? (pixels.height, pixels.width) : (pixels.width, pixels.height), from = [UInt8](pixels.bytes)
+        var bytes = [UInt8](repeating: 0, count: from.count)
+        for y in 0..<height {
+            for x in 0..<width {
+                // Where it lies in the file, by how the camera was held.
+                let (column, row) = switch turn {
+                case 2: (width - 1 - x, y)
+                case 3: (width - 1 - x, height - 1 - y)
+                case 4: (x, height - 1 - y)
+                case 5: (y, x)
+                case 6: (y, width - 1 - x)
+                case 7: (height - 1 - y, width - 1 - x)
+                default: (height - 1 - y, x)
+                }
+                let (to, at) = ((y * width + x) * 4, (row * pixels.width + column) * 4)
+                for part in 0..<4 { bytes[to + part] = from[at + part] }
+            }
+        }
+        return (width, height, Data(bytes), isWide)
+    }
+    /// One that an app has made, as `_pixels` has them in sRGB. The page keeps it; nil if there is none.
+    public convenience init?(_width width: Int, height: Int, bytes: Data) {
+        let held = nowOnMain { HostServices.now("pictures.hold", ["width": width, "height": height], content: bytes)?.picture }
+        guard let held else { return nil }
+        self.init(_still: held)
+    }
+}
+private struct Sent: @unchecked Sendable { let content: [String: Any]; init(_ content: [String: Any]) { self.content = content } }
 
 /// What is in the file of a picture.
 struct PicturePixels {

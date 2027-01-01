@@ -6,6 +6,8 @@
 //
 //   new PictureWork(pictures)
 //     release({ number })
+//     hold({ width, height }) -> the picture      the bytes are RGBA in sRGB
+//     read({ held, steps }) -> { width, height }   and the same bytes in `content`
 //     encode({ type, quality, part, size, … }, call) -> { width, height } and the file in `content`
 //         `type` is image/jpeg or image/png. What it is made of is `held` (the number of a picture), `steps` (a drawing of the app's,
 //         as page_mesh_renderer.mjs has it), `pixels` ({ width, height, turn, isWide }; the bytes are RGBA, `turn` is how a camera was
@@ -85,14 +87,32 @@ export class PictureWork {
 
   release({ number }) { this._pictures.drop(number); }
 
+  _source({ held, steps }) {
+    const source = steps ? paint(steps) : this._pictures.get(held);
+    if (!source) throw new DOMException('That picture is gone', 'NotFoundError');
+    return source;
+  }
+
+  hold({ width, height }, { content }) {
+    const flat = new OffscreenCanvas(width, height);
+    flat.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(content.buffer, content.byteOffset, width * height * 4), width, height), 0, 0);
+    // One that something may shine through.
+    return new Reply({}, { picture: this._pictures.hold(flat.transferToImageBitmap()) });
+  }
+
+  read(values) {
+    const source = this._source(values);
+    const [width, height] = sizeOf(source);
+    const { context } = canvas(width, height, { willReadFrequently: true });
+    context.drawImage(source, 0, 0);
+    return new Reply({ width, height }, { content: new Uint8Array(context.getImageData(0, 0, width, height).data.buffer) });
+  }
+
   encode(values, { content }) {
     const { held, steps, pixels } = values;
     if (pixels) return write(fromPixels(pixels, content), { ...values, isWide: pixels.isWide });
-    if (steps) return write(paint(steps), values);
-    if (held === undefined) return this._encodeFile(values, content);
-    const source = this._pictures.get(held);
-    if (!source) throw new DOMException('That picture is gone', 'NotFoundError');
-    return write(source, values);
+    if (!steps && held === undefined) return this._encodeFile(values, content);
+    return write(this._source(values), values);
   }
 
   async _encodeFile(values, content) {

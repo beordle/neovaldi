@@ -3,7 +3,7 @@ import Foundation
 import UIKit
 
 extension Image: Transferable {
-    /// A picture goes and comes as the file that it is in. A symbol, and what the app has drawn, are in none.
+    /// A picture goes and comes as the file that it is in, and one that the app has made as a PNG. A symbol is in none.
     public static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(contentType: .image) { image in
             guard let file = await image.file else { throw CocoaError(.fileReadUnsupportedScheme) }
@@ -23,7 +23,8 @@ extension Image: Transferable {
         return switch picture?._source {
         case .file(let data): data
         case .path(let path): FileManager.default.contents(atPath: path)
-        default: nil
+        case .steps, .held: picture.flatMap { UIImage(cgImage: $0).pngData() }
+        case nil: nil
         }
     }
 }

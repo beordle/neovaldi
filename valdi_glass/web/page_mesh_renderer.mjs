@@ -114,7 +114,18 @@ async function decode(file, use, fit, most) {
 }
 function make(content, use, fit = null, most = 8192) {
   if (content instanceof Uint8Array) decode(content, use, fit, most);
-  else use(content.steps ? paint(content) : content);
+  else if (content.steps) use(paint(content));
+  else use(fit ? resized(content, fit, most) : content);
+}
+/** A picture that is there already in another size, at once. */
+function resized(source, { width, height, smoothing }, most) {
+  const part = Math.min(1, most / Math.max(width, height));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.floor(width * part)), Math.max(1, Math.floor(height * part)));
+  const context = canvas.getContext('2d');
+  context.imageSmoothingEnabled = smoothing > 0;
+  if (smoothing > 0) context.imageSmoothingQuality = SMOOTHING[smoothing];
+  context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return canvas.transferToImageBitmap();
 }
 /** Whether nothing shines through it, as far as its kind says it. */
 const isOpaque = (content) => (content instanceof Uint8Array ? content[0] === 0xff && content[1] === 0xd8 : !content.steps && !(content instanceof ImageBitmap));

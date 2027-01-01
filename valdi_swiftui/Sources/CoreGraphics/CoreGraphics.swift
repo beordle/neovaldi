@@ -85,7 +85,7 @@ public final class CGContext {
 public final class CGImage: @unchecked Sendable {
     public let width, height: Int
     private let content: Content
-    private enum Content { case steps([CGContext.Step]), file(Data), path(String, isVector: Bool), held(_HeldPicture) }
+    private enum Content { case steps([CGContext.Step]), file(Data), path(String, isVector: Bool), held(_HeldPicture, isStill: Bool) }
     private init(_ width: Int, _ height: Int, _ content: Content) {
         self.width = width
         self.height = height
@@ -101,7 +101,11 @@ public final class CGImage: @unchecked Sendable {
     public convenience init(_path path: String, width: Int, height: Int, isVector: Bool = false) { self.init(width, height, .path(path, isVector: isVector)) }
     /// How the camera was held that took the picture in a file, as Exif counts it; it is shown upright.
     public static func _turn(ofFile data: Data) -> Int { PictureFile.turn(of: data) }
-    public convenience init(_held picture: _HeldPicture, width: Int, height: Int) { self.init(width, height, .held(picture)) }
+    public convenience init(_held picture: _HeldPicture, width: Int, height: Int) { self.init(width, height, .held(picture, isStill: false)) }
+    /// The same one, which is not one of many that follow each other, and so is shown as one in a file is.
+    public convenience init(_still image: CGImage) {
+        if case .held(let picture, _) = image.content { self.init(image.width, image.height, .held(picture, isStill: true)) } else { self.init(image.width, image.height, image.content) }
+    }
 
     /// What the host is handed to show it.
     public enum _Source { case steps(json: String), file(Data), path(String), held(UInt32) }
@@ -110,7 +114,7 @@ public final class CGImage: @unchecked Sendable {
         case .steps(let steps): .steps(json: json(steps))
         case .file(let data): .file(data)
         case .path(let path, _): .path(path)
-        case .held(let picture): .held(picture.number)
+        case .held(let picture, _): .held(picture.number)
         }
     }
 
@@ -122,12 +126,12 @@ public final class CGImage: @unchecked Sendable {
         /// How many times as wide and high a picture can be made and still be one that a device has room for.
         let most = (Double(16 << 20) / (Double(width) * Double(height))).squareRoot()
         switch content {
-        case .steps, .held: return nil
+        case .steps, .held(_, isStill: false): return nil
         case .path(_, isVector: true):
             // In steps, so that one that grows is not drawn anew for each frame.
             let part = max(shown.width / CGFloat(width), shown.height / CGFloat(height)), step = CGFloat(min(pow(2, (log2(Double(part)) * 2).rounded(.up) / 2), most))
             return _Fit(width: max(1, Int((CGFloat(width) * step).rounded(.up))), height: max(1, Int((CGFloat(height) * step).rounded(.up))), smoothing: .high)
-        case .file, .path:
+        case .file, .path, .held:
             if smoothing == .none {
                 // Each of its pixels becomes a square of several, whose edges are all that is smoothed then.
                 let part = Double(max(shown.width / CGFloat(width), shown.height / CGFloat(height)))
