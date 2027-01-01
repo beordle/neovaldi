@@ -36,8 +36,19 @@ struct FrameModifier: PrimitiveModifier, Equatable {
         return min(max(length, least ?? -.infinity), max(most ?? .infinity, least ?? -.infinity))
     }
     override func inside(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        ProposedViewSize(width: Self.offer(proposal.width, modifier.minWidth, modifier.idealWidth, modifier.maxWidth),
-                         height: Self.offer(proposal.height, modifier.minHeight, modifier.idealHeight, modifier.maxHeight))
+        let offered = ProposedViewSize(width: Self.offer(proposal.width, modifier.minWidth, modifier.idealWidth, modifier.maxWidth),
+                                       height: Self.offer(proposal.height, modifier.minHeight, modifier.idealHeight, modifier.maxHeight))
+        let isOpenAcross = offered.width == nil && (modifier.minWidth ?? modifier.maxWidth) != nil, isOpenAlong = offered.height == nil && (modifier.minHeight ?? modifier.maxHeight) != nil
+        guard isOpenAcross || isOpenAlong else { return offered }
+        // Asked for the size that it likes, the content has as much as it takes, within the bounds. Where one of them holds, it has that length:
+        // what takes any height is as high as the least one, and spacers in it share what is left over.
+        let own = inner.measure(offered)
+        func bound(_ length: CGFloat, _ least: CGFloat?, _ most: CGFloat?) -> CGFloat? {
+            let held = Self.length(nil, length, least, nil, most)
+            return held == length || !held.isFinite ? nil : held
+        }
+        return ProposedViewSize(width: isOpenAcross ? bound(own.width, modifier.minWidth, modifier.maxWidth) : offered.width,
+                                height: isOpenAlong ? bound(own.height, modifier.minHeight, modifier.maxHeight) : offered.height)
     }
     private static func length(_ proposed: CGFloat?, _ content: CGFloat, _ least: CGFloat?, _ ideal: CGFloat?, _ most: CGFloat?) -> CGFloat {
         if least == nil, most == nil { return ideal.map { proposed == nil ? $0 : content } ?? content }
@@ -57,6 +68,7 @@ struct PaddingModifier: PrimitiveModifier, Equatable {
 }
 @MainActor private final class PaddingItem: ModifierItem<PaddingModifier> {
     private var insets: EdgeInsets { modifier.insets }
+    override func computeSpacing() -> ViewSpacing { inner.spacing.away(from: (insets.top == 0 ? Edge.Set() : .top).union(insets.bottom == 0 ? Edge.Set() : .bottom)) }
     private func inside(_ proposal: ProposedViewSize) -> ProposedViewSize {
         ProposedViewSize(width: proposal.width.map { max(0, $0 - insets.leading - insets.trailing) },
                          height: proposal.height.map { max(0, $0 - insets.top - insets.bottom) })
@@ -181,8 +193,11 @@ struct TagModifier: PrimitiveModifier, Equatable {
     override func has(identity: AnyHashable) -> Bool { modifier.identity == identity || inner.has(identity: identity) }
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        guard modifier.isImplicit, let scroll = pass.scroll else { return inner.render(frame, proposal, &pass) }
-        scroll.places.note(modifier.tag, scroll.coordinates.outside(frame)) { inner.render(frame, proposal, &pass) }
+        guard modifier.isImplicit else { return inner.render(frame, proposal, &pass) }
+        draw(.identity(modifier.tag), frame, &pass) { pass in
+            guard let scroll = pass.scroll else { return inner.render(frame, proposal, &pass) }
+            scroll.places.note(modifier.tag, scroll.coordinates.outside(frame)) { inner.render(frame, proposal, &pass) }
+        }
     }
 }
 
@@ -191,11 +206,18 @@ struct SideViewModifier: PrimitiveModifier {
     var view: any View
     var alignment: Alignment
     var isBehind: Bool
+    /// What fills all behind it, up to the edges of the window.
+    var ground: AnyShapeStyle?
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { SideViewItem(self, inner, node) }
 }
 @MainActor private final class SideViewItem: ModifierItem<SideViewModifier> {
     private lazy var side = SideView()
     override func bring() { _ = side.item(modifier.view, modifier.alignment, node) }
+    override var barTraits: BarTraits {
+        var traits = inner.barTraits
+        if traits.isOnDark == nil, let ground = modifier.ground, case .color(let color) = ground._resolve(in: node.environment).paint { traits.isOnDark = color.isDarkGround }
+        return traits
+    }
     /// What it brings along is hit as well.
     override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? { nil }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
@@ -216,8 +238,10 @@ private struct IdentityModifier: PrimitiveModifier {
     override func has(identity: AnyHashable) -> Bool { modifier.id == identity || inner.has(identity: identity) }
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        guard let scroll = pass.scroll else { return inner.render(frame, proposal, &pass) }
-        scroll.places.note(modifier.id, scroll.coordinates.outside(frame)) { inner.render(frame, proposal, &pass) }
+        draw(.identity(modifier.id), frame, &pass) { pass in
+            guard let scroll = pass.scroll else { return inner.render(frame, proposal, &pass) }
+            scroll.places.note(modifier.id, scroll.coordinates.outside(frame)) { inner.render(frame, proposal, &pass) }
+        }
     }
 }
 
@@ -264,7 +288,7 @@ extension View {
     nonisolated public func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { background(BackgroundStyle(), ignoresSafeAreaEdges: edges) }
     /// It goes on into what lies beside the safe area.
     nonisolated public func background<S: ShapeStyle>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
-        background { Rectangle().fill(style).ignoresSafeArea(edges: edges) }
+        modifier(SideViewModifier(view: Rectangle().fill(style).ignoresSafeArea(edges: edges), alignment: .center, isBehind: true, ground: edges.contains(.top) ? AnyShapeStyle(style) : nil))
     }
     nonisolated public func background<S: ShapeStyle, T: Shape>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View {
         background { shape.fill(style, style: fillStyle) }
@@ -279,6 +303,7 @@ extension View {
     nonisolated public func overlay<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
         modifier(SideViewModifier(view: content(), alignment: alignment, isBehind: false))
     }
+    @_disfavoredOverload
     nonisolated public func overlay<V: View>(_ overlay: V, alignment: Alignment = .center) -> some View { self.overlay(alignment: alignment) { overlay } }
 }
 

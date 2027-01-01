@@ -692,6 +692,20 @@ FramePlanner::PixelRect FramePlanner::held_to(PixelRect rect, const PixelRect& h
     return rect;
 }
 
+// `rect` inside the clip of a look, which lets a pixel through when it does the middle of it.
+FramePlanner::PixelRect FramePlanner::clipped(const GlassScene& scene, const GroupLook& look, PixelRect rect) {
+    if (!rect.any || look.clip_id == 0) return rect;
+    const Rect clip = scene.clip_bounds(look.clip_id);
+    const float scale = static_cast<float>(scale_of(scene));
+    const auto edge = [scale](float at) { return static_cast<uint32_t>(std::max(0.0f, std::ceil(at * scale - 0.5f))); };
+    rect.x0 = std::max(rect.x0, edge(clip.x));
+    rect.y0 = std::max(rect.y0, edge(clip.y));
+    rect.x1 = std::min(rect.x1, edge(clip.x + clip.w));
+    rect.y1 = std::min(rect.y1, edge(clip.y + clip.h));
+    rect.any = rect.x1 > rect.x0 && rect.y1 > rect.y0;
+    return rect;
+}
+
 // Where the picture of a group that is put on `into` can have something: batches [first, end) are the
 // group's, which is in `level` others. A mask says something everywhere.
 FramePlanner::PixelRect FramePlanner::group_bounds(const GlassScene& scene, size_t first, size_t end, uint32_t level, const DrawInto& into) const {
@@ -722,7 +736,9 @@ bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, siz
     if (batch_index < drawn.drawn_end) return false; // With the first of its run.
     const size_t run_end = group_run_end(scene, batch_index, end, level);
     drawn.drawn_end = run_end;
-    const PixelRect place = held_to(group_bounds(scene, batch_index, run_end, level, into), into.rect);
+    const uint32_t group = scene.group_at(scene.batches[batch_index].group, level);
+    const GroupLook look = scene.group_look(group);
+    const PixelRect place = clipped(scene, look, held_to(group_bounds(scene, batch_index, run_end, level, into), into.rect));
     if (!place.any) return false;
 
     if (batch_index >= drawn.held_end) {
@@ -738,7 +754,8 @@ bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, siz
             const PixelRect bounds = group_bounds(scene, bi, next, level, into);
             if (bounds.any) {
                 // All that is read when it is put on the target, which is nothing where nothing is drawn.
-                const PixelRect read = spread(held_to(bounds, into.rect), group_spread(scene, scene.group_at(scene.batches[bi].group, level)));
+                const uint32_t of = scene.group_at(scene.batches[bi].group, level);
+                const PixelRect read = spread(clipped(scene, scene.group_look(of), held_to(bounds, into.rect)), group_spread(scene, of));
                 const bool taken = std::any_of(drawn.runs.begin(), drawn.runs.end(), [&](const GroupRun& run) {
                     return pixels_intersect(run.bounds, read) || pixels_intersect(run.read, bounds);
                 });
@@ -767,8 +784,6 @@ bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, siz
         }
     }
 
-    const uint32_t group = scene.group_at(scene.batches[batch_index].group, level);
-    const GroupLook look = scene.group_look(group);
     if (look.blend != static_cast<uint32_t>(BlendMode::Normal)) {
         FramePlanStep under = make_step(FrameStepKind::CopyTarget);
         under.src = static_cast<uint32_t>(into.target);
@@ -1005,12 +1020,14 @@ void FramePlanner::find_what_is_hidden(const GlassScene& scene) {
         }
         if (batch_draws_[bi]) add_covers(scene, bi);
         // Where a content glass, and what is drawn up to its foreground, reads the capture that is taken for
-        // it if it lies on something; or any glass of the background (draw_in_order).
+        // it if it lies on something; any glass of the background; and a blur of the content (draw_in_order).
         const bool in_content = layer == CompositorLayer::Content;
         if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size() && !(in_content && is_nested(scene.glasses[b.offset]))) {
             for (const PixelRect& rect : backdrop_read_region(scene, bi, in_content ? overlap_span_end(scene, bi) : bi + 1, layer)) {
                 capture_reads_.push_back({bi, spread(rect, reach)});
             }
+        } else if (b.kind == BatchKind::VariableBlur && in_content && scene.color_model == ColorModel::Display && batch_draws_[bi]) {
+            for (const PixelRect& rect : backdrop_read_region(scene, bi, bi + 1, layer)) capture_reads_.push_back({bi, spread(rect, reach)});
         }
     }
 }
@@ -1046,7 +1063,13 @@ bool FramePlanner::overlaps_content_seen_through_glass(const GlassScene& scene, 
             if (meet(seen, earlier)) return true;
         }
     }
-    if (scene.color_model != ColorModel::Display) return false;
+    return scene.color_model == ColorModel::Display && lies_on_content(scene, batch_index);
+}
+
+// Whether something of the Content layer that is drawn before this batch of glasses or variable blurs lies under it.
+bool FramePlanner::lies_on_content(const GlassScene& scene, size_t batch_index) const {
+    const DrawBatch& batch = scene.batches[batch_index];
+    const size_t end = static_cast<size_t>(batch.offset) + batch.count;
     // From the last one down: what lies right under a glass is mostly what was drawn right before it.
     for (size_t bi = batch_index; bi-- > 0;) {
         const DrawBatch& b = scene.batches[bi];
@@ -1054,8 +1077,8 @@ bool FramePlanner::overlaps_content_seen_through_glass(const GlassScene& scene, 
         for (uint32_t i = 0; i < b.count; ++i) {
             const PixelRect drawn = instance_bounds(scene, b.kind, b.offset + i);
             if (!drawn.any) continue;
-            for (size_t k = batch.offset; k < glasses_end; ++k) {
-                if (pixels_intersect(drawn, instance_bounds(scene, BatchKind::GlassBg, static_cast<uint32_t>(k)))) return true;
+            for (size_t k = batch.offset; k < end; ++k) {
+                if (pixels_intersect(drawn, instance_bounds(scene, batch.kind, static_cast<uint32_t>(k)))) return true;
             }
         }
     }
@@ -1076,7 +1099,8 @@ void FramePlanner::note_content_seen_through_glass(const GlassScene& scene, cons
 }
 
 // Fills reads_own_capture_: the batches from each content glass that lies over content which it has to
-// show, up to its foreground, read a capture of what is beneath it, taken before it is drawn.
+// show, up to its foreground, read a capture of what is beneath it, taken before it is drawn. So does a
+// variable blur of a scene of ColorModel::Display that lies on content, by itself, also inside of such a glass.
 void FramePlanner::find_own_captures(const GlassScene& scene) {
     reads_own_capture_.assign(scene.batches.size(), 0);
     seen_through_glass_.clear();
@@ -1091,6 +1115,10 @@ void FramePlanner::find_own_captures(const GlassScene& scene) {
             }
             // One that is not seen shows nothing, and is still what a glass over it lies on.
             if (separate_glass || b.kind == BatchKind::Effect) note_content_seen_through_glass(scene, b);
+            if (b.kind == BatchKind::VariableBlur && b.group == 0 && batch_draws_[bi] && over_background && scene.color_model == ColorModel::Display &&
+                lies_on_content(scene, bi)) {
+                reads_own_capture_[bi] = kBlurReadsOwnCapture;
+            }
         }
         over_background = over_background || (b.layer != CompositorLayer::Background && batch_draws_[bi]);
     }
@@ -1214,6 +1242,11 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
             }
         }
         if (!batch_draws_[bi]) continue;
+        if (reads_own_capture_[bi] == kBlurReadsOwnCapture) {
+            // It blurs what has been drawn so far. Inside the span of a glass, what follows reads that too, where it is.
+            capture(FramePyramid::Local, backdrop_read_region(scene, bi, bi + 1, CompositorLayer::Content), target);
+            backdrop = FramePyramid::Local;
+        }
         if (quarter_res_wallpaper_ && clear_step == steps_.size() - 1 && is_quarter_res_wallpaper(scene, b)) {
             // The frame starts from the wallpaper: drawn small and scaled up, in place of the
             // clear and the draw.

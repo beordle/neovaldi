@@ -11,6 +11,7 @@ public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View
     @Environment(\.pickerStyle) private var style
     @Environment(\.isInForm) private var isInForm
     @Environment(\.isInMenu) private var isInMenu
+    @Environment(\.isInMiddleOfBar) private var isInMiddleOfBar
     @Environment(\.labelsVisibility) private var labels
 
     nonisolated private init(_ selection: Binding<SelectionValue>, _ content: Content, _ label: Label, _ current: AnyView?) {
@@ -43,7 +44,7 @@ public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View
             }
         case .palette where isInMenu: titled { ChoicePalette(choice: choice, name: name, content: content) }
         case _ where isInMenu: titled { ChoiceRows(choice: choice, content: content) }
-        case .segmented, .palette: Segments(choice: choice, name: name, content: content).font(.system(size: 13, weight: .medium)).lineLimit(1)
+        case .segmented, .palette: Segments(choice: choice, name: name, content: content).font(.system(size: isInMiddleOfBar ? 15 : 13, weight: .medium)).lineLimit(1)
         case .inline where isInForm:
             if labels != .hidden { TitleAndDetails(label: label) }
             InlineChoices(choice: choice, content: content)
@@ -152,7 +153,7 @@ private struct ChoiceMenu<Content: View>: View {
                 }
             }
             .font(isInForm ? font : .body).foregroundStyle(isInForm ? Color.secondary : .primary).padding(.horizontal, isInForm ? 0 : 12).padding(.vertical, isInForm ? 0 : 7)
-            .opacity(isEnabled ? 1 : 0.4).modifier(GestureModifier { ["onTap": open] }).modifier(NamedButton(name: name))
+            .opacity(isEnabled ? 1 : 0.4).modifier(GestureModifier { ["onTap": open] }).modifier(NamedButton(name: name)).focusableControl()
         }
     }
 }

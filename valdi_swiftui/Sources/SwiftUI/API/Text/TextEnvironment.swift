@@ -6,6 +6,8 @@ private enum ScaleFactorKey: EnvironmentKey { static let defaultValue: CGFloat =
 private enum TruncationKey: EnvironmentKey { static let defaultValue = Text.TruncationMode.tail }
 private enum TextCaseKey: EnvironmentKey { static let defaultValue: Text.Case? = nil }
 private enum SelectableKey: EnvironmentKey { static let defaultValue = false }
+private enum NoMarkKey: EnvironmentKey { static let defaultValue = false }
+private enum FillsLinesKey: EnvironmentKey { static let defaultValue = false }
 private enum TighteningKey: EnvironmentKey { static let defaultValue = false }
 private enum LineSpacingKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
 private enum LineHeightKey: EnvironmentKey { static let defaultValue: AttributedString.LineHeight? = nil }
@@ -24,6 +26,10 @@ extension EnvironmentValues {
     public var lineHeight: AttributedString.LineHeight? { get { self[LineHeightKey.self] } set { self[LineHeightKey.self] = newValue } }
     public var legibilityWeight: LegibilityWeight? { get { self[LegibilityWeightKey.self] } set { self[LegibilityWeightKey.self] = newValue } }
     var textStyle: TextRunStyle { get { self[TextStyleKey.self] } set { self[TextStyleKey.self] = newValue } }
+    /// Whether the end of a text that has no room is left out without an ellipsis.
+    var leavesNoMark: Bool { get { self[NoMarkKey.self] } set { self[NoMarkKey.self] = newValue } }
+    /// Whether the lines of a text's paragraphs stand between the edges of the room that it has.
+    var fillsLines: Bool { get { self[FillsLinesKey.self] } set { self[FillsLinesKey.self] = newValue } }
     var isTextSelectable: Bool { get { self[SelectableKey.self] } set { self[SelectableKey.self] = newValue } }
 }
 

@@ -162,7 +162,7 @@ struct alignas(16) GlassInstance {
     float rim_intensity;               // Fresnel specular edge highlight strength
     float saturation;                  // 3x4 linear vibrancy saturation boost (e.g. 1.25..1.6)
     float squircle_n;                  // continuous curvature exponent (~4.0)
-    uint32_t merge_group;              // elements sharing merge_group > 0 smoothly fuse (smin)
+    uint32_t merge_group;              // elements sharing merge_group > 0 flow together, see merge_radius
     float inner_bevel_width;           // narrow inner bevel for crisp specular rim & caustic (e.g. 4..8)
     float vibrancy_lift;               // linear luminance lift bias in 3x4 color matrix (e.g. 0.01..0.04)
     float edr_specular_gain;           // EDR specular headroom multiplier (>1.0 glows on XDR)
@@ -174,6 +174,8 @@ struct alignas(16) GlassInstance {
     float roughness = 0.0f;            // of the face: 0 polished, 1 ground glass, which scatters what is behind it and shows its grain
     float body_inset = 0.0f;           // its body (tint, blur, roughness) comes in over this many points from the edge, which is left bare
     uint32_t corners = 0;
+    float merge_radius = 16.0f;        // of the fillet between it and the others of its merge_group
+    uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
 };
 
 // The material part of the flags: what a glass is made of, without where it sits.
@@ -265,15 +267,15 @@ struct alignas(16) MeshGradientInstance {
     uint32_t clip_id;
 };
 
-// A box, or a mask of the glyph atlas (a glyph, a path), filled with a gradient. The colours are
-// sRGB, 0 to 1 and not premultiplied, and are mixed as such: what a design tool, CSS and Skia do.
+// A box, or a mask of the glyph atlas (a glyph, a path), filled with a gradient.
 struct alignas(16) GradientInstance {
     float x, y, w, h;
     float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f; // of the mask
     // In points from the top left of the box, before it is turned. Along a line: where it starts
-    // and where it ends. Radial: its centre, and its radii along x and y.
+    // and where it ends. Radial: its centre, and its radii along x and y. Conic: its centre, then
+    // where it starts, in turns from the left, and by how much y counts more than x for an angle.
     float line_x0, line_y0, line_x1, line_y1;
-    float stops[8][4];
+    float stops[8][4];                 // see set_gradient_stop
     float positions[2][4];             // 0 to 1, not decreasing
     float radius = 0.0f;               // with `corners`, of a box
     float squircle_n = 4.0f;
@@ -288,6 +290,20 @@ struct alignas(16) GradientInstance {
 };
 
 inline constexpr uint32_t kMaxGradientStops = 8;
+
+// A colour of a scene of `model`, not premultiplied, as what a gradient mixes: in the numbers of
+// `mixing`, and premultiplied. Colours are taken as they are, also those that sRGB does not have.
+Vec4 gradient_stop(GradientMixing mixing, ColorModel model, const Vec4& color);
+
+// Gives stop `index` a colour that gradient_stop() made for the mixing in the flags of `g`, or a
+// mixture of such.
+inline void set_gradient_stop(GradientInstance& g, uint32_t index, float position, const Vec4& color) {
+    g.positions[index / 4u][index % 4u] = position;
+    g.stops[index][0] = color.r;
+    g.stops[index][1] = color.g;
+    g.stops[index][2] = color.b;
+    g.stops[index][3] = color.a;
+}
 
 // A box filled by the shader of an effect package (valdi_glass/effects). The engine cuts it to its
 // corners and clips and fades it; the effect says only what colour a point of it is.
@@ -447,6 +463,8 @@ struct GlassScene {
     // The upright rectangle that contains everything clip `clip_id` lets through, in the plane it
     // lies in. A plane has no bounds of its own.
     Rect clip_bounds(uint32_t clip_id) const;
+    // Whether what a clip lets through is `clip_bounds` and nothing less: no corner, turn or plane in its chain.
+    bool is_rect_clip(uint32_t clip_id) const;
     void push_shadow(const ShadowInstance& s);
     void push_quad(const QuadInstance& q);
     void push_mono_sprite(const MonoSpriteInstance& sp);
@@ -471,6 +489,9 @@ struct GlassScene {
     // instances. A group can be in another, kMaxGroupLevels deep; `parent` and `level` are filled in here.
     // False, and nothing begins, where that is reached, and for a mask (BlendMode::DestinationIn) that is
     // not in a group: it would take from everything there is.
+    //
+    // A blur carries over an edge what a clip has taken away beyond it, so what is in a blurred group is not
+    // to be cut by the clip the group is in: that is the look's `clip_id`, when it is a rectangle.
     //
     // What reads the backdrop (a glass, a blur, a vibrant glyph) cannot be drawn apart from it and
     // is never in a group: a glyph is given the opacity here, and for a glass, which fades in more

@@ -81,9 +81,12 @@ public struct DefaultButtonLabel: View {
     }
 }
 private enum IsInBarKey: EnvironmentKey { static let defaultValue = false }
+private enum IsInMiddleOfBarKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     /// Whether a view is in the bar of a page.
     var isInBar: Bool { get { self[IsInBarKey.self] } set { self[IsInBarKey.self] = newValue } }
+    /// Whether it stands there in place of the title, where nothing gives it a pane of glass.
+    var isInMiddleOfBar: Bool { get { self[IsInMiddleOfBarKey.self] } set { self[IsInMiddleOfBarKey.self] = newValue } }
 }
 
 /// A button in the style around it.
@@ -92,7 +95,7 @@ struct ButtonBody: View {
     @Environment(\.buttonStyle) private var style
     var body: some View { styled(style) }
     private func styled<S: PrimitiveButtonStyle>(_ style: S) -> AnyView {
-        AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(ButtonStyleKey.self).modifier(EnsureButton(label: configuration.label.view)))
+        AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(ButtonStyleKey.self).modifier(EnsureButton(label: configuration.label.view)).focusableControl().modifier(ShortcutTarget(press: configuration.trigger)))
     }
 }
 /// A style that hears the touch by itself makes a button all the same, to a screen reader and a test.

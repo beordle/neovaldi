@@ -107,7 +107,10 @@ public struct GeometryProxy: Sendable {
 
 @frozen public struct GeometryReader<Content: View>: View {
     public nonisolated(unsafe) var content: (GeometryProxy) -> Content
+    /// Its content goes by what the layouts around it find out: it is made again in the middle of each layout that follows a change, never before.
+    package var waitsForLayout = false
     nonisolated public init(@ViewBuilder content: @escaping (GeometryProxy) -> Content) { self.content = content }
+    package nonisolated init(waitsForLayout: Bool, @ViewBuilder content: @escaping (GeometryProxy) -> Content) { (self.content, self.waitsForLayout) = (content, waitsForLayout) }
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { GeometryNode(view, context) }
 }
@@ -117,7 +120,7 @@ public struct GeometryProxy: Sendable {
     private var content: _TypedNode<Content>?
     private var item: GeometryItem!
     private let geometry = GeometryPlace()
-    private var isPlaced = false
+    private var isPlaced = false, isWaiting = false, isLayingOut = false
 
     override init(_ view: GeometryReader<Content>, _ context: _NodeContext) {
         super.init(view, context)
@@ -132,6 +135,10 @@ public struct GeometryProxy: Sendable {
     override var children: [_ViewNode] { content.map { [$0] } ?? [] }
     override func evaluate() {
         guard isPlaced else { return }
+        if view.waitsForLayout, !isLayingOut {
+            isWaiting = true
+            return graph.invalidateLayout()
+        }
         let value = reading { geometry.watch { view.content(GeometryProxy(place: geometry)) } }
         if let content { content.update(value, environment) } else {
             content = Content._makeNode(value, _NodeContext(graph: graph, parent: self, environment: environment))
@@ -140,9 +147,10 @@ public struct GeometryProxy: Sendable {
     private func contentItems(_ frame: CGRect, _ pass: RenderPass) -> [LayoutItem] {
         guard !isLeaving || !isPlaced else { return content?.items ?? [] }
         geometry.move(to: frame, pass)
-        if !isPlaced || !geometry.isAsBefore {
-            isPlaced = true
+        if !isPlaced || isWaiting || !geometry.isAsBefore {
+            (isPlaced, isWaiting, isLayingOut) = (true, false, true)
             graph.evaluate(self)
+            isLayingOut = false
         }
         return content?.items ?? []
     }

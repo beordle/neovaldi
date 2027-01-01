@@ -49,7 +49,7 @@ import Testing
     @Test func aGradientInTheMiddleOfNowhereGetsItsOwnPlace() {
         let screen = Screen { RadialGradient(colors: [.red, .blue], center: .topLeading, startRadius: 0, endRadius: 50).frame(width: 100, height: 50) }
         let shape = screen.all.first { $0.attributes["fillGradient"] != nil }!
-        #expect((shape.attributes["fillGradient"] as! String).hasPrefix("radial-gradient("))
+        #expect((shape.attributes["fillGradient"] as! String).hasPrefix("radial-gradient(in oklab, "))
         #expect(abs(shape.place.midX - 50) < 0.01 && abs(shape.place.midY - 175) < 0.01 && shape.place.width == shape.place.height)
         #expect(screen.all.contains { ($0.attributes["fillGradient"] as? String)?.contains(" 44.7") == true })
     }
@@ -57,8 +57,35 @@ import Testing
         // From (25, 0) to (75, 100) of a box of 100: the engine's diagonal of a place around that line's middle.
         let paint = GradientPaint(stops: [.init(color: .mask, location: 0), .init(color: .clear, location: 1)], kind: .linear(UnitPoint(x: 0.25, y: 0), UnitPoint(x: 0.75, y: 1)))
         let (frame, css) = paint.placed(in: CGSize(width: 100, height: 100), around: CGRect(x: 0, y: 0, width: 100, height: 100))
-        #expect(frame == CGRect(x: 0, y: -50, width: 100, height: 200) && css.hasPrefix("linear-gradient(315.0deg"))
+        #expect(frame == CGRect(x: 0, y: -50, width: 100, height: 200) && css.hasPrefix("linear-gradient(315.0deg in oklab, "))
         #expect(css.contains("25.0%") && css.contains("75.0%"))
+    }
+    /// The angles are those of the box stretched to a square, so what the engine fills is as much wider than it is high.
+    @Test func anAngularGradientIsStretchedWithItsBox() {
+        var paint = GradientPaint(stops: [.init(color: .mask, location: 0), .init(color: .clear, location: 1)], kind: .angular(.center, .zero, .degrees(360)))
+        let size = CGSize(width: 200, height: 100), whole = CGRect(origin: .zero, size: size)
+        #expect(paint.placed(in: size, around: whole).frame == whole)
+        paint.kind = .angular(.topLeading, .zero, .degrees(360))
+        #expect(paint.placed(in: size, around: whole).frame == CGRect(x: -200, y: -100, width: 400, height: 200))
+        // A part of a larger one, and one of a canvas, whose angles are those of its points.
+        (paint.kind, paint.bounds) = (.angular(.center, .zero, .degrees(360)), CGRect(x: 0, y: 0, width: 400, height: 100))
+        #expect(paint.placed(in: size, around: whole).frame == CGRect(x: 0, y: 0, width: 400, height: 100))
+        (paint.kind, paint.bounds) = (.angular(UnitPoint(x: 100, y: 50), .zero, .degrees(360)), GraphicsContext.Shading.points)
+        #expect(paint.placed(in: size, around: whole).frame == CGRect(x: 0, y: -50, width: 200, height: 200))
+    }
+    /// Where a color of a gradient is needed here, it is the engine's: each counts by its opacity.
+    @Test func theColorsOfAGradientCountByTheirOpacity() {
+        func middle(_ mixing: GradientPaint.Mixing, _ a: Color, _ b: Color) -> Color.RGBA {
+            GradientPaint(stops: [.init(color: color(a), location: 0), .init(color: color(b), location: 1)], kind: .linear(.top, .bottom), mixing: mixing).color(at: 0.5)
+        }
+        let red = Color(red: 1, green: 0, blue: 0), clear = Color(red: 0, green: 0, blue: 0, opacity: 0)
+        for mixing in [GradientPaint.Mixing.encoded, .perceptual, .light] {
+            let faint = middle(mixing, red, clear)
+            #expect(abs(faint.red - 1) < 1e-3 && abs(faint.green) < 0.02 && abs(faint.blue) < 0.02 && abs(faint.opacity - 0.5) < 1e-9)
+        }
+        #expect(abs(middle(.encoded, .black, .white).red - 0.5) < 1e-3 && abs(middle(.perceptual, .black, .white).red - 0.389) < 0.005 && abs(middle(.light, .black, .white).red - 0.735) < 0.002)
+        let half = GradientPaint(stops: [.init(color: color(.black), location: 0), .init(color: color(.white), location: 1)], kind: .linear(.top, .bottom), mixing: .encoded).part(from: 0.25, to: 0.75)
+        #expect(half.stops.map(\.location) == [-0.5, 1.5] && abs(half.color(at: 0).red - 0.25) < 1e-3)
     }
     @Test func aMeshIsAPictureOfItsColors() throws {
         let points: [SIMD2<Float>] = [[0, 0], [1, 0], [0, 1], [1, 1]], white = Color(.displayP3, white: 1), black = Color(.displayP3, white: 0)

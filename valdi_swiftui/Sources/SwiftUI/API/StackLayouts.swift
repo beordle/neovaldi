@@ -14,6 +14,7 @@ import Foundation
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         cache.arrange(subviews, .horizontal, alignment.key, spacing, proposal).size
     }
+    public func spacing(subviews: Subviews, cache: inout Cache) -> ViewSpacing { ViewSpacing(of: subviews.map(\.spacing), along: .horizontal) }
     public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         cache.arrange(subviews, .horizontal, alignment.key, spacing, proposal).place(subviews, bounds)
     }
@@ -31,6 +32,7 @@ import Foundation
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         cache.arrange(subviews, .vertical, alignment.key, spacing, proposal).size
     }
+    public func spacing(subviews: Subviews, cache: inout Cache) -> ViewSpacing { ViewSpacing(of: subviews.map(\.spacing), along: .vertical) }
     public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         cache.arrange(subviews, .vertical, alignment.key, spacing, proposal).place(subviews, bounds)
     }

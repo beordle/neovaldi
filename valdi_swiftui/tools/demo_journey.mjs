@@ -154,9 +154,23 @@ await step('12-import-a-file', async () => {
   await shows('684 字节');
 });
 await step('13-export-the-list', async () => {
+  const isTheList = (name, content) => {
+    if (name !== 'files.txt' || content !== '外壳.3mf\n齿轮.stl') throw new Error(`${name}: ${content}`);
+  };
+  // Where the browser lets a page save where the user chooses. The dialog itself is the system's, which no script reaches.
+  await session.page.evaluate(() => {
+    globalThis.genuineSavePicker = globalThis.showSaveFilePicker;
+    globalThis.saved = [];
+    globalThis.showSaveFilePicker = async ({ suggestedName }) => ({ createWritable: async () => ({ write: async (file) => { globalThis.saved.push(suggestedName, await file.text()); }, close: async () => {} }) });
+  });
+  await session.tap('导出清单');
+  await session.page.waitForFunction(() => globalThis.saved.length === 2, null, { timeout: 8000 });
+  isTheList(...await session.page.evaluate(() => globalThis.saved));
+  // And where it does not.
+  await session.page.evaluate(() => { globalThis.showSaveFilePicker = undefined; });
   const [download] = await Promise.all([session.page.waitForEvent('download', { timeout: 8000 }), session.tap('导出清单')]);
-  const content = fs.readFileSync(await download.path(), 'utf8');
-  if (download.suggestedFilename() !== 'files.txt' || content !== '外壳.3mf\n齿轮.stl') throw new Error(`${download.suggestedFilename()}: ${content}`);
+  isTheList(download.suggestedFilename(), fs.readFileSync(await download.path(), 'utf8'));
+  await session.page.evaluate(() => { globalThis.showSaveFilePicker = globalThis.genuineSavePicker; });
 });
 await step('14-open-a-page-and-come-back', async () => {
   await session.tap(/^齿轮/);
@@ -243,6 +257,12 @@ await step('22-the-time-is-the-readers', async () => {
       return [0, 1, 2].some(minutes => said.some(text => text.includes(time(start - minutes * 60000))));
     }, 8000, 200, `the time in ${timeZone} to show`);
   } finally { await theirs.page.context().close(); }
+});
+await step('23-each-mark-of-a-chart-is-read', async () => {
+  const charts = await Session.open(browser, args[0], PHONE, { outDir, settleName: '23-start', frameMs: 50, appLaunch: { options: ['--gallery', 'charts'] } });
+  try {
+    await charts.waitFor(async () => (await charts.tree()).filter(node => node.name.startsWith('Day, ') && node.givenValue.startsWith('Sales, ') && node.w > 0 && node.h > 0).length >= 21, 15000, 300, 'three bars for each of seven days');
+  } finally { await charts.page.context().close(); }
 });
 
 await session.close();

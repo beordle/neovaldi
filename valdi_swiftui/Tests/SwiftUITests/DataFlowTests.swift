@@ -145,12 +145,30 @@ extension FocusedValues {
             @SceneStorage("sharedByTwo") var count = 0
             var body: some View { Button("\(name) \(count)") { count += 1 } }
         }
-        UserDefaults.standard.removeObject(forKey: "SceneStorage sharedByTwo")
+        SceneValues.store!.removeObject(forKey: "SceneStorage sharedByTwo")
         let screen = Screen { VStack { One(name: "a"); One(name: "b") } }
         screen.send("onTap", to: "a 0")
         #expect(screen.texts == ["a 1", "b 1"])
         #expect(Screen { One(name: "c") }.texts == ["c 1"])
     }
+
+    #if !canImport(Darwin)
+    /// Foundation writes them only when it is told to: a host does that for all that the app has.
+    @Test func whatIsSetInAnyDefaultsComesIntoTheirFiles() throws {
+        // Foundation puts them below the HOME of the environment, which its own home directory does not follow.
+        let environment = ProcessInfo.processInfo.environment
+        let home = environment["HOME"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser
+        let own = environment["XDG_CONFIG_HOME"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent(".config")
+        let names = ["one", "two"].map { "whatIsSetInAnyDefaults-\($0)-\(UUID().uuidString)" }
+        defer { for name in names { UserDefaults.standard.removePersistentDomain(forName: name) } }
+        for (number, name) in names.enumerated() { UserDefaults(suiteName: name)!.set([number, 2], forKey: "list") }
+        UserDefaults._writeAll()
+        for (number, name) in names.enumerated() {
+            let kept = try PropertyListSerialization.propertyList(from: Data(contentsOf: own.appendingPathComponent("\(name).plist")), format: nil) as? [String: [Int]]
+            #expect(kept == ["list": [number, 2]])
+        }
+    }
+    #endif
 
     @Test func aPublisherIsHeardOnceAndWhileTheViewIsThere() {
         final class Log { var heard: [Int] = [], starts = 0 }
@@ -184,6 +202,22 @@ extension FocusedValues {
         #expect(Screen { Now() }.texts == ["7"])
     }
 
+    /// As on Apple's systems, and on a web page.
+    @Test func aQueueDeliversWhatIsPublished() async {
+        let subject = PassthroughSubject<Int, Never>(), queue = DispatchQueue(label: "deliver", qos: .userInitiated)
+        var kept: Set<AnyCancellable> = []
+        let received: [Int] = await withCheckedContinuation { continuation in
+            subject.debounce(for: .milliseconds(20), scheduler: queue).receive(on: DispatchQueue.main).delay(for: 0.01, scheduler: queue, options: .init(qos: .utility)).first().collect()
+                .sink { continuation.resume(returning: $0) }.store(in: &kept)
+            for number in 1...3 { subject.send(number) }
+        }
+        #expect(received == [3])
+        typealias Time = DispatchQueue.SchedulerTimeType
+        let start = Time(DispatchTime(uptimeNanoseconds: 5_000_000_000))
+        #expect(start.advanced(by: .seconds(-2)).distance(to: start) == .seconds(2) && Time.Stride.seconds(0.5) == .milliseconds(500))
+        #expect(Time.Stride.seconds(3).timeInterval == .seconds(3) || Time.Stride.seconds(3).timeInterval == .nanoseconds(3_000_000_000))
+        #expect(start.advanced(by: Time.Stride(.never)).dispatchTime == .distantFuture)
+    }
     @Test func theFocusedFieldSaysWhatItIs() {
         struct Fields: View {
             @State var a = "x"
@@ -221,6 +255,24 @@ extension FocusedValues {
         #expect(screen.texts.contains("window: -"))
     }
 
+    /// Where there is nothing to say, what is said around it is heard.
+    @Test func aFocusedValueMayBeMissing() {
+        struct Page: View {
+            struct Bar: View { @FocusedValue(\.title) var title; var body: some View { Text(verbatim: "bar \(title ?? "nothing")") } }
+            @State var name: String?
+            var body: some View { VStack { Bar(); Button("name") { name = name == nil ? "own" : nil }; VStack { Text("x").focusedSceneValue(\.title, name) }.focusedSceneValue(\.title, "around") } }
+        }
+        let screen = Screen(CGSize(width: 300, height: 400)) { Page() }
+        #expect(screen.texts.contains("bar around"))
+        screen.send("onTap", to: "name")
+        #expect(screen.texts.contains("bar own"))
+        screen.send("onTap", to: "name")
+        #expect(screen.texts.contains("bar around"))
+        var values = FocusedValues(); values.title = "a"
+        #expect(values != FocusedValues())
+        var others = FocusedValues(); others.title = "a"
+        #expect(values == others)
+    }
     @Test func focusedObjectsAreFollowed() {
         struct Bar: View {
             @FocusedObject var store: Store?

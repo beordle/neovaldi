@@ -14,6 +14,12 @@ struct StoredFormat<Value> {
 extension StoredFormat where Value: RawRepresentable {
     static var raw: StoredFormat { StoredFormat(load: { ($0 as? Value.RawValue).flatMap(Value.init(rawValue:)) }, plain: { $0.rawValue }) }
 }
+extension StoredFormat where Value: Codable {
+    /// As the text of its parts.
+    static var coded: StoredFormat {
+        StoredFormat(load: { ($0 as? String).flatMap { try? JSONDecoder().decode(Value.self, from: Data($0.utf8)) } }, plain: { (try? JSONEncoder().encode($0)).map { String(decoding: $0, as: UTF8.self) } })
+    }
+}
 extension StoredFormat where Value == URL {
     /// As its text: not every system's defaults keep one otherwise.
     static var address: StoredFormat { StoredFormat(load: { ($0 as? String).flatMap(URL.init(string:)) }, plain: { $0.absoluteString }) }
@@ -151,6 +157,10 @@ extension AppStorage {
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { self.init(key, store, wrappedValue, .raw) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == String { self.init(key, store, wrappedValue, .raw) }
 }
+extension AppStorage {
+    init(coded key: String, _ store: UserDefaults?, _ initial: Value) where Value: Codable { self.init(key, store, initial, .coded) }
+    public init<RowValue: Identifiable>(wrappedValue: Value = TableColumnCustomization<RowValue>(), _ key: String, store: UserDefaults? = nil) where Value == TableColumnCustomization<RowValue> { self.init(coded: key, store, wrappedValue) }
+}
 extension AppStorage where Value: ExpressibleByNilLiteral {
     public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { self.init(key, store, nil, .optional(.asItIs())) }
     public init(_ key: String, store: UserDefaults? = nil) where Value == Int? { self.init(key, store, nil, .optional(.asItIs())) }
@@ -165,18 +175,28 @@ extension AppStorage {
     public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == Int { self.init(key, store, nil, .optional(.raw)) }
 }
 
+enum SceneValues {
+    /// The app has one window. Its values are not among the app's defaults, for they go with the window: the host, which keeps them
+    /// with that, says by which name they are found.
+    nonisolated(unsafe) static let store = UserDefaults(suiteName: ProcessInfo.processInfo.environment["SCENE_STORAGE"] ?? "SceneStorage")
+}
+
 /// A value of the app's window that is there again when the app is started the next time.
 @propertyWrapper public struct SceneStorage<Value>: DynamicProperty {
     private var value: StoredValue<Value>
     private init(_ key: String, _ initial: Value, _ format: StoredFormat<Value>) {
-        // The app has one window, whose values stand beside its defaults.
-        value = StoredValue(key: "SceneStorage \(key)", store: nil, initial: initial, format: format)
+        // The prefix: what the app has registered for its defaults is found in any.
+        value = StoredValue(key: "SceneStorage \(key)", store: SceneValues.store, initial: initial, format: format)
     }
     public var wrappedValue: Value { get { value.read() } nonmutating set { value.write(newValue) } }
     public var projectedValue: Binding<Value> { Binding(get: { wrappedValue }, set: { wrappedValue = $0 }) }
 }
 extension SceneStorage: BuiltinDynamicProperty { mutating func bind(_ slot: inout AnyObject?, _ node: _ViewNode) { value.bind(&slot) } }
 extension SceneStorage: @unchecked Sendable where Value: Sendable {}
+extension SceneStorage {
+    init(coded key: String, _ initial: Value) where Value: Codable { self.init(key, initial, .coded) }
+    public init<RowValue: Identifiable>(wrappedValue: Value = TableColumnCustomization<RowValue>(), _ key: String) where Value == TableColumnCustomization<RowValue> { self.init(coded: key, wrappedValue) }
+}
 extension SceneStorage {
     public init(wrappedValue: Value, _ key: String) where Value == Bool { self.init(key, wrappedValue, .asItIs()) }
     public init(wrappedValue: Value, _ key: String) where Value == Int { self.init(key, wrappedValue, .asItIs()) }

@@ -73,6 +73,14 @@ enum class QuadMode : uint32_t {
     EdgeLight = 3, // Apple Intelligence SiriUICore-style animated perimeter light ribbon with organic noise modulation along the squircle edge
 };
 
+// What the colours between two stops of a gradient are mixed in. The stops of an instance are in it
+// already and premultiplied (set_gradient_stop), so that a colour counts by its opacity, as in CSS.
+enum class GradientMixing : uint32_t {
+    Encoded = 0, // the colours of the scene as they are written
+    Oklab = 1, // as the eye sees what is between two colours
+    Light = 2, // their light
+};
+
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and blurred levels of it: three, and a fourth when a glass of the scene blurs that far (FramePlanner::kUsualBlurLod).
 enum class FramePyramid : uint32_t {
     Background = 0, // the finished Background layer; can outlive the frame
@@ -375,6 +383,7 @@ constexpr uint32_t kQuadGoldLeafMask = 0x1u;
 //   bit 4        runs outwards from a centre; without it, along a line
 //   bit 5        fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle
 //   bit 6        runs around a centre by angle (SwiftUI AngularGradient / QuartzCore conic_shading)
+//   bits 7..8    what the colours are mixed in
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kGradientStopsShift = 0;
 constexpr uint32_t kGradientStopsMask = 0xFu;
@@ -387,6 +396,8 @@ constexpr uint32_t kGradientMaskedMask = 0x1u;
 constexpr uint32_t kGradientConicBit = 0x40u;
 constexpr uint32_t kGradientConicShift = 6;
 constexpr uint32_t kGradientConicMask = 0x1u;
+constexpr uint32_t kGradientMixingShift = 7;
+constexpr uint32_t kGradientMixingMask = 0x3u;
 
 // Layout of PolySpriteInstance::flags (hardware GPU CoreImage-style image/video filter pipeline).
 //   bits 0..3    Primary image filter: 0=none, 1=Noir, 2=Sepia, 3=Duotone, 4=Thermal, 5=Halftone, 6=Pixelate, 7=Posterize, 8=CRT
@@ -481,7 +492,7 @@ struct GroupLook {
     uint32_t parent;                // [3] the group it is in, by number; 0 for none
     uint32_t level;                 // [4] how many groups it is in
     uint32_t recolors;              // [5] 1 when `recolor` is to be used
-    uint32_t _pad0;                 // [6]
+    uint32_t clip_id;               // [6] an upright rectangle that cuts the picture once it has its look (GlassScene::is_rect_clip); 0 for none
     uint32_t _pad1;                 // [7]
     float recolor[5][4];            // [8] each color becomes r, g, b and a times the first four, and the fifth, held to 0 to 1; in the values that a display is sent, not premultiplied
 };

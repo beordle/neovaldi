@@ -8,8 +8,12 @@ import Testing
         let id: UInt32, name: String
         var attributes: [String: Any] = [:]
         var children: [Node] = []
+        /// What was said of it beside its attributes.
+        var details: String?
         weak var parent: Node?
         init(_ id: UInt32, _ name: String) { self.id = id; self.name = name }
+        /// What was set without an animation: where one began.
+        var start: [String: Any] = [:]
         func number(_ name: String) -> CGFloat { CGFloat(attributes[name] as? Double ?? 0) }
         var frame: CGRect { CGRect(x: number("left"), y: number("top"), width: number("width"), height: number("height")) }
         /// Where it lies in the root.
@@ -18,6 +22,18 @@ import Testing
             // `left` counts from where a line begins.
             let around = parent.place, x = parent.isRightToLeft ? around.width - frame.maxX : frame.minX
             return CGRect(x: around.minX + x, y: around.minY + frame.minY, width: frame.width, height: frame.height)
+        }
+        /// Whether the engine tells a screen reader of it: not of what is ignored, and not of what is transparent unless its navigation is given.
+        var isRead: Bool {
+            var node = Optional(self)
+            while let one = node {
+                let navigation = one.attributes["accessibilityNavigation"] as? String
+                if navigation == "ignored" || navigation == nil && (one.attributes["opacity"] as? Double).map({ $0 <= 0 }) ?? false { return false }
+                // What is in one that is read as a whole is not read by itself.
+                if one !== self, navigation == "leaf" { return false }
+                node = one.parent
+            }
+            return true
         }
         var isRightToLeft: Bool { (attributes["direction"] as? String).map { $0 == "rtl" } ?? parent?.isRightToLeft ?? false }
         var all: [Node] { [self] + children.flatMap(\.all) }
@@ -29,17 +45,34 @@ import Testing
     private(set) var animated: [String] = []
     /// The same of all updates since it was emptied.
     var allAnimated: [String] = []
+    /// Where the elements were when their animations began.
+    var firstFrames: [CGRect] {
+        nodes.values.map { node in
+            func number(_ name: String) -> CGFloat { CGFloat(node.start[name] as? Double ?? 0) }
+            return CGRect(x: number("left"), y: number("top"), width: number("width"), height: number("height"))
+        }
+    }
     private(set) var created = 0, destroyed = 0, moved = 0, changed = 0
     private(set) var batches = 0, measures = 0
 
     func requestUpdate() { updatesAsked += 1 }
     private(set) var openedURLs: [URL] = []
     func openURL(_ url: URL) { openedURLs.append(url) }
+    private(set) var describedFields: [String] = []
+    func describeField(_ purpose: String) { describedFields.append(purpose) }
     /// What was asked for, and how the user answers.
     private(set) var asked: [(extensions: [String], allowsMultiple: Bool, answer: ([URL]) -> Void)] = []
-    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) { asked.append((extensions, allowsMultiple, completion)) }
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, place: [String: String], completion: @escaping ([URL]) -> Void) { asked.append((extensions, allowsMultiple, completion)); places.append(place) }
+    private(set) var places: [[String: String]] = []
     private(set) var handedOver: [(name: String, content: String, shares: Bool)] = []
     func handOver(_ file: URL, shares: Bool) { handedOver.append((file.lastPathComponent, (try? String(contentsOf: file, encoding: .utf8)) ?? "", shares)) }
+
+    /// What was said of an element beside its attributes.
+    private(set) var details: [UInt32: String] = [:]
+    func describe(_ element: UInt32, _ details: String?) {
+        self.details[element] = details
+        nodes[element]?.details = details
+    }
 
     /// Every character is half as wide as the font is high, and wraps at any character.
     func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure {
@@ -95,6 +128,7 @@ import Testing
                 default: preconditionFailure("Unknown value")
                 }
                 changed += 1
+                if !isAnimating { node.start[name] = node.attributes[name] }
                 if isAnimating { animated.append("\(node.name).\(name)"); allAnimated.append("\(node.name).\(name)") }
             case 6: _ = double(); _ = bytes(1); _ = double(); _ = double(); _ = bytes(1); _ = u32(); isAnimating = true
             case 7: isAnimating = false
@@ -112,14 +146,37 @@ import Testing
     var isWatched = false
 }
 
+/// Whatever is gone from a window, or went with it, is held by nothing any more.
+@MainActor struct HeldViews {
+    private var before: () -> [_ViewNode] = { [] }
+    /// Asked after each step, when nothing is on its way.
+    mutating func problem(_ screen: Screen) -> String? {
+        defer { before = screen.watchedViews }
+        let held = before().filter { !$0.isMounted }
+        return held.first.map { "\(held.count) views are gone and still held, one a \(type(of: $0))" }
+    }
+    /// Closes a window.
+    static func problem(closing screen: inout Screen?) -> String? {
+        guard let views = screen?.watchedViews else { return nil }
+        screen = nil
+        return views().first.map { "The window is gone, and one of its views is held, a \(type(of: $0))" }
+    }
+}
+
 /// A view on a recording engine.
 @MainActor struct Screen {
     let backend = RecordingBackend()
     let clock = TestClock()
     let session: HostingSession
-    init<V: View>(_ size: CGSize = CGSize(width: 200, height: 400), @ViewBuilder _ view: @escaping () -> V) {
-        session = HostingSession(size: size, backend: backend, now: { [clock] in clock.time }) { view().environment(\.locale, Locale(identifier: "zh_CN")) }
+    init<V: View>(_ size: CGSize = CGSize(width: 200, height: 400), safeArea: EdgeInsets = EdgeInsets(), @ViewBuilder _ view: @escaping () -> V) {
+        session = HostingSession(size: size, safeArea: safeArea, backend: backend, now: { [clock] in clock.time }) { view().environment(\.locale, Locale(identifier: "zh_CN")) }
         session.update()
+    }
+    /// Asks later which of the views that are there now still are.
+    var watchedViews: () -> [_ViewNode] {
+        func weak(_ node: _ViewNode) -> [() -> _ViewNode?] { [{ [weak node] in node }] + (node.children + node.sides.values).flatMap(weak) }
+        let views = weak(session.root)
+        return { views.compactMap { $0() } }
     }
     var all: [RecordingBackend.Node] {
         if !clock.isWatched { settle() }
@@ -141,6 +198,8 @@ import Testing
     /// Lets time go by in frames as short as an engine's.
     func play(_ seconds: Double) { for _ in 0..<Int((seconds * 60).rounded()) { pass(1 / 60) } }
     var texts: [String] { all.compactMap { $0.attributes["value"] as? String } }
+    /// What a screen reader calls the elements.
+    var names: [String] { all.compactMap { $0.attributes["accessibilityLabel"] as? String } }
     func text(_ value: String) -> CGRect { all.first { $0.attributes["value"] as? String == value }!.place }
     /// What is filled with a color, the background of the window apart.
     func boxes(_ color: Color) -> [CGRect] {
@@ -172,6 +231,18 @@ import Testing
         let scroll = all.filter { $0.name == "scroll" }[index]
         session.event(element: scroll.id, name: "onScroll", arguments: "[{\"x\": \(Double(offset.x)), \"y\": \(Double(offset.y))}]")
         session.update()
+    }
+    /// A finger goes from the first of these places to the last.
+    func drag(_ points: [CGPoint], ends: Bool = true) {
+        let node = touched(at: points[0]).last { $0.attributes["onTouch"] != nil || $0.attributes["onDrag"] != nil }!, name = node.attributes["onTouch"] != nil ? "onTouch" : "onDrag"
+        for (index, point) in (points + (ends ? [points.last!] : [])).enumerated() {
+            clock.time += 0.05
+            let state = index == 0 ? 0 : index < points.count ? 1 : 2
+            session.event(element: node.id, name: name, arguments: """
+            [{"state": \(state), "x": \(point.x - node.place.minX), "y": \(point.y - node.place.minY), "absoluteX": \(point.x), "absoluteY": \(point.y), "deltaX": \(point.x - points[0].x), "deltaY": \(point.y - points[0].y), "eventTime": \(clock.time), "pointerLocations": [{"x": \(point.x - node.place.minX), "y": \(point.y - node.place.minY)}]}]
+            """)
+            session.update()
+        }
     }
     func touched(at point: CGPoint) -> [RecordingBackend.Node] {
         func hit(_ node: RecordingBackend.Node) -> [RecordingBackend.Node]? {

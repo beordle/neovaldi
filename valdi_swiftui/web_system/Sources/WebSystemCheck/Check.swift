@@ -1,6 +1,7 @@
 import Dispatch
 import Foundation
 import FoundationNetworking
+import RunLoops
 import WASILibc
 import WebTasks
 
@@ -42,9 +43,52 @@ nonisolated(unsafe) var log: [String] = []
     serial.async { log.append("1") }
     serial.async { log.append("2"); DispatchQueue.main.async { log.append("4") } }
     serial.async { log.append("3") }
-    serial.sync { log.append("at once") }
     await pause(20)
-    expect("work runs in order", ["at once", "1", "2", "3", "4"])
+    expect("work runs in order", ["1", "2", "3", "4"])
+
+    // Whoever leaves the screen waits so for what is being saved.
+    serial.async { log.append("1"); serial.async { log.append("4") } }
+    serial.async { log.append("2") }
+    DispatchQueue.main.async { log.append("main") }
+    serial.sync { log.append("3") }
+    expect("what came before runs first when a queue is waited for", ["1", "2", "3"])
+    serial.async { log.append("5") }
+    serial.async { serial.sync { log.append("6") } }
+    await wait(for: 4)
+    expect("the rest keeps its order", ["main", "4", "5", "6"])
+    let many = DispatchQueue(label: "many", attributes: .concurrent)
+    many.async { log.append("1") }
+    many.async(flags: .barrier) { log.append("2") }
+    many.async { log.append("4") }
+    many.sync { log.append("3") }
+    many.sync(flags: .barrier) { log.append("5") }
+    expect("a concurrent queue is waited for up to its last barrier", ["1", "2", "3", "4", "5"])
+
+    let name = Notification.Name("happened"), one = NSObject()
+    let listeners = [NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { log.append("any \($0.userInfo?["n"] ?? "none")") },
+                     NotificationCenter.default.addObserver(forName: name, object: one, queue: nil) { _ in log.append("one") },
+                     NotificationCenter.default.addObserver(forName: nil, object: nil, queue: .main) { _ in log.append("queue") }]
+    NotificationCenter.default.post(name: name, object: one, userInfo: ["n": 1])
+    NotificationCenter.default.post(name: name, object: NSObject())
+    NotificationCenter.default.post(name: Notification.Name("other"), object: one)
+    await wait(for: 6)
+    listeners.forEach(NotificationCenter.default.removeObserver)
+    NotificationCenter.default.post(name: name, object: one)
+    expect("notifications go to who listens", ["any 1", "one", "any none", "queue", "queue", "queue"])
+
+    let hearing = Task { @MainActor in
+        for await notification in NotificationCenter.default.notifications(named: name, object: one) { log.append("heard \(notification.userInfo?["n"] ?? "none")") }
+        log.append("over")
+    }
+    await pause(5)
+    for n in 1...2 { NotificationCenter.default.post(name: name, object: one, userInfo: ["n": n]) }
+    NotificationCenter.default.post(name: name, object: NSObject())
+    await wait(for: 2)
+    hearing.cancel()
+    await wait(for: 3)
+    NotificationCenter.default.post(name: name, object: one)
+    await pause(5)
+    expect("notifications one after the other", ["heard 1", "heard 2", "over"])
 
     serial.asyncAfter(deadline: .now() + .milliseconds(60)) { log.append("later") }
     serial.asyncAfter(deadline: .now() + 0.02) { log.append("sooner") }
@@ -66,6 +110,25 @@ nonisolated(unsafe) var log: [String] = []
     await pause(80)
     expect("a timer ticks until cancelled", ["tick", "tick", "tick", "over"])
 
+    let begun = Date()
+    let repeating = Timer(timeInterval: 0.02, repeats: true) { log.append($0.isValid ? "tick" : "late") }
+    await pause(50)
+    expect("Foundation's timer waits for a run loop", [])
+    RunLoop.main.add(repeating, forMode: .common)
+    await wait(for: 3)
+    repeating.invalidate()
+    precondition(Date().timeIntervalSince(begun) >= 0.079 && !repeating.isValid)
+    await pause(50)
+    expect("Foundation's timer", ["tick", "tick", "tick"])
+    let once = scheduled(after: 0.02, "once"), moved = scheduled(after: 60, "moved")
+    precondition(abs(moved.fireDate.timeIntervalSinceNow - 60) < 5 && moved.timeInterval == 0)
+    moved.fireDate = Date(timeIntervalSinceNow: 0.06)
+    RunLoop.main.perform { log.append("performed") }
+    await wait(for: 3)
+    await pause(30)
+    precondition(!once.isValid && !moved.isValid)
+    expect("timers that fire once", ["performed", "once", "moved"])
+
     let group = DispatchGroup()
     for i in 0..<3 { serial.async(group: group) { log.append("\(i)") } }
     group.notify(queue: .main) { log.append("all") }
@@ -77,13 +140,17 @@ nonisolated(unsafe) var log: [String] = []
     let onTop = DispatchQueue(label: "on top", target: serial)
     onTop.async { log.append("\(DispatchQueue.getSpecific(key: key) ?? 0)") }
     DispatchQueue.main.async { log.append("\(DispatchQueue.getSpecific(key: key) ?? 0)") }
-    onTop.suspend()
-    onTop.async { log.append("held") }
     await pause(20)
     expect("what a queue knows", ["7", "0"])
-    onTop.resume()
+    onTop.async { log.append("given before") }
+    onTop.suspend()
+    onTop.async { log.append("given then") }
     await pause(20)
-    expect("a suspended queue holds its work", ["held"])
+    expect("a suspended queue begins nothing", [])
+    onTop.resume()
+    onTop.async { log.append("given after") }
+    await pause(20)
+    expect("a suspended queue holds its work", ["given before", "given then", "given after"])
 
     precondition(DispatchTime.now() + .seconds(100_000) > .now() + 99_999)
     precondition(DispatchTime(uptimeNanoseconds: 1).distance(to: DispatchTime(uptimeNanoseconds: 10_000_000_001)) == .seconds(10))
@@ -108,6 +175,8 @@ nonisolated(unsafe) var log: [String] = []
     try! await checkNetwork(URL(string: ProcessInfo.processInfo.environment["SERVER"]!)!)
     print("all passed")
 }
+
+func scheduled(after time: TimeInterval, _ name: String) -> Timer { .scheduledTimer(withTimeInterval: time, repeats: false) { _ in log.append(name) } }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,

@@ -17,6 +17,14 @@ import Testing
         screen.session.update()
     }
 
+    /// The largest begins below what the system shows at the top of the window, or a little below a window without that.
+    @Test func aWholeSheetBeginsAtTheSafeArea() {
+        let screen = Screen(Self.phone) { Text(verbatim: "page").sheet(isPresented: .constant(true)) { Text(verbatim: "sheet") } }
+        #expect(pane(screen)!.place.minY == 10)
+        screen.session.resize(Self.phone, safeArea: EdgeInsets(top: 50, leading: 0, bottom: 30, trailing: 0))
+        screen.session.update()
+        #expect(pane(screen)!.place.minY == 50)
+    }
     struct Tall: CustomPresentationDetent { static func height(in context: Context) -> CGFloat? { context.isEnabled ? context.maxDetentValue * 0.75 : nil } }
     @Test func aSheetStandsAtItsDetents() {
         struct Page: View {
@@ -76,6 +84,26 @@ import Testing
 
         let dark = Screen(Self.phone) { NavigationStack { Text(verbatim: "page").preferredColorScheme(.dark) } }
         #expect(dark.all[0].attributes["background"] as? String == Color.black.resolved(in: EnvironmentValues()).css)
+    }
+    @Observable final class Wish { var wants = true }
+    @Test func theSchemeThatAPageWantsIsOfTheWholeWindow() {
+        struct Name: View { let name: String; @Environment(\.colorScheme) var scheme; var body: some View { Text(verbatim: "\(name) \(scheme == .dark ? "dark" : "light")") } }
+        struct Page: View {
+            let model: Wish
+            var body: some View {
+                NavigationStack {
+                    Text(verbatim: "page").sheet(isPresented: .constant(true)) { Name(name: "sheet") }
+                        .preferredColorScheme(model.wants ? .dark : nil).toolbar { ToolbarItem { Name(name: "bar") } }
+                }
+            }
+        }
+        let model = Wish(), screen = Screen(Self.phone) { Page(model: model) }
+        #expect(screen.texts.contains("bar dark") && screen.texts.contains("sheet dark"))
+        #expect(UITraitCollection.current.userInterfaceStyle == .dark)
+        model.wants = false
+        screen.session.update()
+        #expect(screen.texts.contains("bar light") && screen.texts.contains("sheet light"))
+        #expect(screen.all[0].attributes["background"] as? String == Color.white.resolved(in: EnvironmentValues()).css)
     }
     @Test func aSheetOfAToolbarButtonIsNoPartOfTheBar() {
         struct Inside: View { @Environment(\.colorScheme) var scheme; var body: some View { VStack { Label("Name", systemImage: "tag"); Text(verbatim: "dark \(scheme == .dark)") } } }

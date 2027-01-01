@@ -13,7 +13,8 @@ import Testing
         var many = AnimatableValues(1.0, CGFloat(2), Float(3))
         #expect(many + many == AnimatableValues(2, 4, 6) && many - many == .zero && many.magnitudeSquared == 14)
         many.scale(by: 2)
-        #expect(many.value.0 == 2 && many.value.2 == 6)
+        let (first, _, last) = many.value
+        #expect(first == 2 && last == 6)
         var insets = EdgeInsets()
         insets.animatableData = EdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4).animatableData
         #expect(insets == EdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4))

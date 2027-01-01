@@ -8,13 +8,39 @@ import Testing
         ("plus", "plus", false, nil, false), ("trash", "trash", false, nil, false), ("star.fill", "star", true, nil, false),
         ("checkmark.circle.fill", "check", true, SymbolDrawing.Plate.circle, false), ("wifi.slash", "wifi", false, nil, true),
         ("record.circle", "record", false, nil, false), ("exclamationmark.triangle.fill", "warning", true, nil, false),
+        ("sparkles", "sparkle", true, nil, false), ("airplane.circle", "airplane", false, SymbolDrawing.Plate.circle, false),
     ])
     func namesOfSymbols(_ name: String, _ icon: String, _ filled: Bool, _ plate: SymbolDrawing.Plate?, _ slashed: Bool) {
         #expect(SymbolDrawing(systemName: name) == SymbolDrawing(icon: icon, isFilled: filled, plate: plate, isSlashed: slashed))
     }
+    @Test func aLabelOfAButtonHasTheLinesThatItIsGiven() {
+        let screen = Screen { Button("a label of more than one line") {}.buttonStyle(.bordered).lineLimit(1) }
+        #expect(screen.text("a label of more than one line").height == 17)
+    }
+
     @Test func unknownSymbolsAreNone() {
         #expect(SymbolDrawing(systemName: "no.such.symbol") == nil)
         #expect(SymbolDrawing(systemName: "") == nil)
+    }
+    /// Many symbols are told by their names alone.
+    @Test(arguments: ["a.circle.fill", "z.square", "0.circle", "09.circle", "50.square.fill", "rectangle.bottomhalf.filled", "rectangle.portrait.leftthird.inset.filled",
+                      "rectangle.center.inset.filled", "square.trailinghalf.filled", "circle.tophalf.filled", "square.righthalf.filled"])
+    func symbolsThatAreComposed(_ name: String) throws {
+        let symbol = try #require(SymbolDrawing(systemName: name)), outline = try #require(SymbolDrawing.outline(of: symbol.icon))
+        // All of it is inside of the grid.
+        #expect(CGRect(x: 0, y: 0, width: 24, height: 24).contains(SymbolDrawing.path(outline, in: CGRect(x: 0, y: 0, width: 24, height: 24)).boundingRect))
+        #expect(symbol.isFilled == name.contains("fill"))
+    }
+    @Test(arguments: ["a", "12", "51.circle", "123.circle", "ab.circle", "rectangle.bottomhalf", "rectangle.middle.filled", "circle.leftthird.inset.filled", "plus.tophalf.filled"])
+    func symbolsThatAreNotThere(_ name: String) { #expect(SymbolDrawing(systemName: name) == nil) }
+    @Test func whatIsFilledOfASymbolLiesWhereItsNameSays() throws {
+        let grid = CGRect(x: 0, y: 0, width: 24, height: 24)
+        func filled(_ name: String) throws -> CGRect { SymbolDrawing.path(try #require(ComposedSymbol(name)).parts.filled, in: grid).boundingRect }
+        #expect(try filled("rectangle.bottomhalf.filled") == CGRect(x: 3, y: 12, width: 18, height: 7))
+        #expect(try filled("rectangle.lefthalf.filled").maxX == 12 && filled("rectangle.trailinghalf.filled").minX == 12)
+        #expect(try filled("rectangle.tophalf.inset.filled").maxY == 12 && filled("rectangle.tophalf.inset.filled").minY > 5)
+        // A name that has its half in the table is filled as well, though nothing said `.fill`.
+        #expect(SymbolDrawing(systemName: "circle.lefthalf.filled")?.isFilled == true && SymbolDrawing(systemName: "circle")?.isFilled == false)
     }
     @Test func outlinesFillTheirPlace() {
         #expect(SymbolDrawing.path("M12 5 L12 19 O 12 12 4 Z", in: CGRect(x: 0, y: 0, width: 48, height: 24)).segments == [
@@ -22,6 +48,18 @@ import Testing
             .ellipse(CGRect(x: 20, y: 8, width: 8, height: 8)), .element(.closeSubpath),
         ])
         for (name, outline) in iconOutlines { #expect(!SymbolDrawing.path(outline, in: CGRect(x: 0, y: 0, width: 24, height: 24)).isEmpty, "\(name)") }
+    }
+
+    @Test func aFigureIsSolid() throws {
+        for name in ["figure.wave", "figure.outdoor.cycle", "figure.2.and.child.holdinghands"] {
+            let figure = try #require(SymbolDrawing(systemName: name)), outline = try #require(SymbolDrawing.outline(of: figure.icon))
+            let parts = SymbolDrawing.parts(of: figure.icon, outline)
+            #expect(figure.isFilled && !parts.filled.isEmpty && !parts.lines.isEmpty, "\(name)")
+        }
+        // In a circle it has the lines of the others there.
+        #expect(try #require(SymbolDrawing(systemName: "figure.walk.circle")).isFilled == false)
+        // The wheels stay open.
+        #expect(SymbolDrawing.parts(of: "figureTwo", SymbolDrawing.outline(of: "figureTwo")!).filled.split(separator: "O").count == 2)
     }
 
     @Test func theMarkOnAFilledSymbolIsSeen() {
@@ -49,19 +87,19 @@ import Testing
             }.font(.system(size: 10))
         }
         let cards = screen.boxes(.card)
-        #expect(cards.map(\.height) == [88, 44])
+        #expect(cards.map(\.height) == [104, 52])
         #expect(cards.allSatisfy { $0.minX == 16 && $0.width == 168 })
         #expect(cards[0].contains(screen.text("two")) && cards[1].contains(screen.text("loose")))
         #expect(screen.text("header").maxY <= cards[0].minY)
-        #expect(screen.boxes(.separator).count == 1)
+        #expect(screen.boxes(.rowSeparator).count == 1)
     }
 
     @Test func aGroupOpensWithinItsCard() {
         let screen = Screen { Form { DisclosureGroup("more") { Text(verbatim: "inside") }; Text(verbatim: "after") } }
-        #expect(screen.boxes(.card)[0].height == 88)
+        #expect(screen.boxes(.card)[0].height == 104)
         screen.send("onTap", to: "more")
         #expect(screen.texts == ["more", "inside", "after"])
-        #expect(screen.boxes(.card)[0].height == 132)
+        #expect(screen.boxes(.card)[0].height == 156)
         #expect(screen.backend.destroyed == 0)
     }
 
@@ -231,5 +269,34 @@ import Testing
         let containers = Screen { NavigationStack { Form { Button("a") {} }.navigationTitle("t") } }.all.compactMap { $0.attributes["accessibilityCategory"] as? String }
         #expect(containers.contains("list") && containers.contains("navigation-bar") && !containers.contains("scroll"))
         #expect(Screen { ScrollView { Text(verbatim: "a") } }.all.contains { $0.attributes["accessibilityCategory"] as? String == "scroll" })
+    }
+    @Test func aButtonWritesInTheStyleThatTheAppSets() {
+        func color(@ViewBuilder _ view: @escaping () -> some View) -> String? { Screen { view() }.all.first { $0.attributes["value"] as? String == "go" }?.attributes["color"] as? String }
+        func css(_ color: Color) -> String { color.resolved(in: EnvironmentValues()).css }
+        let button = Button {} label: { Text(verbatim: "go") }
+        #expect(color { button } == css(.blue) && color { button.foregroundStyle(.red) } == css(.red) && color { VStack { button }.foregroundColor(.red) } == css(.red))
+        #expect(color { button.buttonStyle(.borderedProminent) } == css(.white) && color { button.buttonStyle(.borderedProminent).foregroundColor(.red) } == css(.red))
+        #expect(color { button.buttonStyle(.bordered).foregroundStyle(.red) } == css(.red) && color { button.buttonStyle(.glassProminent).foregroundStyle(.red) } == css(.red))
+        // The gray of a header is not the app's, and what cannot be pressed looks so.
+        #expect(color { List { Section { Text(verbatim: "a") } header: { button } } } == css(.blue))
+        #expect(color { button.disabled(true).foregroundStyle(.red) } == css(.tertiary))
+    }
+
+    @Test func choicesMayStandInSections() {
+        struct Page<Style: PickerStyle>: View {
+            let style: Style
+            var body: some View {
+                Form {
+                    Picker("Topping", selection: .constant("b" as String?)) {
+                        Section { Text(verbatim: "None").tag(nil as String?) }
+                        Section("More") { ForEach(["a", "b"], id: \.self) { Text(verbatim: $0).tag($0 as String?) } }
+                    }.pickerStyle(style)
+                }
+            }
+        }
+        let size = CGSize(width: 400, height: 800)
+        #expect(Screen(size) { Page(style: .menu) }.texts == ["Topping", "b"])
+        #expect(Screen(size) { Page(style: .navigationLink) }.texts == ["Topping", "b"])
+        #expect(Screen(size) { Page(style: .segmented) }.texts == ["None", "a", "b"])
     }
 }

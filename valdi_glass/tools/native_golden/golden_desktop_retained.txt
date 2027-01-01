@@ -298,7 +298,7 @@ ad_seq_clip_turns.f3_same retained-vs-fresh identical
 ad_seq_clip_turns.f4_back 720x1280 mean=146.63,116.04,172.39 hash=23c866fbb50f7a26
 ad_seq_clip_turns.f4_back executed steps=6 draws=3 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=320212 shown=content
 ad_seq_clip_turns.f4_back retained-vs-fresh identical
-ag_gradients_and_corners 720x1280 mean=143.49,132.83,159.81 hash=31d5f0446bc5c16d
+ag_gradients_and_corners 720x1280 mean=144.64,133.99,159.04 hash=004f54c51b48eb29
 ag_gradients_and_corners executed steps=16 draws=7 captures=1 blur_passes=3 jfa_fields=0 scene_passes=2 background=drawn target_copies=0 damage_rects=1 damage_px=921600 shown=content
 ai_group_looks 720x1280 mean=137.19,129.66,154.02 hash=08ce80c083aa7ef8
 ai_group_looks executed steps=156 draws=100 captures=1 blur_passes=3 jfa_fields=0 scene_passes=97 background=drawn target_copies=22 damage_rects=1 damage_px=921600 shown=content

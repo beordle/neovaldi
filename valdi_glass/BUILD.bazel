@@ -1,6 +1,9 @@
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "objc_library")
 
-exports_files(["web/fonts/Inter.ttf"])
+exports_files([
+    "web/fonts/Inter.ttf",
+    "web/fonts/RobotoMono.ttf",
+])
 
 # The scene: the flat list of instances and batches a frame is made of, and the glyph atlas its
 # sprites point into. It is what a UI layer tree is turned into and what a renderer consumes,

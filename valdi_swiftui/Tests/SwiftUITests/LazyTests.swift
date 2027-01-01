@@ -149,6 +149,23 @@ import Testing
         #expect(screen.text("foot 0").midY == 435)
     }
 
+    /// Under a bar what goes on is blurred once it does, and behind the header that stays below the bar.
+    @Test func whatGoesOnUnderABarIsBlurred() {
+        let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { ScrollView { LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
+            ForEach(0..<9) { section in Section { Color.red.frame(height: 200) } header: { Text(verbatim: "head \(section)").frame(height: 20) } }
+        } }.navigationTitle("page").navigationBarTitleDisplayMode(.inline) } }
+        func blurs() -> [CGRect] { screen.all.filter { $0.name == "ValdiVariableBlurView" }.map(\.place) }
+        #expect(blurs().isEmpty)
+        screen.scroll(to: CGPoint(x: 0, y: 30))
+        #expect(blurs().count == 2 && blurs().contains(CGRect(x: 0, y: 0, width: 400, height: 54)) && blurs().contains { $0.height == 20 && $0.width == 400 })
+        // The next header takes over where the section ends.
+        let first = screen.all.first { $0.name == "ValdiVariableBlurView" }!.id
+        screen.scroll(to: CGPoint(x: 0, y: 230))
+        #expect(blurs().count == 2 && screen.all.first { $0.name == "ValdiVariableBlurView" }!.id != first)
+        screen.scroll(to: .zero)
+        #expect(blurs().isEmpty)
+    }
+
     @Test func outsideOfAScrollViewAllIsMade() {
         #expect(Screen { LazyVStack(spacing: 0) { ForEach(0..<50) { _ in Color.red.frame(height: 40) } } }.boxes(.red).count == 50)
     }

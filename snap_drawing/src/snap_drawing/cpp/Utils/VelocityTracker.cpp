@@ -13,12 +13,17 @@ namespace snap::drawing {
 
 const Scalar kApproxSqrt2 = 1.41421356237f;
 const size_t kMomentHistory = 10;
+// What came before a rest as long as this says nothing of the speed after it.
+const double kRestSeconds = 0.055;
 
 VelocityTracker::VelocityTracker() = default;
 
 VelocityTracker::Moment::Moment(const TimePoint& time, Scalar sample) : time(time), sample(sample) {}
 
 void VelocityTracker::addSample(const TimePoint& time, Scalar sample) {
+    if (!_moments.empty() && (time - _moments.front().time).seconds() > kRestSeconds) {
+        _moments.clear();
+    }
     // First element in the list is the most recent event
     _moments.emplace_front(time, sample);
     while (_moments.size() > kMomentHistory) {

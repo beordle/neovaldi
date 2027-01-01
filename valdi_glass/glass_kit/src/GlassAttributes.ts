@@ -223,6 +223,11 @@ export interface LiquidGlassOptics {
   outerStrokeAlpha?: number;
   /** Surfaces sharing a non-zero group id fuse into one droplet when they come close. */
   mergeGroup?: number;
+  /**
+   * How round the neck between the surfaces of a group is, in points: they begin to reach for each
+   * other when they are this near, and touch at 0.586 of it. The same for all of a group.
+   */
+  mergeRadius?: number;
   glassMaterial?: GlassMaterial;
   /** Raw material bit field. Prefer `glassMaterial`; this exists for values it cannot name. */
   materialFlags?: number;

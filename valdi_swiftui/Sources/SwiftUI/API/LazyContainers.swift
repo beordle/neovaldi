@@ -102,6 +102,7 @@ struct LazySetup {
 /// Lines of views, one after another. Only those in sight are made and measured: the others count with the length that they had
 /// when they were, or with the mean of those that are known.
 @MainActor final class LazyItem: LayoutItem {
+    override var fillsWithPart: Bool { parts.count == 1 }
     private unowned let node: _ViewNode
     private let read: () -> LazySetup
     private var lengths: [ObjectIdentifier: CGFloat] = [:]
@@ -331,14 +332,14 @@ struct LazySetup {
             let header = setup.pinned.contains(.sectionHeaders) ? cells.first { $0.role == .header } : nil
             let footer = setup.pinned.contains(.sectionFooters) ? cells.first { $0.role == .footer } : nil
             guard header != nil || footer != nil else {
-                for cell in cells { cell.item.render(cell.frame.offsetBy(dx: frame.minX, dy: frame.minY), cell.offered, &pass) }
+                for cell in backToFront(cells, \.item) { cell.item.render(cell.frame.offsetBy(dx: frame.minX, dy: frame.minY), cell.offered, &pass) }
                 continue
             }
             guard isNear(range, sight) else { continue }
             // What is pinned stays within its section, which is an element of its own, and lies over the rows.
             let place = isDown ? CGRect(x: 0, y: range.start, width: frame.width, height: range.end - range.start) : CGRect(x: range.start, y: 0, width: range.end - range.start, height: frame.height)
             pass.add((header ?? footer)!.item.elementID("section"), "view", place.offsetBy(dx: frame.minX, dy: frame.minY)) { inside in
-                for cell in cells where cell.item !== header?.item && cell.item !== footer?.item {
+                for cell in backToFront(cells, \.item) where cell.item !== header?.item && cell.item !== footer?.item {
                     cell.item.render(cell.frame.offsetBy(dx: -place.minX, dy: -place.minY), cell.offered, &inside)
                 }
                 if let footer { pin(footer, place, visible, isDown, toEnd: true, after: header?.frame, &inside) }
@@ -347,18 +348,30 @@ struct LazySetup {
         }
     }
     private func pin(_ cell: Cell, _ section: CGRect, _ visible: ClosedRange<CGFloat>, _ isDown: Bool, toEnd: Bool, after header: CGRect?, _ pass: inout RenderPass) {
-        var place = cell.frame.offsetBy(dx: -section.minX, dy: -section.minY), attributes: [String: AttributeValue] = [:]
+        var place = cell.frame.offsetBy(dx: -section.minX, dy: -section.minY), attributes: [String: AttributeValue] = [:], isHeld = false
         if isDown, !toEnd {
             // The engine holds it in place as it scrolls.
             attributes["stickyPosition"] = .string("top")
-            pass.scroll?.places.pinsHeaders = true
+            if let places = pass.scroll?.places {
+                places.pinsHeaders = true
+                // While it stays below the bar, its rows go on behind it.
+                if let edge = places.edge, visible.lowerBound.isFinite {
+                    let line = visible.lowerBound + edge, now = places.visible.minY
+                    places.turns += [now + section.minY - line + EdgeBlur.start, now + section.maxY - line]
+                    isHeld = section.minY + EdgeBlur.start <= line && line < section.maxY
+                    if isHeld { places.holdsHeader = true }
+                }
+            }
         } else if visible.lowerBound.isFinite {
             pass.scroll?.places.isWatched = true
             if isDown { place.origin.y = max(min(place.minY, visible.upperBound - section.minY - place.height), header?.height ?? 0) } else if toEnd {
                 place.origin.x = max(min(place.minX, visible.upperBound - section.minX - place.width), header?.width ?? 0)
             } else { place.origin.x = min(max(place.minX, visible.lowerBound - section.minX), section.width - place.width) }
         }
-        pass.add(cell.item.elementID("pinned"), "view", place, attributes) { cell.item.render(CGRect(origin: .zero, size: place.size), cell.offered, &$0) }
+        pass.add(cell.item.elementID("pinned"), "view", place, attributes) {
+            if isHeld { $0.add(cell.item.elementID("edge"), "ValdiVariableBlurView", CGRect(x: -place.minX, y: 0, width: section.width, height: place.height), EdgeBlur.attributes(.background, in: node.environment)) }
+            cell.item.render(CGRect(origin: .zero, size: place.size), cell.offered, &$0)
+        }
     }
 
     /// About where a view lies that is not in sight.

@@ -4,6 +4,8 @@ on:
   pull_request:
     paths: &engine
       - "valdi_glass/**"
+      # The blur under a bar, whose numbers a spec of the kit compares with its own.
+      - "valdi_swiftui/Sources/SwiftUI/API/ScrollView.swift"
       # What it is built from and by.
       - "snap_drawing/**"
       - "valdi/**"
@@ -171,13 +173,11 @@ jobs:
   kit:
     name: Component library types and specs
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      # The TypeScript that valdi_glass/package-lock.json pins.
-      - name: Install the pinned TypeScript
-        working-directory: valdi_glass
-        run: npm ci
+      # The TypeScript and the browser that valdi_glass/package-lock.json pins.
+      - uses: ./.github/actions/page-checks-setup
       - name: Type-check glass_kit and valdi_tsx_app
         run: valdi_glass/tools/check_kit_types.sh
       # The specs of the component library and of the gallery, in node: an answer in seconds. The

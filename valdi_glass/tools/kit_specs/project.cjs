@@ -9,7 +9,11 @@ const GLASS_ROOT = path.resolve(__dirname, '..', '..');
 const REPO_ROOT = path.resolve(GLASS_ROOT, '..');
 const TSCONFIG = path.join(__dirname, 'tsconfig.json');
 
-/** The TypeScript that valdi_glass/package-lock.json pins. `npm ci` in valdi_glass installs it. */
+/**
+ * The TypeScript that valdi_glass/package-lock.json pins. `npm ci` in valdi_glass installs it. It is the version that
+ * the compiler of the runtime builds the modules with (bzl/valdi/npm/pnpm-lock.yaml): a later one infers types that
+ * this one asks for (TS7022, for a property initialised with a callback that refers to it). Change both together.
+ */
 function loadTypeScript() {
   const entry = path.join(GLASS_ROOT, 'node_modules', 'typescript');
   if (!fs.existsSync(entry)) {

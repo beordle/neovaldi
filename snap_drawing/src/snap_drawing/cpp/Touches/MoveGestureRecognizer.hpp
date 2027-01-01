@@ -92,7 +92,11 @@ protected:
             }
         }
 
-        _moveState.value().lastEvent = _moveState.value().currentEvent;
+        // Of a finger that is only still down nothing is known but that. It can be told of later than the move that is
+        // heard after it, so no speed is measured from there.
+        if (_moveState.value().currentEvent.getType() != TouchEventTypeIdle) {
+            _moveState.value().lastEvent = _moveState.value().currentEvent;
+        }
         _moveState.value().currentEvent = event;
     }
 

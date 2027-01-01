@@ -3,11 +3,21 @@ import CoreGraphics
 /// A method that is called by its name in Objective-C. There is none here, so it holds the method itself:
 /// `Selector(Coordinator.handleTap(_:))` in place of `#selector`.
 public struct Selector {
-    let call: @MainActor (Any, UIGestureRecognizer) -> Void
+    let call: @MainActor (Any, [Any?]) -> Void
     public init<Target, Sender>(_ method: @escaping @MainActor (Target) -> (Sender) -> Void) {
-        call = { target, sender in
-            guard let target = target as? Target, let sender = sender as? Sender else { return }
+        call = { target, given in
+            guard let target = target as? Target, let sender = given[0] as? Sender else { return }
             method(target)(sender)
+        }
+    }
+    /// One that is told what came of something, such as `image(_:didFinishSavingWithError:contextInfo:)`.
+    public init<Target, Thing, Failure, Context>(_ method: @escaping @MainActor (Target) -> (Thing, Failure, Context) -> Void) {
+        call = { target, given in
+            // Either kind of pointer is the same thing for Objective-C, which also gives none where a method does not expect that: here that is one to nowhere.
+            let pointer = given[2] as? UnsafeMutableRawPointer
+            let context = given[2] as? Context ?? UnsafeRawPointer(pointer) as? Context ?? UnsafeRawPointer(bitPattern: 1) as? Context ?? UnsafeMutableRawPointer(bitPattern: 1) as? Context
+            guard let target = target as? Target, let thing = given[0] as? Thing, let failure = given[1] as? Failure, let context else { return }
+            method(target)(thing, failure, context)
         }
     }
 }
@@ -35,7 +45,7 @@ public struct _Touches {
     }
 }
 
-@MainActor open class UIGestureRecognizer: NSObject {
+@preconcurrency @MainActor open class UIGestureRecognizer: NSObject {
     public enum State: Int, Sendable {
         case possible, began, changed, ended, cancelled, failed
         public static let recognized: State = .ended
@@ -55,9 +65,10 @@ public struct _Touches {
     public func require(toFail otherGestureRecognizer: UIGestureRecognizer) {
         others[ObjectIdentifier(otherGestureRecognizer)] = { [weak otherGestureRecognizer] in otherGestureRecognizer }
     }
-    /// In `view`, which is this recognizer's own or a view above it.
+    /// In `view`, which is this recognizer's own or a view above it, or in the window.
     open func location(in view: UIView?) -> CGPoint {
         var point = middle, place = self.view
+        if view == nil, let corner = place?._windowCorner { return CGPoint(x: point.x + corner.x, y: point.y + corner.y) }
         while let here = place, here !== view, here.superview != nil {
             point = CGPoint(x: point.x + here.frame.minX, y: point.y + here.frame.minY)
             place = here.superview
@@ -98,7 +109,7 @@ public struct _Touches {
     final func want() { isReady = true }
     final func become(_ state: State) {
         self.state = state
-        if let target, let action { action.call(target, self) }
+        if let target, let action { action.call(target, [self]) }
         _changed()
     }
     /// For a recognizer that acts by itself.
@@ -200,7 +211,7 @@ open class UIPanGestureRecognizer: UIGestureRecognizer {
 }
 
 /// Hands the touches on a view to its recognizers, and to those of the views above it.
-@MainActor public final class _TouchDispatcher {
+@preconcurrency @MainActor public final class _TouchDispatcher {
     private var recognizers: [UIGestureRecognizer] = []
     /// The recognizers with where their view lies in the one that the touches are in.
     private var offsets: [ObjectIdentifier: CGPoint] = [:]

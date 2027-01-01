@@ -113,6 +113,18 @@
       ]
     },
     {
+      "name": "GradientMixing", "cpp": { "underlying": "uint32_t" }, "wgsl_prefix": "GRADIENT_MIXING", "wgsl_operands": ["mixing"],
+      "doc": [
+        "What the colours between two stops of a gradient are mixed in. The stops of an instance are in it",
+        "already and premultiplied (set_gradient_stop), so that a colour counts by its opacity, as in CSS."
+      ],
+      "values": [
+        { "name": "Encoded", "value": 0, "doc": "the colours of the scene as they are written" },
+        { "name": "Oklab", "value": 1, "doc": "as the eye sees what is between two colours" },
+        { "name": "Light", "value": 2, "doc": "their light" }
+      ]
+    },
+    {
       "name": "FramePyramid", "cpp": { "underlying": "uint32_t" },
       "doc": "A blur pyramid: the scene as it was at some point of the frame at level 0, and blurred levels of it: three, and a fourth when a glass of the scene blurs that far (FramePlanner::kUsualBlurLod).",
       "values": [
@@ -353,7 +365,8 @@
         { "name": "Stops", "shift": 0, "bits": 4, "doc": "how many of its stops count, 1 to 8" },
         { "name": "Radial", "shift": 4, "bits": 1, "doc": "runs outwards from a centre; without it, along a line" },
         { "name": "Masked", "shift": 5, "bits": 1, "doc": "fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle" },
-        { "name": "Conic", "shift": 6, "bits": 1, "doc": "runs around a centre by angle (SwiftUI AngularGradient / QuartzCore conic_shading)" }
+        { "name": "Conic", "shift": 6, "bits": 1, "doc": "runs around a centre by angle (SwiftUI AngularGradient / QuartzCore conic_shading)" },
+        { "name": "Mixing", "shift": 7, "bits": 2, "enum": "GradientMixing", "doc": "what the colours are mixed in" }
       ]
     },
     {
@@ -448,7 +461,7 @@
       ]
     },
     {
-      "name": "GlassInstance", "role": "instance", "size": 112,
+      "name": "GlassInstance", "role": "instance", "size": 128,
       "fields": [
         { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
         { "name": "radius", "type": "f32" },
@@ -471,7 +484,11 @@
         { "name": "clip_id", "type": "u32" },
         { "name": "roughness", "type": "f32" },
         { "name": "body_inset", "type": "f32" },
-        { "name": "corners", "type": "u32" }
+        { "name": "corners", "type": "u32" },
+        { "name": "merge_radius", "type": "f32" },
+        { "name": "_pad0", "type": "u32" },
+        { "name": "_pad1", "type": "u32" },
+        { "name": "_pad2", "type": "u32" }
       ]
     },
     {
@@ -685,7 +702,7 @@
         { "name": "parent", "type": "u32", "doc": "the group it is in, by number; 0 for none" },
         { "name": "level", "type": "u32", "doc": "how many groups it is in" },
         { "name": "recolors", "type": "u32", "doc": "1 when `recolor` is to be used" },
-        { "name": "_pad0", "type": "u32" },
+        { "name": "clip_id", "type": "u32", "doc": "an upright rectangle that cuts the picture once it has its look (GlassScene::is_rect_clip); 0 for none" },
         { "name": "_pad1", "type": "u32" },
         { "name": "recolor", "type": "array<vec4f,5>", "doc": "each color becomes r, g, b and a times the first four, and the fifth, held to 0 to 1; in the values that a display is sent, not premultiplied" }
       ]

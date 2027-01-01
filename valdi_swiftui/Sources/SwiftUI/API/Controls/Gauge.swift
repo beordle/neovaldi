@@ -117,22 +117,22 @@ private struct FilledLine: View {
 
 /// The colors along a gauge: one, or those of a gradient.
 private struct Scale {
-    let stops: [GradientPaint.Stop]
+    private let paint: GradientPaint
     init(_ environment: EnvironmentValues) {
         let paint = TintShapeStyle()._resolve(in: environment).paint
-        if case .gradient(let gradient) = paint { stops = gradient.stops } else { stops = [GradientPaint.Stop(color: paint.color, location: 0)] }
+        if case .gradient(let gradient) = paint { self.paint = gradient } else { self.paint = GradientPaint(stops: [.init(color: paint.color, location: 0)], kind: .linear(.leading, .trailing)) }
     }
-    var isPlain: Bool { stops.count < 2 }
+    var isPlain: Bool { paint.stops.count < 2 }
     func color(_ place: Double) -> Color {
-        let after = stops.firstIndex { Double($0.location) >= place } ?? stops.count - 1, before = max(after - 1, 0), a = stops[before], b = stops[after]
-        let span = Double(b.location - a.location), part = span > 0 ? min(max((place - Double(a.location)) / span, 0), 1) : 0
-        func mix(_ from: Double, _ to: Double) -> Double { from + (to - from) * part }
-        return Color(.sRGB, red: mix(a.color.red, b.color.red), green: mix(a.color.green, b.color.green), blue: mix(a.color.blue, b.color.blue), opacity: mix(a.color.opacity, b.color.opacity))
+        let color = paint.color(at: CGFloat(place))
+        return Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.opacity)
     }
     /// The colors of one part of it.
-    func gradient(_ from: Double, _ to: Double) -> LinearGradient {
-        LinearGradient(stops: (0...8).map { Gradient.Stop(color: color(from + (to - from) * Double($0) / 8), location: CGFloat($0) / 8) }, startPoint: .leading, endPoint: .trailing)
-    }
+    func gradient(_ from: Double, _ to: Double) -> some ShapeStyle { PartOfScale(paint: paint.part(from: CGFloat(from), to: CGFloat(to))) }
+}
+private struct PartOfScale: ShapeStyle {
+    let paint: GradientPaint
+    func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle { _ResolvedStyle(paint: .gradient(paint)) }
 }
 private struct MarkedLine: View {
     let configuration: GaugeStyleConfiguration

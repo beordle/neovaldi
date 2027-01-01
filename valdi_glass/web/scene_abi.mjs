@@ -57,6 +57,14 @@ export const QuadMode = Object.freeze({
   EdgeLight: 3, // Apple Intelligence SiriUICore-style animated perimeter light ribbon with organic noise modulation along the squircle edge
 });
 
+// What the colours between two stops of a gradient are mixed in. The stops of an instance are in it
+// already and premultiplied (set_gradient_stop), so that a colour counts by its opacity, as in CSS.
+export const GradientMixing = Object.freeze({
+  Encoded: 0, // the colours of the scene as they are written
+  Oklab: 1, // as the eye sees what is between two colours
+  Light: 2, // their light
+});
+
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and blurred levels of it: three, and a fourth when a glass of the scene blurs that far (FramePlanner::kUsualBlurLod).
 export const FramePyramid = Object.freeze({
   Background: 0, // the finished Background layer; can outlive the frame
@@ -374,11 +382,14 @@ export const GradientFlags = Object.freeze({
   CONIC_BIT: 0x40,
   CONIC_SHIFT: 6,
   CONIC_MASK: 0x1, // runs around a centre by angle (SwiftUI AngularGradient / QuartzCore conic_shading)
+  MIXING_SHIFT: 7,
+  MIXING_MASK: 0x3, // what the colours are mixed in
 });
 export const gradientFlagsStops = flags => flags & 0xF;
 export const gradientFlagsRadial = flags => ((flags >>> 4) & 0x1) !== 0;
 export const gradientFlagsMasked = flags => ((flags >>> 5) & 0x1) !== 0;
 export const gradientFlagsConic = flags => ((flags >>> 6) & 0x1) !== 0;
+export const gradientFlagsMixing = flags => (flags >>> 7) & 0x3;
 
 // Layout of PolySpriteInstance::flags (hardware GPU CoreImage-style image/video filter pipeline).
 export const PolySpriteFlags = Object.freeze({
@@ -471,6 +482,7 @@ export const GroupLook = Object.freeze({
   PARENT: 3, // the group it is in, by number; 0 for none
   LEVEL: 4, // how many groups it is in
   RECOLORS: 5, // 1 when `recolor` is to be used
+  CLIP_ID: 6, // an upright rectangle that cuts the picture once it has its look (GlassScene::is_rect_clip); 0 for none
   RECOLOR: 8, // array<vec4<f32>, 5>
 });
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.
@@ -650,8 +662,8 @@ export const PolySpriteInstance = Object.freeze({
   FLAGS: 15,
 });
 export const GlassInstance = Object.freeze({
-  BYTES: 112,
-  WORDS: 28,
+  BYTES: 128,
+  WORDS: 32,
   X: 0,
   Y: 1,
   W: 2,
@@ -680,6 +692,7 @@ export const GlassInstance = Object.freeze({
   ROUGHNESS: 25,
   BODY_INSET: 26,
   CORNERS: 27,
+  MERGE_RADIUS: 28,
 });
 export const JfaGlassInstance = Object.freeze({
   BYTES: 96,

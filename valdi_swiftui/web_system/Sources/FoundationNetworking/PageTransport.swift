@@ -1,4 +1,4 @@
-import CWebSystem
+internal import CWebSystem
 import Dispatch
 import Foundation
 

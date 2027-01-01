@@ -17,6 +17,8 @@ import Foundation
     var lineHeight: AttributedString.LineHeight?
     var alignment = TextAlignment.leading
     var truncation = Text.TruncationMode.tail
+    /// Whether what there is no room for is just left out, without a mark in its place.
+    var leavesNoMark = false
     /// All fonts get so much of their size.
     var scale: CGFloat = 1
     /// How much closer all letters stand.
@@ -63,13 +65,24 @@ import Foundation
             if case .text(let text) = piece.content { glyphs += text.map { Glyph(character: $0, piece: index) } } else { glyphs.append(Glyph(character: "\u{FFFC}", piece: index)) }
         }
         let ranges = breakLines(glyphs, limit ?? .infinity)
+        /// What a paragraph says of a line in it, and whether it is its first and its last.
+        func paragraph(of range: Range<Int>) -> (says: TextParagraph, isFirst: Bool, isLast: Bool)? {
+            guard isInParagraphs, let says = self.paragraph(glyphs, at: range.lowerBound) else { return nil }
+            return (says, range.lowerBound == 0 || glyphs[range.lowerBound - 1].character.isNewline, range.isEmpty || range.upperBound == glyphs.count || glyphs[range.upperBound - 1].character.isNewline)
+        }
+        var lines: [(says: TextParagraph, isFirst: Bool, isLast: Bool)?] = []
         var block = Block(), y: CGFloat = 0, last = 0
         for (index, range) in ranges.enumerated() {
             // An empty line is as high as the font that it is written in.
             let content = glyphs[range].last?.character.isNewline == true ? glyphs[range].dropLast() : glyphs[range]
             let metrics = metrics(content.isEmpty ? glyphs[range].map(\.piece) + (range.isEmpty ? [max(range.lowerBound - 1, 0)].compactMap { glyphs.indices.contains($0) ? glyphs[$0].piece : 0 } : []) : content.map(\.piece))
-            var line = place(content, metrics)
-            let gap = index == 0 ? 0 : lineSpacing * scale
+            let paragraph = paragraph(of: range)
+            var line = place(content, metrics, paragraph?.says)
+            var gap = index == 0 ? 0 : lineSpacing * scale
+            if index > 0, let paragraph, let before = lines[index - 1] {
+                gap = (before.says.lineSpacing + (paragraph.isFirst ? before.says.spacingAfter + paragraph.says.spacingBefore : 0)) * scale
+            }
+            lines.append(paragraph)
             // The first line is there whatever room there is.
             if index > 0, maxLines > 0 && index >= maxLines || height.map({ y + gap + line.height > $0 + 0.5 }) == true { block.isCut = true; break }
             y += gap
@@ -78,13 +91,25 @@ import Foundation
             block.lines.append(line)
             last = index
         }
-        if block.isCut {
+        if block.isCut, !leavesNoMark {
             let start = ranges[last].lowerBound
             // The end of the text goes into the last line, as much of it as there is room for.
             let rest = truncation == .tail ? glyphs[start..<glyphs[start...].prefix { !$0.character.isNewline }.endIndex] : glyphs[start...]
-            var line = place(cut(rest, limit ?? .infinity)[...], metrics(rest.map(\.piece)))
+            let insets = lines[last]?.says.insets(isFirst: lines[last]!.isFirst, limit ?? .infinity) ?? (left: 0, right: 0)
+            var line = place(cut(rest, (limit ?? .infinity) - insets.left - insets.right)[...], metrics(rest.map(\.piece)), lines[last]?.says)
             line.top = block.lines[last].top
             block.lines[last] = line
+        }
+        if isInParagraphs {
+            var width: CGFloat = 0
+            for (index, line) in block.lines.enumerated() {
+                let insets = lines[index]?.says.insets(isFirst: lines[index]!.isFirst, .infinity) ?? (left: 0, right: 0)
+                width = max(width, insets.left + line.width + insets.right)
+            }
+            // They stand between the edges of the room, however short they are.
+            block.size = CGSize(width: width, height: y)
+            stand(&block, lines, in: fills ?? width, glyphs, ranges, isCut: block.isCut && !leavesNoMark)
+            return block
         }
         block.size = CGSize(width: block.lines.map(\.width).max() ?? 0, height: y)
         for index in block.lines.indices {
@@ -94,8 +119,52 @@ import Foundation
         return block
     }
 
+    /// The width that lines of paragraphs stand in, where that is more than the widest of them takes.
+    var fills: CGFloat?
+    private var isInParagraphs: Bool { pieces.contains { $0.paragraph != nil } }
+    /// That of the piece that the paragraph begins with.
+    private func paragraph(_ glyphs: [Glyph], at index: Int) -> TextParagraph? {
+        guard !glyphs.isEmpty else { return pieces.first?.paragraph }
+        var start = min(index, glyphs.count - 1)
+        while start > 0, !glyphs[start - 1].character.isNewline { start -= 1 }
+        return pieces[glyphs[start].piece].paragraph
+    }
+    private func stand(_ block: inout Block, _ lines: [(says: TextParagraph, isFirst: Bool, isLast: Bool)?], in width: CGFloat, _ glyphs: [Glyph], _ ranges: [Range<Int>], isCut: Bool) {
+        for index in block.lines.indices {
+            guard let (says, isFirst, isLast) = lines[index] else { continue }
+            let insets = says.insets(isFirst: isFirst, width), line = block.lines[index], free = width - insets.left - insets.right - line.width
+            if says.alignment == .justified, !isLast, free > 0, !(isCut && index == block.lines.count - 1) {
+                var words: [Range<Int>] = [], at = ranges[index].lowerBound
+                while at < ranges[index].upperBound {
+                    let word = word(glyphs, from: at)
+                    words.append(word.clamped(to: ranges[index]))
+                    at = word.upperBound
+                }
+                guard words.count > 1 else { continue }
+                // What is free is shared by the places where the line could have ended. Each word is measured for itself, as it is written.
+                let last = glyphs[words[words.count - 1]]
+                let widths = words.dropLast().map { self.width(glyphs[$0]) } + [self.width(last[..<((last.lastIndex { $0.character != " " } ?? last.startIndex - 1) + 1)])]
+                let share = max(width - insets.left - insets.right - widths.reduce(0, +), 0) / CGFloat(words.count - 1), baseline = line.fragments.first?.baseline ?? 0
+                block.lines[index].fragments = []
+                var x = insets.left
+                for (word, width) in zip(words, widths) {
+                    let stretch = glyphs[word], placed = place(stretch, metrics(stretch.map(\.piece)), nil)
+                    for var fragment in placed.fragments {
+                        fragment.frame = fragment.frame.offsetBy(dx: x, dy: baseline - placed.baseline)
+                        fragment.baseline += baseline - placed.baseline
+                        block.lines[index].fragments.append(fragment)
+                    }
+                    x += width + share
+                }
+                continue
+            }
+            let shift: CGFloat = switch says.alignment { case .left: insets.left; case .center: insets.left + free / 2; case .right: insets.left + free; case .justified: insets.left + (says.isRightToLeft ? free : 0) }
+            for fragment in line.fragments.indices { block.lines[index].fragments[fragment].frame.origin.x += shift }
+        }
+    }
+
     /// Where the letters of a line stand.
-    private func place(_ glyphs: ArraySlice<Glyph>, _ metrics: Metrics) -> Line {
+    private func place(_ glyphs: ArraySlice<Glyph>, _ metrics: Metrics, _ paragraph: TextParagraph?) -> Line {
         var line = Line(), x: CGFloat = 0
         let natural = metrics.above + metrics.below
         line.height = switch lineHeight?.rule {
@@ -106,6 +175,13 @@ import Foundation
         }
         // What a line has more than its letters lies half above and half below them.
         line.baseline = metrics.above + (line.height - natural) / 2
+        if let paragraph {
+            if paragraph.heightFactor > 0 { line.height *= paragraph.heightFactor }
+            line.height = max(line.height, paragraph.leastHeight * scale)
+            if paragraph.mostHeight > 0 { line.height = min(line.height, paragraph.mostHeight * scale) }
+            // What a line has more, it has above.
+            line.baseline = line.height - metrics.below
+        }
         for stretch in stretches(glyphs) {
             let advance = width(stretch.text, stretch.piece), offset = pieces[stretch.piece].baselineOffset * scale
             if case .image(let index) = pieces[stretch.piece].content {
@@ -151,7 +227,13 @@ import Foundation
     /// The glyphs of each line; a line that a newline ends has it at its end.
     private func breakLines(_ glyphs: [Glyph], _ limit: CGFloat) -> [Range<Int>] {
         var lines: [Range<Int>] = [], start = 0, at = 0
+        let isInParagraphs = isInParagraphs, whole = limit
         while at < glyphs.count {
+            var limit = whole
+            if isInParagraphs, let says = paragraph(glyphs, at: at) {
+                let insets = says.insets(isFirst: at == 0 || glyphs[at - 1].character.isNewline, whole)
+                limit = max(whole - insets.left - insets.right, 1)
+            }
             var end = at
             var used: CGFloat = 0
             // A word at a time, as long as they fit.
@@ -184,6 +266,11 @@ import Foundation
     }
     private func word(_ glyphs: [Glyph], from start: Int) -> Range<Int> {
         var end = start + 1
+        // The spaces after a letter go with it.
+        if pieces[glyphs[start].piece].paragraph?.breaksWords == true {
+            while end < glyphs.count, glyphs[end].character == " " { end += 1 }
+            return start..<end
+        }
         while end < glyphs.count, !glyphs[end].character.isNewline, !Self.mayBreak(glyphs[end - 1].character, glyphs[end].character) { end += 1 }
         return start..<end
     }

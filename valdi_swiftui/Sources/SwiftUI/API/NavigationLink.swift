@@ -9,9 +9,11 @@ public struct NavigationLink<Label: View, Destination: View>: View {
     }
     let target: Target
     nonisolated(unsafe) let label: Label
+    /// Whether its page belongs into the next column, where there is one; else it comes over the page that the link is on.
+    private var leadsToDetail = true
     nonisolated init(target: Target, label: Label) { (self.target, self.label) = (target, label) }
 
-    @Environment(\.stack) private var stack
+    @Environment(\.stack) private var ownStack
     @Environment(\.columnLink) private var column
     @Environment(\.isInForm) private var isInForm
     @Environment(\.isInBar) private var isInBar
@@ -24,12 +26,16 @@ public struct NavigationLink<Label: View, Destination: View>: View {
         if isInForm, !isInBar {
             label.frame(maxWidth: .infinity, alignment: .leading).opacity(isLive ? 1 : 0.4)
             .modifier(RowModifier(part: .arrow(Group {
-                if indicator != .hidden { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.tertiary).opacity(isLive ? 1 : 0.4).accessibilityHidden(true) }
+                if indicator != .hidden, !isInColumn { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.tertiary).padding(.trailing, 1.3).opacity(isLive ? 1 : 0.4).accessibilityHidden(true) }
             })))
-            .modifier(RowModifier(part: .tap(isLive ? open : nil, value: value.map { AnyHashable($0) })))
+            .modifier(RowModifier(part: .tap(isLive ? open : nil, value: value.map { AnyHashable($0) }, isOpen: isInColumn && column?.opened == identity)))
         } else { Button(action: open) { label }.disabled(!isLive) }
     }
+    private var stack: StackModel? { ownStack ?? (leadsToDetail ? nil : column?.source) }
     private var value: (any Hashable)? { if case .value(let value) = target { value } else { nil } }
+    /// In a column that stays beside what it opens, a link is a choice, and the one that is open looks chosen.
+    private var isInColumn: Bool { stack == nil && column?.isCompact == false }
+    private var identity: AnyHashable { value.map { AnyHashable($0) } ?? AnyHashable(place) }
     private var isLive: Bool {
         guard isEnabled, stack != nil || column != nil else { return false }
         if case .value(nil) = target { return false }
@@ -39,7 +45,10 @@ public struct NavigationLink<Label: View, Destination: View>: View {
         switch target {
         case .value(let value?): if let stack { stack.push(value) } else { column?.select(value) }
         case .value: break
-        case .page(let page): if let stack { stack.push(place, page) {} } else { column?.show(AnyView(page)) }
+        case .page(let page):
+            if let stack { return stack.push(place, page) {} }
+            column?.open(identity)
+            column?.show(AnyView(page))
         case .bound(_, let isActive): withAnimation(.push) { isActive.wrappedValue = true }
         }
     }
@@ -56,6 +65,11 @@ public struct NavigationLink<Label: View, Destination: View>: View {
     }
 }
 extension NavigationLink {
+    nonisolated public func isDetailLink(_ isDetailLink: Bool) -> some View {
+        var link = self
+        link.leadsToDetail = isDetailLink
+        return link
+    }
     nonisolated public init(@ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { self.init(target: .page(destination()), label: label()) }
     nonisolated public init(destination: Destination, @ViewBuilder label: () -> Label) { self.init(target: .page(destination), label: label()) }
 

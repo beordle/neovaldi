@@ -150,6 +150,10 @@ Rect GlassScene::clip_bounds(uint32_t clip_id) const {
     return clip_chains[clip_id < clip_chains.size() ? clip_id : 0].bounds;
 }
 
+bool GlassScene::is_rect_clip(uint32_t clip_id) const {
+    return clip_id == 0 || (clip_id < clips.size() && is_plain_clip(clips, clip_id) && clips[clip_id].parent == 0);
+}
+
 static CompositorLayer resolve_batch_layer(GlassScene& sc, BatchKind kind) {
     bool is_glass_like = (kind == BatchKind::GlassBg || kind == BatchKind::GlassFg ||
                           kind == BatchKind::JfaGlass || kind == BatchKind::VariableBlur);
@@ -321,6 +325,7 @@ bool GlassScene::begin_group(GroupLook look) {
     if (look.level >= kMaxGroupLevels || (is_mask && open_group == 0)) return false;
     look.opacity = std::clamp(look.opacity, 0.0f, 1.0f);
     look.blur = std::max(look.blur, 0.0f);
+    if (!is_rect_clip(look.clip_id)) look.clip_id = 0;
     group_looks.push_back(look);
     open_group = static_cast<uint32_t>(group_looks.size());
     return true;
@@ -671,8 +676,10 @@ void hash_group(ContentHasher& h, const GlassScene& scene, const DrawBatch& b) {
     const uint32_t before = &b != scene.batches.data() ? (&b)[-1].group : 0u;
     for (uint32_t group = b.group; group != 0; group = scene.group_look(group).parent) {
         GroupLook look = scene.group_look(group);
-        look.parent = 0;
+        const uint32_t clip = look.clip_id;
+        look.parent = look.clip_id = 0;
         h.value(look);
+        hash_clip_chain(h, scene.clips, clip);
         h.value(scene.group_at(before, look.level) == group);
     }
     h.value(b.group == 0);
@@ -807,6 +814,13 @@ Rgb from_oklab(Rgb lab) {
             std::max(-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s, -0.75f)};
 }
 
+// display_p3_to_srgb
+Rgb display_p3_to_srgb(Rgb c) {
+    return {1.2249401763f * c.r - 0.2249401763f * c.g,
+            1.0420569547f * c.g - 0.0420569547f * c.r,
+            1.0982736001f * c.b - 0.0196375546f * c.r - 0.0786360456f * c.g};
+}
+
 // mesh_fs at `u`, `v` of the gradient's rectangle, without its dither. `corners` are the
 // gradient's nine colours in OKLab.
 Rgb mesh_color(const MeshGradientInstance& mg, const Rgb corners[9], float u, float v) {
@@ -913,11 +927,21 @@ Rgb presented(ColorModel model, Rgb c) {
     if (model != ColorModel::Display) return {present_channel(c.r), present_channel(c.g), present_channel(c.b)};
     // present_display_srgb_fs: from Display P3.
     const auto shown = [](float v) { return std::clamp(srgb_encode(v), 0.0f, 1.0f); };
-    return {shown(1.2249401763f * c.r - 0.2249401763f * c.g), shown(-0.0420569547f * c.r + 1.0420569547f * c.g),
-            shown(-0.0196375546f * c.r - 0.0786360456f * c.g + 1.0982736001f * c.b)};
+    const Rgb s = display_p3_to_srgb(c);
+    return {shown(s.r), shown(s.g), shown(s.b)};
 }
 
 } // namespace
+
+Vec4 gradient_stop(GradientMixing mixing, ColorModel model, const Vec4& color) {
+    Rgb c{color.r, color.g, color.b};
+    if (mixing != GradientMixing::Encoded) {
+        const Vec4 light = srgb_to_linear(color.r, color.g, color.b);
+        c = {light.r, light.g, light.b};
+        if (mixing == GradientMixing::Oklab) c = to_oklab(model == ColorModel::Display ? display_p3_to_srgb(c) : c);
+    }
+    return {c.r * color.a, c.g * color.a, c.b * color.a, color.a};
+}
 
 SurfaceEdgeColors GlassScene::edge_colors() const {
     // The backdrop is smooth along an edge, so a few samples give its mean.

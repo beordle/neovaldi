@@ -177,7 +177,7 @@ protocol MovedByAttributes { func isMovedByAttributes(from old: Self) -> Bool }
 extension MovedByAttributes { fileprivate func isMoved(from old: Any) -> Bool { (old as? Self).map(isMovedByAttributes) ?? false } }
 
 @MainActor final class PartMotion<V: View, Part: Animatable>: ViewMotion<V> {
-    private let graph: ViewGraph
+    private unowned let graph: ViewGraph
     private let part: WritableKeyPath<V, Part>
     private weak var node: _TypedNode<V>?
     private var motion: Motion<Part.AnimatableData>?

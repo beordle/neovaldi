@@ -32,7 +32,8 @@ const STALLED_MS = 300000;
 /** A line the page logs when something went wrong that it survived. */
 export const BAD_LOG = /Failed to render|destroyed component|Uncaught JS error/;
 
-export const launchBrowser = () => chromium.launch({ args: CHROMIUM_ARGS });
+/** `channel` 'chromium' is the browser that has a window, without it: it also shows notifications. */
+export const launchBrowser = (more = [], channel) => chromium.launch({ channel, args: [...CHROMIUM_ARGS, ...more] });
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -202,18 +203,14 @@ export class Session {
    * brings its own program is started with. Without `settles` it does not wait for the page to
    * come to rest. `prepare(page)` is done before the page loads. With
    * `drawsOnlyWhenAsked` the page draws nothing until draw(): the elements are where they would be,
-   * and its frames come as fast as on a real GPU.
+   * and its frames come as fast as on a real GPU. With `context`, which is the caller's to close, the page finds what earlier pages of it
+   * kept; it otherwise has one of its own.
    */
-  static async open(browser, baseUrl, viewport, { outDir, query = '', settleName, frameMs, appLaunch, settles = true, prepare, drawsOnlyWhenAsked = false } = {}) {
-    const context = await browser.newContext({
-      viewport: { width: viewport.width, height: viewport.height },
-      deviceScaleFactor: viewport.scale ?? 1,
-      hasTouch: viewport.touch,
-      locale: viewport.locale,
-      timezoneId: viewport.timeZone,
-    });
+  static async open(browser, baseUrl, viewport, { outDir, query = '', settleName, frameMs, appLaunch, settles = true, prepare, drawsOnlyWhenAsked = false, context: given } = {}) {
+    const context = given ?? await Session.context(browser, viewport);
+    const page = await context.newPage();
     // The engine itself, for the steps that put a touch in from inside the page (touchesInPage).
-    await context.addInitScript(([launch, drawsOnlyWhenAsked]) => {
+    await page.addInitScript(([launch, drawsOnlyWhenAsked]) => {
       const engineLoaded = ({ mod, rhi }) => {
         window.__smokeEngine = mod;
         if (!drawsOnlyWhenAsked) return;
@@ -235,12 +232,14 @@ export class Session {
       window.__neovaldiHooks = { engineLoaded, appLaunch: launch };
     }, [appLaunch, drawsOnlyWhenAsked]);
     if (frameMs !== undefined) {
-      await context.addInitScript(runByFrames, frameMs);
+      await page.addInitScript(runByFrames, frameMs);
     }
-    const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     const session = new Session(context, page, cdp, viewport, outDir);
+    session.hasOwnContext = !given;
     session.byFrames = frameMs !== undefined;
+    // A picture is taken after the frames that are due, and those may each take seconds to draw.
+    if (session.byFrames) page.setDefaultTimeout(STALLED_MS);
     page.on('console', message => session.logs.push({ type: message.type(), text: message.text() }));
     page.on('pageerror', error => session.logs.push({ type: 'pageerror', text: String(error) }));
     await prepare?.(page);
@@ -251,6 +250,17 @@ export class Session {
     await session.waitFor(async () => (await session.tree()).length > 0, 90000, 500, 'the page to draw its first frame');
     if (settles) await session.settle(settleName, { atLeastMs: 4000 });
     return session;
+  }
+
+  /** A browser that has kept nothing yet. */
+  static context(browser, viewport) {
+    return browser.newContext({
+      viewport: { width: viewport.width, height: viewport.height },
+      deviceScaleFactor: viewport.scale ?? 1,
+      hasTouch: viewport.touch,
+      locale: viewport.locale,
+      timezoneId: viewport.timeZone,
+    });
   }
 
   /** Starts a wait, and returns whether `ms` of it have gone by, in the time the page goes by. */
@@ -265,7 +275,7 @@ export class Session {
   }
 
   async close() {
-    await this.context.close();
+    await (this.hasOwnContext === false ? this.page : this.context).close();
   }
 
   /** The log lines that mean a failure, from `from` on: console errors, page errors, and lines matching BAD_LOG. */

@@ -26,7 +26,7 @@ enum SymbolNames {
     static func name(of symbol: String, in locale: Locale) -> String {
         // In a circle or filled, it means the same.
         var base = symbol[...]
-        while let end = [".fill", ".circle", ".square"].first(where: { base.hasSuffix($0) }), known[String(base)] == nil { base = base.dropLast(end.count) }
+        while let end = [".fill", ".circle", ".square", ".rectangle"].first(where: { base.hasSuffix($0) }), known[String(base)] == nil { base = base.dropLast(end.count) }
         guard let name = known[String(base)] else { return symbol.replacingOccurrences(of: ".", with: " ") }
         return locale.identifier.hasPrefix("zh") ? name.chinese : name.english
     }

@@ -144,15 +144,16 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
     private func wrap(_ item: LayoutItem, _ used: inout [ObjectIdentifier: LayoutItem]) -> LayoutItem {
         let key = ObjectIdentifier(item)
         if view.modifier.hasItem {
-            if wrappers[key] == nil {
-                let wrapper = view.modifier.makeItem(item, self)
-                (wrapper as? any ModifierUpdatable)?.bring()
-                wrappers[key] = wrapper
-            }
+            if wrappers[key] == nil { wrappers[key] = (item.bare as? SectionItem).map { ModifiedSectionItem($0) { [unowned self] in make($0) } } ?? make(item) }
         } else if wrappers[key] == nil { wrappers[key] = DirectionItem(item) }
         let wrapper = wrappers[key]!
         (wrapper as? DirectionItem)?.isRightToLeft = inside.layoutDirection == .rightToLeft
         used[key] = wrapper
+        return wrapper
+    }
+    private func make(_ item: LayoutItem) -> LayoutItem {
+        let wrapper = view.modifier.makeItem(item, self)
+        (wrapper as? any ModifierUpdatable)?.bring()
         return wrapper
     }
     private func keep(_ used: [ObjectIdentifier: LayoutItem]) {
@@ -246,17 +247,28 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
             owner.sides[ObjectIdentifier(self)] = node
             overlap = OverlapItem(owner.graph, alignment) { [unowned node = node!] in node.items }
             overlap!.node = node
+            found = nil
         }
         overlap!.alignment = alignment
         return overlap!
     }
+    /// The controls in the view, which is not shown. Kept until something in it is evaluated: a layout alone changes nothing about them.
+    func controls(_ view: any View, _ owner: _ViewNode, _ pass: RenderPass) -> [Element.Control] {
+        let item = item(view, .center, owner)
+        if let found, found.evaluations == node!.evaluationsInside { return found.controls }
+        let controls = item.controls(pass)
+        // What is evaluated in the course of it is part of it.
+        found = (node!.evaluationsInside, controls)
+        return controls
+    }
+    private var found: (evaluations: Int, controls: [Element.Control])?
     /// The parts of the view, each to be placed by itself. After `item`.
     var parts: [LayoutItem] { node?.items ?? [] }
     /// Before its owner goes: with that, it goes by itself.
     func unmount() {
         node?.parent?.sides[ObjectIdentifier(self)] = nil
         node?.unmount()
-        (node, overlap, made) = (nil, nil, nil)
+        (node, overlap, made, found) = (nil, nil, nil, nil)
     }
 }
 

@@ -4,6 +4,8 @@ import Foundation
 public struct NavigationStack<Data, Root: View>: View {
     nonisolated(unsafe) let root: Root
     nonisolated(unsafe) let path: (@MainActor () -> PathAccess)?
+    /// The way to the next column, where each page of the stack is one of a column.
+    nonisolated(unsafe) var link: ColumnLink?
     @State private var own = NavigationPath()
     @State private var model = StackModel()
     @Environment(\.outerBack) private var outerBack
@@ -12,14 +14,18 @@ public struct NavigationStack<Data, Root: View>: View {
     public var body: some View {
         let path = path?() ?? PathAccess($own)
         if let column { column.path = path }
-        return BarredView(content: StackPage(view: root), path: path, model: model, outerBack: outerBack, search: searchSlot).modifier(PageScope())
-            .modifier(EnvironmentModifier(value: model) { ($0.stack, $0.columnLink, $0.columnStack, $0.outerBack, $0.searchSlot) = ($1, nil, nil, nil, nil) })
+        return BarredView(content: StackPage(view: root.modifier(SidebarToggleModifier())), path: path, model: model, outerBack: outerBack, search: searchSlot).modifier(PageScope())
+            .modifier(EnvironmentModifier(value: (model, link)) { values, column in
+                (values.stack, values.columnLink, values.columnStack, values.outerBack, values.searchSlot) = (column.0, nil, nil, nil, nil)
+                column.1?.lead(column.0, &values)
+            })
             .onAppear { column?.open(path) }
             .onDisappear { column?.path = nil }
     }
 }
 extension NavigationStack where Data == NavigationPath {
     nonisolated public init(@ViewBuilder root: () -> Root) { (self.root, path) = (root(), nil) }
+    nonisolated init(link: ColumnLink, @ViewBuilder root: () -> Root) { (self.root, path, self.link) = (root(), nil, link) }
     nonisolated public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) {
         nonisolated(unsafe) let path = path
         (self.root, self.path) = (root(), { PathAccess(path) })
@@ -121,7 +127,7 @@ extension EnvironmentValues {
 extension View {
     /// How the page of a value looks, for the stack that this view is in.
     nonisolated public func navigationDestination<D: Hashable, C: View>(for data: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View {
-        modifier(DestinationMaker { value in (value as? D).map { destination($0) } })
+        modifier(DestinationMaker { value in (value as? D).map { value in MadePage { destination(value) } } })
     }
     /// A page over this one in the navigation stack that it is in.
     nonisolated public func navigationDestination<V: View>(isPresented: Binding<Bool>, @ViewBuilder destination: () -> V) -> some View {
@@ -131,6 +137,11 @@ extension View {
         let isPresented = Binding<Bool>(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
         return modifier(DestinationModifier(isPresented: isPresented, page: item.wrappedValue.map { destination($0).id($0) }))
     }
+}
+/// The page of a value is made in a view of its own: what it reads on the way changes it, whoever has declared it.
+private struct MadePage<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: Content { content() }
 }
 private struct DestinationMaker: PrimitiveModifier {
     nonisolated(unsafe) let make: (Any) -> (any View)?
@@ -160,7 +171,7 @@ struct DestinationModifier: PrimitiveModifier {
         }
         if side == nil { side = SideView() }
         let back = { [isPresented = modifier.isPresented] in withAnimation(.push) { isPresented.wrappedValue = false } }
-        traits.next = traits.next ?? (side!.item(StackPage(view: AnyView(page).modifier(PageScope()).modifier(PageEnvironment(back: back))), .center, node), back)
+        traits.next = traits.next ?? (side!.item(StackPage(view: AnyView(page).modifier(SidebarToggleModifier()).modifier(PageScope()).modifier(PageEnvironment(back: back))), .center, node), back)
         return traits
     }
     override func unmount() { side?.unmount() }

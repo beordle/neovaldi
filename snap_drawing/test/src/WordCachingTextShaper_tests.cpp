@@ -20,6 +20,7 @@ struct TestTextShaper : public TextShaper {
     // Of words. The space between them is shaped too, once for a font.
     std::vector<TextShaperRequest> shapeRequests;
     size_t shapedSpaces = 0;
+    Scalar spaceLetterSpacing = 0.0f;
 
     TextParagraphList resolveParagraphs(const Character* unicodeText, size_t length, bool isRightToLeft) override {
         return TextParagraphList();
@@ -41,6 +42,7 @@ struct TestTextShaper : public TextShaper {
 
         if (request.characters == " ") {
             shapedSpaces++;
+            spaceLetterSpacing = letterSpacing;
         } else {
             shapeRequests.emplace_back(request);
         }
@@ -119,6 +121,7 @@ TEST_F(WordCachingTextShaperTest, canShapeByWord) {
     ASSERT_EQ("a", testTextShaper->shapeRequests[2].characters);
     ASSERT_EQ("sentence", testTextShaper->shapeRequests[3].characters);
     ASSERT_EQ(static_cast<size_t>(1), testTextShaper->shapedSpaces);
+    ASSERT_EQ(1.0f, testTextShaper->spaceLetterSpacing);
 
     for (const auto& shapeRequest : testTextShaper->shapeRequests) {
         ASSERT_EQ(avenirNext, shapeRequest.font);

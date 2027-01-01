@@ -36,6 +36,7 @@ protected:
 
     void didStartMove(const TouchEvent& event) override;
     void didContinueMove(const TouchEvent& event) override;
+    void onEnd(const TouchEvent& event) override;
 
     std::string_view getTypeName() const final;
 

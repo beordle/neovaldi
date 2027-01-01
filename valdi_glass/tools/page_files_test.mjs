@@ -3,53 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MemoryFiles } from '../web/page_files.mjs';
-
-const Errno = { ok: 0, badDescriptor: 8, exists: 20, invalid: 28, isDirectory: 31, noEntry: 44, notDirectory: 54, notEmpty: 55 };
-
-/** The calls as a program makes them: everything through its memory. */
-function program(files = new MemoryFiles()) {
-  const memory = { buffer: new ArrayBuffer(65536) };
-  const wasi = files.wasi(() => memory);
-  const view = () => new DataView(memory.buffer);
-  const put = (content, at = 1024) => { new Uint8Array(memory.buffer).set(content, at); return [at, content.length]; };
-  const text = (value, at) => put(new TextEncoder().encode(value), at);
-  const vector = (at, size) => { view().setUint32(0, at, true); view().setUint32(4, size, true); return [0, 1]; };
-  return {
-    files, wasi,
-    open(path, how = 0, flags = 0) {
-      const error = wasi.path_open(3, 1, ...text(path), how, 0n, 0n, flags, 16);
-      return error ? { error } : { descriptor: view().getUint32(16, true) };
-    },
-    write(descriptor, value) { return wasi.fd_write(descriptor, ...vector(...text(value)), 16); },
-    read(descriptor, size) {
-      const error = wasi.fd_read(descriptor, ...vector(2048, size), 16);
-      return error || new TextDecoder().decode(new Uint8Array(memory.buffer, 2048, view().getUint32(16, true)));
-    },
-    seek(descriptor, offset, from) { return wasi.fd_seek(descriptor, BigInt(offset), from, 16) || Number(view().getBigUint64(16, true)); },
-    stat(path) {
-      const error = wasi.path_filestat_get(3, 0, ...text(path), 128);
-      return error ? { error } : { type: view().getUint8(144), size: Number(view().getBigUint64(160, true)) };
-    },
-    list(descriptor, room) {
-      const names = [];
-      for (let cookie = 0n; ;) {
-        assert.equal(wasi.fd_readdir(descriptor, 4096, room, cookie, 16), 0);
-        const used = view().getUint32(16, true);
-        let at = 0;
-        while (at + 24 <= used) {
-          const size = view().getUint32(4096 + at + 16, true);
-          if (at + 24 + size > used) break;
-          names.push(new TextDecoder().decode(new Uint8Array(memory.buffer, 4096 + at + 24, size)));
-          cookie = view().getBigUint64(4096 + at, true);
-          at += 24 + size;
-        }
-        if (used < room) return names;
-      }
-    },
-    path: (name, value, ...rest) => wasi[name](3, ...text(value), ...rest),
-    rename: (from, to) => wasi.path_rename(3, ...text(from), 3, ...text(to, 1500)),
-  };
-}
+import { Errno, program } from './wasi_program.mjs';
 
 test('writes, seeks, reads and appends', () => {
   const p = program();

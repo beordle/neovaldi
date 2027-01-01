@@ -40,8 +40,9 @@ Scalar resolveDeltaX(const Layer& layer, Scalar deltaX);
 
 Color snapDrawingColorFromValdiColor(int64_t color);
 
-// Where a gradient that goes around its center starts, in radians; none for the others.
-std::optional<Scalar> gradientSweepStartFromValdiGradient(const Valdi::ValueArray& gradient);
+// How a gradient goes around its center; none for one that does not.
+std::optional<GradientSweep> gradientSweepFromValdiGradient(const Valdi::ValueArray& gradient);
+GradientInterpolation gradientInterpolationFromValdiGradient(const Valdi::ValueArray& gradient);
 
 Path pathFromValdiGeometricPath(const Valdi::BytesView& pathData, double width, double height);
 

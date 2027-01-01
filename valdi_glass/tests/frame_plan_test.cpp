@@ -1892,6 +1892,62 @@ TEST(FramePlanRetained, AGlassOfADisplaySceneShowsWhatLiesUnderIt) {
     EXPECT_EQ(captures(scene(ColorModel::Light, 450)), 0u);
 }
 
+VariableBlurInstance blurAt(float x, float y, float w, float h) {
+    VariableBlurInstance vb{};
+    vb.x = x;
+    vb.y = y;
+    vb.w = w;
+    vb.h = h;
+    vb.max_blur_lod = 3.0f;
+    return vb;
+}
+
+// The words of a page under the blur of a bar are blurred, not covered with the blurred background: whether some glass was
+// drawn before them, which puts them on the Content layer, or not.
+TEST(FramePlanRetained, ABlurOfADisplaySceneShowsWhatLiesUnderIt) {
+    const auto scene = [](ColorModel model, bool hasGlass, float wordsY) {
+        GlassScene s = emptyScene();
+        s.color_model = model;
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Auto;
+        if (hasGlass) pushGlassCard(s, glassAt(50, 600, 300, 60));
+        s.push_quad(quadAt(20, wordsY, 200, 20));
+        s.push_variable_blur(blurAt(0, 0, 400, 54));
+        return s;
+    };
+    const auto plan = [](const GlassScene& s) {
+        FramePlanner planner;
+        return planOf(planner, s, keeping());
+    };
+    const Lines covered = plan(scene(ColorModel::Display, true, 10));
+    const auto words = std::find_if(covered.begin(), covered.end(), [](const std::string& l) { return l.rfind("quad #2x1", 0) == 0; });
+    const auto copy = std::find_if(covered.begin(), covered.end(), [](const std::string& l) { return l.rfind("copy Content>Local.0", 0) == 0; });
+    const auto blur = std::find_if(covered.begin(), covered.end(), [](const std::string& l) { return l.rfind("varblur #0x1 reads Local", 0) == 0; });
+    EXPECT_TRUE(words < copy && copy < blur && blur != covered.end());
+    // Without a glass the words are of the background, and with none under it there is nothing else to show.
+    for (const auto& s : {scene(ColorModel::Display, false, 10), scene(ColorModel::Display, true, 300), scene(ColorModel::Light, true, 10)}) {
+        const Lines lines = plan(s);
+        EXPECT_EQ(countOf(lines, "copy Content>Local.0"), 0u);
+        EXPECT_EQ(countOf(lines, "varblur #0x1 reads Background"), 1u);
+    }
+}
+
+// In a pane of glass, whose foreground comes after all that is in it, the blur does not read what the pane does.
+TEST(FramePlan, ABlurInAGlassReadsWhatIsInTheGlass) {
+    GlassScene s = emptyScene();
+    s.color_model = ColorModel::Display;
+    pushWallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    s.push_quad(quadAt(0, 0, 400, 800));
+    const uint32_t pane = s.push_glass_bg(glassAt(20, 20, 300, 700));
+    s.push_quad(quadAt(40, 30, 200, 20));
+    s.push_variable_blur(blurAt(20, 20, 300, 54));
+    s.push_glass_fg(pane);
+    const Lines lines = planOf(s);
+    EXPECT_EQ(countOf(lines, "copy Scene>Local.0"), 2u);
+    EXPECT_EQ(countOf(lines, "varblur #0x1 reads Local"), 1u);
+}
+
 TEST(FramePlanRetained, AnOverlayThatGoesAndComesBackLeavesTheContentAlone) {
     FramePlanner planner;
     planOf(planner, pageUnderBar(), keeping());
@@ -2869,6 +2925,21 @@ TEST(FramePlan, ABlurredGroupIsDrawnAsFarAsItSpreads) {
     EXPECT_EQ(countOf(plan, "draw Groups [9,9 131,81] of group 1 blurred by 4"), 1u);
 }
 
+// Its clip cuts it where it lands, and not what is drawn of it to be blurred.
+TEST(FramePlan, ABlurredGroupIsCutAfterItsBlur) {
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Content;
+    GroupLook look = kPlainGroupLook;
+    look.blur = 4.0f;
+    look.clip_id = scene.push_clip({0, 0, 60, 60});
+    scene.begin_group(look);
+    scene.push_quad(quadAt(20, 20, 100, 50));
+    scene.end_group();
+    const Lines plan = planOf(scene);
+    EXPECT_EQ(countOf(plan, "draw Groups [9,9 60,60] of group 1 blurred by 4"), 1u);
+    EXPECT_EQ(countOf(plan, "clear into Groups in [1,1 68,68]"), 1u);
+}
+
 // Where the picture of one is put reads around itself, and must not find the other's there.
 TEST(FramePlan, BlurredGroupsThatWouldReadEachOtherAreDrawnApart) {
     for (const auto& [y, clears] : {std::pair<float, uint32_t>{89.0f, 2u}, {110.0f, 1u}}) {
@@ -3225,10 +3296,12 @@ private:
         const bool held = s.x1 > s.x0 && s.y1 > s.y0;
         const auto& backdrop = _pyramids[s.pyramid];
         for (uint32_t k = b.offset; k < b.offset + b.count; ++k) {
-            const bool glass = b.kind != BatchKind::Quad;
-            const float x = glass ? scene.glasses[k].x - 18 : scene.quads[k].x, y = glass ? scene.glasses[k].y - 24 : scene.quads[k].y;
-            const float w = glass ? scene.glasses[k].w + 36 : scene.quads[k].w, h = glass ? scene.glasses[k].h + 48 : scene.quads[k].h;
-            const bool opaque = !glass && scene.quads[k].fill_a >= 1.0f;
+            const bool blur = b.kind == BatchKind::VariableBlur, glass = b.kind != BatchKind::Quad && !blur;
+            const Rect at = blur    ? Rect{scene.var_blurs[k].x, scene.var_blurs[k].y, scene.var_blurs[k].w, scene.var_blurs[k].h}
+                            : glass ? Rect{scene.glasses[k].x - 18, scene.glasses[k].y - 24, scene.glasses[k].w + 36, scene.glasses[k].h + 48}
+                                    : Rect{scene.quads[k].x, scene.quads[k].y, scene.quads[k].w, scene.quads[k].h};
+            const float x = at.x, y = at.y, w = at.w, h = at.h;
+            const bool opaque = !glass && !blur && scene.quads[k].fill_a >= 1.0f;
             const uint64_t key = scene.instance_hash(b.kind, k);
             for (int py = std::max(0, static_cast<int>(y)); py < std::min(_h, static_cast<int>(y + h)); ++py) {
                 for (int px = std::max(0, static_cast<int>(x)); px < std::min(_w, static_cast<int>(x + w)); ++px) {
@@ -3239,6 +3312,8 @@ private:
                         for (int l = 0; l < levels; ++l) {
                             for (const int d : {-15, 0, 15}) v = blend(v, backdrop[l].at((px + d) >> l, (py + d) >> l));
                         }
+                    } else if (blur) {
+                        for (int l = 0; l < 4; ++l) v = blend(v, backdrop[l].at(px >> l, py >> l));
                     }
                     dst.ref(px, py) = v;
                 }
@@ -3259,18 +3334,20 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
         float x = 0, y = 0, w = 0, h = 0, fill = 0;
         BlendMode blend = BlendMode::Normal;
         float blur = 0;
+        bool cut = false; // A blurred group, by the place it has.
         std::vector<Node> inside; // Of a group; a quad has none.
     };
-    size_t deep = 0, masks = 0, inPart = 0;
+    size_t deep = 0, masks = 0, cut = 0, inPart = 0;
     for (uint32_t seed = 1; seed <= 40; ++seed) {
         std::mt19937 random(seed);
         const auto upTo = [&random](int n) { return static_cast<int>(random() % static_cast<uint32_t>(n)); };
         const std::function<Node(uint32_t, bool)> grown = [&](uint32_t level, bool mayMask) {
-            Node n{static_cast<float>(upTo(kW) - 10), static_cast<float>(upTo(kH) - 10), 6.0f + upTo(50), 6.0f + upTo(50), 0.1f + 0.001f * upTo(800), BlendMode::Normal, 0, {}};
+            Node n{static_cast<float>(upTo(kW) - 10), static_cast<float>(upTo(kH) - 10), 6.0f + upTo(50), 6.0f + upTo(50), 0.1f + 0.001f * upTo(800), BlendMode::Normal, 0, false, {}};
             if (level > 4 || upTo(5) > 2) return n;
             const int kind = upTo(4);
             n.blur = upTo(3) == 0 ? static_cast<float>(3 + upTo(12)) : 0.0f;
             n.blend = kind == 0 ? BlendMode::Multiply : kind == 1 && mayMask ? BlendMode::DestinationIn : BlendMode::Normal;
+            n.cut = n.blend == BlendMode::Normal && n.blur > 0 && upTo(2) == 0;
             for (int i = 1 + upTo(3); i > 0; --i) n.inside.push_back(grown(level + 1, true));
             return n;
         };
@@ -3294,6 +3371,8 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
                 look.opacity = n.fill;
                 look.blend = static_cast<uint32_t>(n.blend);
                 look.blur = n.blur;
+                if (n.cut) look.clip_id = s.push_clip({n.x, n.y, n.w * 2, n.h * 2});
+                cut += look.clip_id != 0;
                 const bool begun = s.begin_group(look);
                 ASSERT_TRUE(begun);
                 deep += s.group_look(s.open_group).level > 1;
@@ -3322,8 +3401,10 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
                             for (int y = 0; y < half.h; ++y) for (int x = 0; x < half.w; ++x) half.ref(x, y) = PlanRunner::halved(apart, x, y);
                             apart = half;
                         }
+                        const Rect seen = s.clip_bounds(look.clip_id);
                         for (int y = 0; y < kH; ++y) {
                             for (int x = 0; x < kW; ++x) {
+                                if (look.clip_id != 0 && (x < seen.x || y < seen.y || x >= seen.x + seen.w || y >= seen.y + seen.h)) continue;
                                 into.ref(x, y) = PlanRunner::put(look, into.at(x, y), PlanRunner::blurred(apart, x, y, kW, blur.radius));
                             }
                         }
@@ -3376,6 +3457,7 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
     }
     EXPECT_GT(deep, 100u);
     EXPECT_GT(masks, 100u);
+    EXPECT_GT(cut, 50u);
     EXPECT_GT(inPart, 50u);
 }
 
@@ -3502,6 +3584,7 @@ TEST(FramePlanPicture, WhatIsHiddenIsNotMissed) {
             s.scale_factor = 1.0f;
             s.color_model = seed % 3 == 0 ? ColorModel::Light : ColorModel::Display;
             const auto push = [&](const Thing& t, bool glasses) {
+                if (glasses && t.kind == 5) return s.push_variable_blur(blurAt(t.x, t.y, t.w + 20, t.h + 20));
                 if (glasses && t.kind >= 6) {
                     GlassInstance g = glassAt(t.x, t.y, t.w + 20, t.h + 20);
                     if (seed % 5 == 0 && t.w > 30) g.blur_lod = 4.0f;

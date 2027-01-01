@@ -131,6 +131,8 @@ LineBreakResult breakLine(const ShapedGlyph* begin,
     const auto* lastSafeBreakIt = it;
     // The last glyph of its own a word longer than the line may be cut before
     const auto* lastCharacterBreakIt = it;
+    // The same, where the letters on both sides were set for each other, as those of a kerned pair are
+    const auto* lastGlyphBreakIt = it;
     const auto lineWasEmpty = accumulatedWidth == 0;
     auto prevWasWhitespace = false;
 
@@ -164,7 +166,11 @@ LineBreakResult breakLine(const ShapedGlyph* begin,
                     if (!prevWasWhitespace) {
                         lastSafeBreakIt = it;
                     }
-                } else if (it != begin && !prevWasWhitespace && !it->unsafeToBreak() && it->advanceX > 0) {
+                } else if (it != begin && !prevWasWhitespace && it->advanceX > 0) {
+                    lastGlyphBreakIt = it;
+                    if (it->unsafeToBreak()) {
+                        break;
+                    }
                     lastCharacterBreakIt = it;
                     if (canBreakBetween((it - 1)->character(), it->character())) {
                         lastSafeBreakIt = it;
@@ -180,12 +186,13 @@ LineBreakResult breakLine(const ShapedGlyph* begin,
                 lineWasEmpty) {
                 // Nothing on this line to break after: the word is cut where it reaches the edge. A line holds at least
                 // one character, however narrow it is.
-                if (lastCharacterBreakIt == begin) {
+                const auto* cut = lastCharacterBreakIt == begin ? lastGlyphBreakIt : lastCharacterBreakIt;
+                if (cut == begin) {
                     prevWasWhitespace = false;
                     it++;
                     continue;
                 }
-                return LineBreakResult(lastCharacterBreakIt, lastCharacterBreakIt, true, false);
+                return LineBreakResult(cut, cut, true, false);
             }
 
             if (!isWhitespace) {

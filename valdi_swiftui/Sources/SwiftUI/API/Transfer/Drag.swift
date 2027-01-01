@@ -61,25 +61,49 @@ private struct DragModifier: PrimitiveModifier {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         // What is carried is let go of also when the view goes out of use meanwhile.
         let isUsed = node.environment.isEnabled || node.graph.drags.current?.source === node
-        wrap(frame, proposal, &pass, [:], handlers: isUsed ? ["onLongPress": { [weak self] in self?.press($0, frame.size) }] : [:])
+        wrap(frame, proposal, &pass, [:], handlers: isUsed ? hold.handlers { [weak self] in self?.press($0, frame.size) } : [:])
+        place = pass.place(of: frame)
+        guard isUsed else { return }
+        let last = pass.elements.count - 1, drags = node.graph.drags, isCarried = drags.callOff != nil && drags.current?.source === node, locale = node.environment.locale
+        var details = SpokenDetails()
+        details.dragPoints = pass.elements[last].takePoints(\.dragPoints)
+        details.status = drags.status(of: node).map { ($0, false) }
+        details.drag = SpokenDrag(name: isCarried ? locale.word("取消拖动", "Cancel Drag") : locale.word("拖动", "Drag"), isOne: isCarried) { [weak self] point in
+            guard let self else { return }
+            if let callOff = node.graph.drags.callOff { callOff() }
+            if !isCarried { lift(at: point) }
+        }
+        pass.elements[last].describe([:], details)
+    }
+    private let hold = Hold()
+    /// Where it was laid out last.
+    private var place: WindowPlace?
+    /// Without a finger.
+    private func lift(at point: UnitPoint) {
+        guard let place = place?.now else { return }
+        let size = place.frame.size, inside = CGPoint(x: point.x * size.width, y: point.y * size.height)
+        begin(size, at: place.coordinates.outside(inside), inside, isByName: true)
     }
     private func press(_ event: ElementEvent, _ size: CGSize) {
         let finger = CGPoint(x: event.number("absoluteX"), y: event.number("absoluteY")), drags = node.graph.drags
         switch event.state {
-        case 0:
-            let environment = node.environment
-            guard environment.isEnabled else { return }
-            let (providers, items) = modifier.payload(environment)
-            guard !providers.isEmpty else { return }
-            let id = DragSession.ID(number: UUID()), index = 0
-            drags.begin(Drags.Drag(providers: providers, items: items, allowed: environment.dragConfiguration.operationsWithinApp.allowsMove ? [.copy, .move] : .copy, source: node,
-                                   preview: modifier.preview, size: modifier.isItself ? size : nil, start: finger,
-                                   grip: CGSize(width: size.width / 2 - event.location.x, height: size.height / 2 - event.location.y)) { phase, location in
-                environment.onDragUpdate?(DragSession(id: id, phase: phase, location: location, draggedItemIndex: index, items: items))
-            })
+        case 0: begin(size, at: finger, event.location, isByName: false)
         case 2: if drags.current?.source === node { drags.end() }
         default: if drags.current?.source === node { drags.move(to: finger) }
         }
+    }
+    private func begin(_ size: CGSize, at start: CGPoint, _ inside: CGPoint, isByName: Bool) {
+        let environment = node.environment
+        guard environment.isEnabled else { return }
+        let (providers, items) = modifier.payload(environment)
+        guard !providers.isEmpty else { return }
+        let id = DragSession.ID(number: UUID()), index = 0
+        let preview: any View = if let shape = inner.contentShape(.dragPreview) { AnyView(modifier.preview).clipShape(AnyShape(shape)) } else { modifier.preview }
+        node.graph.drags.begin(Drags.Drag(providers: providers, items: items, allowed: environment.dragConfiguration.operationsWithinApp.allowsMove ? [.copy, .move] : .copy, source: node,
+                                          preview: preview, size: modifier.isItself ? size : nil, start: start,
+                                          grip: CGSize(width: size.width / 2 - inside.x, height: size.height / 2 - inside.y), isByName: isByName) { phase, location in
+            environment.onDragUpdate?(DragSession(id: id, phase: phase, location: location, draggedItemIndex: index, items: items))
+        })
     }
     override func unmount() {
         super.unmount()

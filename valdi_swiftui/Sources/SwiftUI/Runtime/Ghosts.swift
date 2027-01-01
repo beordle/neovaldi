@@ -98,6 +98,12 @@ import Foundation
         defer { arrivals = [] }
         return arrivals
     }
+    /// The window is gone, and with it what was on its way out: no animation will ever end that.
+    func close() {
+        let going = all
+        (all, arrivals, departures, mayLeave, couldLeave, last) = ([], [], [], [:], [:], nil)
+        for ghost in going { ghost.node.unmount() }
+    }
     func end(_ ghost: Ghost) {
         guard !ghost.isOver else { return }
         ghost.isOver = true
@@ -170,11 +176,16 @@ import Foundation
                 graph.backend.requestUpdate()
             }
             graph.wait(for: [end])
-            transaction.completions.append(end)
             var element = way.last!.element.still
             element.attributes.merge(leaving.attributes) { $1 }
+            let late = leaving.late?()
+            if let late {
+                element.attributes.merge(late.attributes) { $1 }
+                element.change(late.inside, transaction)
+            }
             element.attributes["touchEnabled"] = .bool(false)
             element.attributes["accessibilityNavigation"] = .string("ignored")
+            transaction.completions.append(end)
             element.transaction = transaction
             departures.append(Departure(element: element, parent: way[way.count - 2].element.id, index: way.last!.index, owner: leaving.owner))
         }
@@ -185,7 +196,7 @@ import Foundation
         for index in departures.indices {
             root.insert([departures[index].element], into: departures[index].parent, at: departures[index].index)
             gone.insert(departures[index].element.id)
-            departures[index].element.transaction = nil
+            departures[index].element.settle()
         }
     }
 
@@ -238,6 +249,23 @@ extension Element {
         still.children = children.map(\.still)
         return still
     }
+    /// Has some of the elements in it go somewhere else.
+    fileprivate mutating func change(_ inside: [UInt32: (attributes: [String: AttributeValue], animation: Animation?)], _ transaction: Transaction) {
+        for index in children.indices {
+            if let (attributes, animation) = inside[children[index].id] {
+                children[index].attributes.merge(attributes) { $1 }
+                var own = transaction
+                if let animation { own.animation = animation }
+                children[index].transaction = own
+            }
+            children[index].change(inside, transaction)
+        }
+    }
+    /// What has set out is not sent again.
+    fileprivate mutating func settle() {
+        transaction = nil
+        for index in children.indices where children[index].transaction != nil { children[index].settle() }
+    }
     fileprivate var ids: Set<UInt32> { children.reduce(into: [id]) { $0.formUnion($1.ids) } }
     /// The elements from this one down to another, and where each stands among its siblings.
     fileprivate func way(to id: UInt32, index: Int = 0) -> [(element: Element, index: Int)]? {
@@ -266,6 +294,7 @@ private struct SharedTransition: Transition {
     nonisolated func _animation(isInsertion: Bool) -> Animation? {
         MainActor.assumeIsolated { holder?.transition }?._animation(isInsertion: isInsertion)
     }
+    func _hasMotion(isInsertion: Bool) -> Bool { holder?.transition._hasMotion(isInsertion: isInsertion) ?? false }
     func body(content: Content, phase: TransitionPhase) -> AnyView {
         func open(_ transition: some Transition) -> AnyView { AnyView(transition.apply(content: content, phase: phase)) }
         return holder.map { open($0.transition) } ?? AnyView(content)
@@ -336,7 +365,7 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         // The views are made in here as well: what they read, this depends on.
         let given = reading {
             read(view).map { child in
-                let made = { holder.map { Self.with(SharedTransition(holder: $0), child.view()) } ?? child.view() }
+                let made = { [weak holder] in holder.map { Self.with(SharedTransition(holder: $0), child.view()) } ?? child.view() }
                 return (key: child.key, make: made, view: waits && kept[child.key]?.node == nil ? nil : made())
             }
         }
@@ -414,7 +443,7 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         let stands = stands(of: node)
         guard stands.isEmpty else { return leave(node, Ghost(node, key: slot.key, slot.places, stands: stands, outer, graph.transactionNumber) { [weak self] ghost in self?.ghosts.removeAll { $0 === ghost } }) }
         weak var going: Ghost?
-        let end = AnimationCompletion(.removed) { [ghosts = graph.ghosts] in going.map(ghosts.end) }
+        let end = AnimationCompletion(.removed) { [weak ghosts = graph.ghosts] in if let going { ghosts?.end(going) } }
         graph.wait(for: [end])
         func awaited(_ transaction: Transaction) -> Transaction {
             var transaction = transaction

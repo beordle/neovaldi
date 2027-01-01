@@ -36,14 +36,19 @@ import Foundation
         fileprivate(set) var location: CGPoint { get { place.read() } set { place.write(newValue) } }
         fileprivate(set) var target: Target?
         fileprivate(set) var operation = DropOperation.cancel
-        fileprivate var refused: Set<ObjectIdentifier> = []
+        /// What each place that was asked said of it.
+        fileprivate var asked: [ObjectIdentifier: Bool] = [:]
+        /// Whether it was lifted without a finger, and is let go of by the name of a place.
+        let isByName: Bool
+        /// Whether it goes back to where it was taken from.
+        fileprivate var isReturning = false
         /// Whether who took it still makes what it wants of it.
         fileprivate var isLoading = false
         private let report: (DragSession.Phase, CGPoint) -> Void
         fileprivate let side = SideView(), badge = SideView()
-        init(providers: [NSItemProvider], items: [AnyHashable], allowed: DropOperation.Set, source: _ViewNode, preview: any View, size: CGSize?, start: CGPoint, grip: CGSize, report: @escaping (DragSession.Phase, CGPoint) -> Void) {
+        init(providers: [NSItemProvider], items: [AnyHashable], allowed: DropOperation.Set, source: _ViewNode, preview: any View, size: CGSize?, start: CGPoint, grip: CGSize, isByName: Bool = false, report: @escaping (DragSession.Phase, CGPoint) -> Void) {
             (self.providers, self.items, self.allowed, self.source, self.preview, self.size) = (providers, items, allowed, source, AnyView(preview).shadow(color: .black.opacity(0.25), radius: 12, y: 4), size)
-            (self.start, self.grip, self.report, place) = (start, grip, report, Location(start))
+            (self.start, self.grip, self.isByName, self.report, place) = (start, grip, isByName, report, Location(start))
         }
         fileprivate func tell(_ phase: DragSession.Phase) { report(phase, location) }
         /// Makes what the taker wants of it. The source hears when that is done; where nothing is to be made, right after the end.
@@ -64,21 +69,25 @@ import Foundation
 
     func begin(_ drag: Drag) {
         end(cancels: true)
+        // What is still on its way back makes room.
+        if let current { remove(current) }
         current = drag
         drag.tell(.initial)
         move(to: drag.start)
     }
-    func move(to location: CGPoint) {
+    /// Whether a place takes what is carried: asked once for each lot.
+    private func isWanted(_ drag: Drag, by target: Target) -> Bool {
+        let id = ObjectIdentifier(target.receiver)
+        if let answer = drag.asked[id] { return answer }
+        let answer = target.receiver.canTake(drag.info(in: target, .entering))
+        drag.asked[id] = answer
+        return answer
+    }
+    /// `named` is where it was sent by name: there also where the finger could not get to it.
+    func move(to location: CGPoint, named: Target? = nil) {
         guard let drag = current else { return }
         drag.location = location
-        let target = targets.last { target in
-            let id = ObjectIdentifier(target.receiver)
-            guard target.place.now.frame.contains(location), target.place.isShown(at: location), !drag.refused.contains(id) else { return false }
-            // Asked once for each lot, and not again of the one that it is over.
-            if drag.target?.receiver === target.receiver || target.receiver.canTake(drag.info(in: target, .entering)) { return true }
-            drag.refused.insert(id)
-            return false
-        }
+        let target = named.flatMap { isWanted(drag, by: $0) ? $0 : nil } ?? targets.last { $0.place.now.frame.contains(location) && $0.place.isShown(at: location) && isWanted(drag, by: $0) }
         var last = drag.operation
         if target?.receiver !== drag.target?.receiver {
             leave(drag)
@@ -90,27 +99,53 @@ import Foundation
         drag.tell(.active)
         show()
     }
+
+    // MARK: Without a finger
+
+    private var named: Drag? { current.flatMap { $0.isByName && !$0.isReturning ? $0 : nil } }
+    /// What a screen reader can have done to what is carried that way.
+    func offers(_ target: Target) -> Bool { named.map { !$0.isLoading && isWanted($0, by: target) } ?? false }
+    func letGo(on target: Target, at point: CGPoint) {
+        guard named != nil else { return }
+        move(to: point, named: target)
+        end()
+    }
+    /// Puts back what is carried by name.
+    var callOff: (() -> Void)? { named != nil ? { [unowned self] in end(cancels: true) } : nil }
+    /// How the last of them went, for the one it was taken from.
+    private var outcome: (source: ObjectIdentifier, isTaken: Bool)?
+    func status(of source: _ViewNode) -> String? {
+        let locale = source.environment.locale
+        if let named, named.source === source { return locale.word("正在拖动，请选择放下的位置", "Dragging. Choose where to drop it.") }
+        guard let outcome, outcome.source == ObjectIdentifier(source) else { return nil }
+        return outcome.isTaken ? locale.word("已放下", "Dropped") : locale.word("已取消拖动", "Drag cancelled")
+    }
+
     private func leave(_ drag: Drag) {
         if let target = drag.target { target.receiver.exited(drag.info(in: target, .exiting)) }
         drag.target = nil
     }
     /// The finger let go, or nothing is carried any more.
     func end(cancels: Bool = false) {
-        guard let drag = current else { return }
+        guard let drag = current, !drag.isReturning else { return }
         let takes = !cancels && drag.operation != .cancel && drag.operation != .forbidden
         drag.tell(.ending(takes ? drag.operation : .cancel))
-        if takes, let target = drag.target, target.receiver.take(drag.info(in: target, .ended(drag.operation))) {
+        let isTaken = takes && drag.target.map { $0.receiver.take(drag.info(in: $0, .ended(drag.operation))) } == true
+        outcome = drag.isByName ? (ObjectIdentifier(drag.source), isTaken) : nil
+        if isTaken {
             drag.tell(.ended(drag.operation))
             if !drag.isLoading { drag.tell(.dataTransferCompleted) }
             remove(drag)
         } else {
+            drag.isReturning = true
             leave(drag)
             drag.tell(.ended(.cancel))
             // It goes back to where it was taken from.
             withAnimation(.easeOut(duration: 0.25)) { drag.location = drag.start }
-            Task { [weak self] in
+            show()
+            Task { [weak self, weak drag] in
                 try? await Task.sleep(nanoseconds: 260_000_000)
-                self?.remove(drag)
+                if let drag { self?.remove(drag) }
             }
         }
     }
@@ -121,7 +156,10 @@ import Foundation
         current = nil
         show()
     }
-    func sourceWent(_ node: _ViewNode) { if let current, current.source === node { end(cancels: true); remove(current) } }
+    func sourceWent(_ node: _ViewNode) {
+        if outcome?.source == ObjectIdentifier(node) { outcome = nil }
+        if let current, current.source === node { end(cancels: true); remove(current) }
+    }
     private func show() {
         graph.invalidateLayout()
         graph.backend.requestUpdate()

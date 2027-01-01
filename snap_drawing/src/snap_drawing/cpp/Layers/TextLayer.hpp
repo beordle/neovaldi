@@ -44,7 +44,7 @@ enum TextVerticalAlignment { TextVerticalAlignmentTop, TextVerticalAlignmentCent
 
 /** What laying out text that can be edited asks for, beyond how the text looks. */
 struct TextEditingLayoutOptions {
-    LineBreakStrategy lineBreakStrategy = LineBreakStrategy::ByWord;
+    LineBreakStrategy lineBreakStrategy = LineBreakStrategy::ByWordOrCharacter;
     bool includeCaretMap = false;
 };
 
@@ -106,10 +106,12 @@ public:
 
     void setTextLinearGradient(std::vector<Scalar>&& locations,
                                std::vector<Color>&& colors,
-                               LinearGradientOrientation orientation);
+                               LinearGradientOrientation orientation,
+                               GradientInterpolation interpolation = GradientInterpolation::Encoded);
     void setTextRadialGradient(std::vector<Scalar>&& locations,
                                std::vector<Color>&& colors,
-                               std::optional<Scalar> sweepStart = std::nullopt);
+                               std::optional<GradientSweep> sweep = std::nullopt,
+                               GradientInterpolation interpolation = GradientInterpolation::Encoded);
     void resetTextGradient();
     /**
      * The gradient the text is filled with in place of its color, over the bounds of its layout.

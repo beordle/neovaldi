@@ -520,15 +520,6 @@ void ScrollLayer::setFadingEdgeEnd(bool enabled) {
     updateEdgeGradient();
 }
 
-void ScrollLayer::setFadingEdgeStartInset(Scalar inset) {
-    if (_fadingEdgeStartInset == inset) {
-        return;
-    }
-    _fadingEdgeStartInset = inset;
-    updateEdgeGradient();
-    setNeedsDisplay();
-}
-
 ScrollLayer::FadingEdges ScrollLayer::getFadingEdges() const {
     FadingEdges edges;
     if (_fadingEdgeLength <= 0) {
@@ -539,10 +530,7 @@ ScrollLayer::FadingEdges ScrollLayer::getFadingEdges() const {
     const Scalar before = _horizontal ? offset.x : offset.y;
     const Scalar after = (_horizontal ? _contentSize.width - frame.width() : _contentSize.height - frame.height()) - before;
     if (_fadingEdgeStartEnabled) {
-        const Scalar inset = std::max<Scalar>(_fadingEdgeStartInset, 0);
-        const Scalar shown = std::clamp<Scalar>(before / (inset + _fadingEdgeLength), 0, 1);
-        edges.hidden = inset * shown;
-        edges.leading = _fadingEdgeLength * shown;
+        edges.leading = std::clamp<Scalar>(before, 0, _fadingEdgeLength);
     }
     if (_fadingEdgeEndEnabled) {
         edges.trailing = std::clamp<Scalar>(after, 0, _fadingEdgeLength);
@@ -557,7 +545,7 @@ void ScrollLayer::updateEdgeGradient() {
     const auto edges = getFadingEdges();
     const auto frame = getFrame();
     _fadingEdgesMaskLayer->configure(
-        _horizontal, Rect::makeXYWH(0, 0, frame.width(), frame.height()), edges.hidden + edges.leading, edges.trailing);
+        _horizontal, Rect::makeXYWH(0, 0, frame.width(), frame.height()), edges.leading, edges.trailing);
 }
 
 bool ScrollLayer::prepareForReuse() {

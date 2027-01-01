@@ -15,7 +15,7 @@ import Foundation
         /// Those that read an object that changed: they are not to be evaluated any earlier.
         var live: Set<ObjectIdentifier> = []
         /// Whether to lay out again, whichever views change.
-        var movesLayout = false
+        var movesLayout = false, movesLiveLayout = false
     }
     private(set) var steps: [Step] = []
     var isEmpty: Bool { steps.isEmpty }
@@ -38,6 +38,7 @@ import Foundation
                 steps[0].nodes.merge(first.nodes) { $1 }
                 steps[0].live.formUnion(first.live)
                 steps[0].movesLayout = steps[0].movesLayout || first.movesLayout
+                steps[0].movesLiveLayout = steps[0].movesLiveLayout || first.movesLiveLayout
                 steps[0].transaction.completions += first.transaction.completions
             }
             return steps.count - 1
@@ -72,6 +73,16 @@ import Foundation
         steps[step].nodes[id] = node
     }
     mutating func addLayout(_ transaction: Transaction, at moment: Int) { steps[index(of: transaction, at: moment)].movesLayout = true }
+    /// For views that are what they are by now, whenever they are asked, such as those of UIKit: they go with the last of their changes that is animated.
+    mutating func addLiveLayout(_ transaction: Transaction, at moment: Int) {
+        if transaction.animation == nil, steps.contains(where: { $0.movesLiveLayout && $0.transaction.animation != nil }) { return }
+        let step = index(of: transaction, at: moment)
+        for index in steps.indices where index != step && steps[index].movesLiveLayout {
+            steps[index].movesLiveLayout = false
+            steps[step].transaction.completions += steps[index].transaction.completions.filter { new in !steps[step].transaction.completions.contains { $0 === new } }
+        }
+        steps[step].movesLiveLayout = true
+    }
     /// Whether a node has to wait for a later step.
     func isLive(_ node: _ViewNode) -> Bool { laterStep(of: node) != nil }
     private func laterStep(of node: _ViewNode) -> Int? {

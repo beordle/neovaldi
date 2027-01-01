@@ -8,6 +8,7 @@ import Testing
         let screen = Screen { Canvas { renderer(&$0, $1) } symbols: { Color.red.frame(width: 10, height: 20).tag("red") }.frame(width: 100, height: 50) }
         return screen.all.first { $0.place.size == CGSize(width: 100, height: 50) && $0.attributes["touchEnabled"] as? Bool == false }!
     }
+    @Test func nothingIsDrawnBesideIt() { #expect(drawn { $0.draw(Text(verbatim: "abcd"), at: CGPoint(x: 100, y: 50)); _ = $1 }.attributes["slowClipping"] as? Bool == true) }
     private let box = Path(CGRect(x: 10, y: 10, width: 20, height: 10))
 
     @Test func aTransformMovesWhatFollows() {
@@ -117,5 +118,7 @@ import Testing
         }
         #expect((canvas.children[0].attributes["fillGradient"] as! String).hasPrefix("linear-gradient(270.0deg") && canvas.children[0].frame == CGRect(x: 10, y: 10, width: 20, height: 10))
         #expect(canvas.children[1].frame.midX == 30 && canvas.children[1].frame.midY == 15)
+        let light = drawn { context, _ in context.fill(box, with: .linearGradient(Gradient(colors: [.red, .blue]), startPoint: .zero, endPoint: CGPoint(x: 30, y: 0), options: .linearColor)) }
+        #expect((light.children[0].attributes["fillGradient"] as! String).hasPrefix("linear-gradient(270.0deg in srgb-linear, "))
     }
 }

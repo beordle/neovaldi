@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 public protocol DynamicProperty {
@@ -145,24 +146,32 @@ public struct EnvironmentValues {
     /// Another number for every change, so that two environments of one number are known to be the same.
     private var version = 0
     private static let versions = Counter()
-    private var values: [ObjectIdentifier: Any] = [:]
+    private var values: [ObjectIdentifier: (value: Any, stamp: Int)] = [:]
     public init() {}
 
     func isSame(as other: EnvironmentValues) -> Bool { version == other.version }
-    mutating func adopt(_ previous: EnvironmentValues) { version = previous.version }
+    mutating func adopt(_ previous: EnvironmentValues) {
+        version = previous.version
+        for (key, entry) in previous.values where values[key] != nil { values[key]!.stamp = entry.stamp }
+    }
+    /// What was set in the other one since it left `start`, set in this one too.
+    mutating func take(_ other: EnvironmentValues, since start: EnvironmentValues) {
+        for (key, entry) in other.values where start.values[key]?.stamp != entry.stamp { values[key] = entry }
+        version = Self.versions.next()
+    }
 
     public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value {
-        get { values[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue }
+        get { values[ObjectIdentifier(key)]?.value as? K.Value ?? K.defaultValue }
         set {
-            values[ObjectIdentifier(key)] = newValue
             version = Self.versions.next()
+            values[ObjectIdentifier(key)] = (newValue, version)
         }
     }
     subscript(object type: ObjectIdentifier) -> Any? {
-        get { values[type] }
+        get { values[type]?.value }
         set {
-            values[type] = newValue
             version = Self.versions.next()
+            values[type] = newValue.map { ($0, version) }
         }
     }
 }
@@ -197,11 +206,12 @@ public enum ColorScheme: CaseIterable, Sendable, Hashable { case light, dark }
 
 private enum ColorSchemeKey: EnvironmentKey { static let defaultValue = ColorScheme.light }
 private enum IsEnabledKey: EnvironmentKey { static let defaultValue = true }
-private enum LocaleKey: EnvironmentKey { static let defaultValue = UserDefaults.standard.string(forKey: "AppleLocale").map(Locale.init(identifier:)) ?? .current }
+private enum LocaleKey: EnvironmentKey { static let defaultValue = Locale.ofTheReader }
 private enum FontKey: EnvironmentKey { static let defaultValue: Font? = nil }
 private enum FontWeightKey: EnvironmentKey { static let defaultValue: Font.Weight? = nil }
 private enum LineLimitKey: EnvironmentKey { static let defaultValue: Int? = nil }
 private enum TextAlignmentKey: EnvironmentKey { static let defaultValue = TextAlignment.leading }
+private enum AccentKey: EnvironmentKey { static let defaultValue: Color? = nil }
 private enum TintKey: EnvironmentKey { static let defaultValue: AnyShapeStyle? = nil }
 private enum IsTintDimmedKey: EnvironmentKey { static let defaultValue = false }
 private enum FontDesignKey: EnvironmentKey { static let defaultValue: Font.Design? = nil }
@@ -219,5 +229,6 @@ extension EnvironmentValues {
     var leastLines: Int { get { self[LeastLinesKey.self] } set { self[LeastLinesKey.self] = newValue } }
     /// Whether a sheet or an alert lies over the view: only what can be used has the tint.
     var isTintDimmed: Bool { get { self[IsTintDimmedKey.self] } set { self[IsTintDimmedKey.self] = newValue } }
+    var accent: Color? { get { self[AccentKey.self] } set { self[AccentKey.self] = newValue } }
     var tint: AnyShapeStyle? { get { self[TintKey.self] } set { self[TintKey.self] = newValue } }
 }

@@ -6,11 +6,15 @@
 //     isAvailable        false where the browser has no WebGPU
 //     wasReset()         true once after the device was replaced: nothing it was given is there any more
 //     setProgram(id, wgsl), setMesh(id, corners, indices), setPicture(id, content), drop(id)
-//     show(id, content)  shows a picture that is not drawn from meshes
+//     show(id, content, fit)  shows a picture that is not drawn from meshes; `fit` is { width, height, smoothing }, the pixels
+//                        to decode a file into, or null for those that it has
 //     draw(id, width, height, [r, g, b, a], draws, uniforms)
 //
 // A picture's content is what a texture can be made from (a canvas, a video's picture), a list of drawing steps as
 // `CGImage` has it, or the bytes of an image file, which are decoded meanwhile.
+//
+// What is shown is kept in the light that it gives, with its opacity in its colors, as what is drawn from meshes is: only so are
+// the edges of a picture without a rim when it is not shown pixel by pixel. The compositor's `polyPremultiplied` reads it.
 //
 // A program's uniforms are two blocks: the one of the frame, at the start of `uniforms`, and a draw's
 // own, the last `draws` pieces of 256 bytes.
@@ -29,8 +33,18 @@ const CORNERS = {
   ],
 };
 
+const PREMULTIPLY = `
+@group(0) @binding(0) var straight: texture_2d<f32>;
+@vertex fn corner(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+  return vec4<f32>(f32((index << 1u) & 2u) * 2.0 - 1.0, f32(index & 2u) * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn light(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+  let texel = textureLoad(straight, vec2<i32>(at.xy), 0);
+  return vec4<f32>(texel.rgb * texel.a, texel.a);
+}`;
+
 /** Carries out the steps that `CGImage` describes. */
-function paint({ width, height, steps }) {
+export function paint({ width, height, steps }) {
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d');
   for (const [kind, color, ...rest] of steps) {
@@ -57,20 +71,53 @@ function paint({ width, height, steps }) {
   return canvas;
 }
 
-/** Calls `use` with what a texture can be made from: at once, or when the browser has decoded it. */
-async function decode(file, use) {
+const isVector = (file) => /^\s*(\ufeff)?<(\?xml|svg|!--|!DOCTYPE)/.test(new TextDecoder().decode(file.subarray(0, 64)));
+// The values of `CGImage._Smoothing`.
+const SMOOTHING = ['pixelated', 'low', 'medium', 'high'];
+
+/** A drawing as large as it is to be: a browser makes bitmaps of these only by way of an element. */
+async function draw(file, fit) {
+  const url = URL.createObjectURL(new Blob([file], { type: 'image/svg+xml' }));
+  try {
+    const element = new Image();
+    element.src = url;
+    await element.decode();
+    const canvas = new OffscreenCanvas(fit?.width ?? Math.max(1, element.naturalWidth), fit?.height ?? Math.max(1, element.naturalHeight));
+    canvas.getContext('2d').drawImage(element, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } finally { URL.revokeObjectURL(url); }
+}
+/** Calls `use` with what a texture can be made from: at once, or when the browser has decoded it. No side is longer than `most`. */
+async function decode(file, use, fit, most) {
   let bitmap;
-  try { bitmap = await createImageBitmap(new Blob([file])); } catch (error) {
+  const sized = ({ width, height }, smoothing) => {
+    const part = Math.min(1, most / Math.max(width, height));
+    return { resizeWidth: Math.max(1, Math.floor(width * part)), resizeHeight: Math.max(1, Math.floor(height * part)), resizeQuality: SMOOTHING[smoothing] };
+  };
+  try {
+    if (isVector(file)) {
+      const { resizeWidth: width, resizeHeight: height } = fit ? sized(fit, 3) : {};
+      return use(await draw(file, fit && { width, height }));
+    }
+    bitmap = await createImageBitmap(new Blob([file]), fit ? sized(fit, fit.smoothing) : {});
+    if (Math.max(bitmap.width, bitmap.height) > most) {
+      const whole = bitmap;
+      bitmap = await createImageBitmap(whole, sized(whole, 2));
+      whole.close();
+    }
+  } catch (error) {
     console.warn(`[picture] ${error.message}`);
-    return;
+    return undefined;
   }
   use(bitmap);
-  bitmap.close();
+  return bitmap.close();
 }
-function make(content, use) {
-  if (content instanceof Uint8Array) decode(content, use);
+function make(content, use, fit = null, most = 8192) {
+  if (content instanceof Uint8Array) decode(content, use, fit, most);
   else use(content.steps ? paint(content) : content);
 }
+/** Whether nothing shines through it, as far as its kind says it. */
+const isOpaque = (content) => (content instanceof Uint8Array ? content[0] === 0xff && content[1] === 0xd8 : !content.steps && !(content instanceof ImageBitmap));
 const sizeOf = (source) => [source.displayWidth ?? source.width, source.displayHeight ?? source.height];
 
 export class MeshRenderer {
@@ -98,6 +145,7 @@ export class MeshRenderer {
     this._pictures = new Map();
     this._targets = new Map();
     this._shown = new Map();
+    this._premultiplier = undefined;
     if (!this._gpu) return;
     const { VERTEX, FRAGMENT } = GPUShaderStage;
     this._layout = this._gpu.createBindGroupLayout({
@@ -165,7 +213,7 @@ export class MeshRenderer {
     return texture;
   }
 
-  show(id, content) {
+  show(id, content, fit) {
     if (this._current !== this._gpu) return;
     const shown = this._shown.get(id) ?? { picture: null, asked: 0, drawn: 0 };
     this._shown.set(id, shown);
@@ -182,9 +230,29 @@ export class MeshRenderer {
         shown.picture = { tex, view: tex.createView(), w: width, h: height, format: TARGET };
         this.rhi.setExternalTexture(id, shown.picture);
       }
-      this._gpu.queue.copyExternalImageToTexture({ source }, { texture: shown.picture.tex, premultipliedAlpha: true, colorSpace: 'display-p3' }, [width, height]);
+      if (isOpaque(content)) this._gpu.queue.copyExternalImageToTexture({ source }, { texture: shown.picture.tex, colorSpace: 'display-p3' }, [width, height]);
+      else this._premultiply(source, shown.picture);
       this.mod._neovaldi_external_picture_changed();
+    }, fit, this._gpu.limits.maxTextureDimension2D);
+  }
+
+  /** Puts a picture into a texture with the opacity in its light. The browser would put it into the numbers for a display, which is another thing. */
+  _premultiply(source, { view, w, h }) {
+    const { TEXTURE_BINDING, COPY_DST, RENDER_ATTACHMENT } = GPUTextureUsage;
+    const straight = this._texture(w, h, TARGET, TEXTURE_BINDING | COPY_DST | RENDER_ATTACHMENT);
+    this._gpu.queue.copyExternalImageToTexture({ source }, { texture: straight, premultipliedAlpha: false, colorSpace: 'display-p3' }, [w, h]);
+    this._premultiplier ??= this._gpu.createRenderPipeline({
+      layout: 'auto',
+      ...((module) => ({ vertex: { module, entryPoint: 'corner' }, fragment: { module, entryPoint: 'light', targets: [{ format: TARGET }] } }))(this._gpu.createShaderModule({ label: 'premultiply', code: PREMULTIPLY })),
     });
+    const encoder = this._gpu.createCommandEncoder();
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
+    pass.setPipeline(this._premultiplier);
+    pass.setBindGroup(0, this._gpu.createBindGroup({ layout: this._premultiplier.getBindGroupLayout(0), entries: [{ binding: 0, resource: straight.createView() }] }));
+    pass.draw(3);
+    pass.end();
+    this._gpu.queue.submit([encoder.finish()]);
+    straight.destroy();
   }
 
   drop(id) {

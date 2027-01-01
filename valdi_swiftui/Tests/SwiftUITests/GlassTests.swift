@@ -11,9 +11,26 @@ import Testing
             let screen = Screen { GlassEffectContainer(spacing: spacing) { HStack(spacing: 10) { ForEach(0..<2) { Button("b\($0)") {}.glassEffect() } } } }
             let pieces = glass(screen)
             #expect(pieces.count == 2 && pieces[0].parent === pieces[1].parent && (pieces[0].attributes["mergeGroup"] != nil) == joins)
+            #expect(pieces.allSatisfy { ($0.attributes["mergeRadius"] as? Double) == (joins ? 16 : nil) })
             // Each lies under its own button still.
             for (index, piece) in pieces.enumerated() { #expect(piece.place.contains(screen.text("b\(index)"))) }
         }
+    }
+    /// Light along an edge cannot be seen on white: there a shadow all around, or a line where glass flows together, shows where it ends.
+    @Test func lightGlassHasAnOutline() {
+        func looks(_ scheme: ColorScheme, spacing: CGFloat) -> [String: Any] {
+            glass(Screen { GlassEffectContainer(spacing: spacing) { HStack(spacing: 10) { ForEach(0..<2) { Button("b\($0)") {}.glassEffect() } } }.environment(\.colorScheme, scheme) })[0].attributes
+        }
+        let light = looks(.light, spacing: 5), dark = looks(.dark, spacing: 5)
+        #expect(light["hasShadow"] as? Bool == true && light["borderWidth"] != nil && light["outerStrokeAlpha"] == nil && looks(.light, spacing: 20)["outerStrokeAlpha"] != nil)
+        #expect(dark["hasShadow"] as? Bool == false && dark["borderWidth"] == nil && dark["rimIntensity"] as? Double == 1 && looks(.dark, spacing: 20)["outerStrokeAlpha"] == nil)
+    }
+    /// What gives way as it moves shows beyond the box that its content is cut to.
+    @Test func onlyGlassThatHoldsNothingGivesWay() {
+        #expect(glass(Screen { Button("alone") {}.glassEffect() })[0].attributes["glassRigid"] == nil)
+        let screen = Screen { Menu("menu") { Button("first") {} } }
+        screen.send("onTap", to: "menu")
+        #expect(glass(screen).last?.attributes["glassRigid"] as? Bool == true)
     }
     @Test func aUnionIsOneGlass() {
         struct Page: View {
@@ -49,10 +66,10 @@ import Testing
         let screen = Screen { Page(count: count) }
         screen.session.resize(CGSize(width: 200, height: 400), safeArea: EdgeInsets(top: 50, leading: 0, bottom: 30, trailing: 0))
         screen.session.update()
-        #expect(count.number == 1 && screen.boxes(.red).count == 3)
+        #expect(count.number == 1 && screen.boxes(.red).count == 5)
         #expect(screen.all.filter { $0.attributes["accessibilityLabel"] as? String == "go" }.count == 1)
         screen.send("onTap", toNamed: "go")
-        #expect(screen.boxes(.red).isEmpty && screen.boxes(.green).count == 3 && screen.backend.created == 0)
+        #expect(screen.boxes(.red).isEmpty && screen.boxes(.green).count == 5 && screen.backend.created == 0)
     }
     @Test func noGlassIsNone() {
         #expect(glass(Screen { Text(verbatim: "a").glassEffect(.identity) }).isEmpty)
@@ -65,7 +82,7 @@ import Testing
         screen.session.resize(CGSize(width: 200, height: 400), safeArea: EdgeInsets(top: 50, leading: 0, bottom: 0, trailing: 0))
         screen.session.update()
         let mirrored = screen.all.first { $0.attributes["scaleY"] as? Double == -1 }!
-        #expect(mirrored.parent!.place == CGRect(x: 0, y: 0, width: 200, height: 50) && mirrored.place == CGRect(x: 0, y: -300, width: 200, height: 350))
+        #expect(mirrored.parent!.parent!.place == CGRect(x: 0, y: 0, width: 200, height: 50) && mirrored.place == CGRect(x: 0, y: -300, width: 200, height: 350))
     }
     @Test func aRedactedViewKeepsItsPlace() {
         let plain = Screen { Text(verbatim: "secret").font(.system(size: 10)).accessibilityIdentifier("t") }, hidden = Screen { Text(verbatim: "secret").font(.system(size: 10)).redacted(reason: .placeholder) }

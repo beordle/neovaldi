@@ -146,7 +146,6 @@ void ScrollLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
     BIND_DOUBLE_ATTRIBUTE(ScrollLayer, fadingEdgeLength, true);
     BIND_BOOLEAN_ATTRIBUTE(ScrollLayer, fadingEdgeStart, false);
     BIND_BOOLEAN_ATTRIBUTE(ScrollLayer, fadingEdgeEnd, false);
-    BIND_DOUBLE_ATTRIBUTE(ScrollLayer, fadingEdgeStartInset, false);
 
     REGISTER_PREPROCESSOR(scrollPerfLoggerBridge, false);
 }
@@ -305,14 +304,5 @@ IMPLEMENT_BOOLEAN_ATTRIBUTE(
         return Valdi::Void();
     },
     { view.setFadingEdgeEnd(true); })
-
-IMPLEMENT_DOUBLE_ATTRIBUTE(
-    ScrollLayer,
-    fadingEdgeStartInset,
-    {
-        view.setFadingEdgeStartInset(value);
-        return Valdi::Void();
-    },
-    { view.setFadingEdgeStartInset(0); })
 
 } // namespace snap::drawing

@@ -11,6 +11,7 @@
 #include "snap_drawing/cpp/Utils/LazyPath.hpp"
 
 #include "snap_drawing/cpp/Drawing/DrawingContext.hpp"
+#include "snap_drawing/cpp/Drawing/GradientInterpolation.hpp"
 
 #include <optional>
 #include <vector>
@@ -30,8 +31,9 @@ public:
 
     void setLocations(std::vector<Scalar>&& locations);
     void setColors(std::vector<Color>&& colors);
-    /** With an angle, in radians and clockwise from the right, the colors go around the center from there. */
-    void setSweepStart(std::optional<Scalar> sweepStart);
+    /** With a sweep the colors go around the center. */
+    void setSweep(std::optional<GradientSweep> sweep);
+    void setInterpolation(GradientInterpolation interpolation);
 
     void update(const Rect& bounds);
 
@@ -43,7 +45,8 @@ private:
     sk_sp<SkShader> _shader;
     std::vector<Scalar> _locations;
     std::vector<Color> _colors;
-    std::optional<Scalar> _sweepStart;
+    std::optional<GradientSweep> _sweep;
+    GradientInterpolation _interpolation = GradientInterpolation::Encoded;
     Rect _lastDrawBounds = Rect::makeEmpty();
     LazyPath _lazyPath;
     bool _dirty = true;

@@ -93,9 +93,19 @@ void ScrollGestureRecognizer::didStartMove(const TouchEvent& event) {
 }
 
 void ScrollGestureRecognizer::didContinueMove(const TouchEvent& event) {
+    // No place of the finger's, and perhaps later than the next one that is: with it the speed would be none.
+    if (event.getType() == TouchEventTypeIdle) {
+        return;
+    }
     auto locationInWindow = event.getLocationInWindow();
     _horizontalVelocityTracker.addSample(event.getTime(), locationInWindow.x);
     _verticalVelocityTracker.addSample(event.getTime(), locationInWindow.y);
+}
+
+void ScrollGestureRecognizer::onEnd(const TouchEvent& event) {
+    // When it lifted says whether it rested before: then nothing is thrown.
+    didContinueMove(event);
+    MoveGestureRecognizer<DragEvent>::onEnd(event);
 }
 
 std::string_view ScrollGestureRecognizer::getTypeName() const {

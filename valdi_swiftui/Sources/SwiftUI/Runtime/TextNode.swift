@@ -49,6 +49,7 @@ import Foundation
     private unowned let node: TextNode
     private lazy var change = ContentChange(graph)
     override var isText: Bool { true }
+    override func computeSpacing() -> ViewSpacing { .text }
     init(_ node: TextNode) {
         self.node = node
         super.init(node.graph)
@@ -107,7 +108,7 @@ import Foundation
         // An empty text is one line high and has no width.
         let text = text.string.isEmpty ? " " : text.string
         /// Whether it matters here that the engine would cut the text.
-        let cutsItself = environment.minimumScaleFactor < 1 || environment.allowsTightening || environment.truncationMode != .tail
+        let cutsItself = environment.minimumScaleFactor < 1 || environment.allowsTightening || environment.leavesNoMark || environment.truncationMode != .tail
         func attempt(_ scale: CGFloat, tightening: CGFloat = 0) -> (result: Whole, fits: Bool) {
             var font = piece.font
             font.size *= scale
@@ -127,6 +128,7 @@ import Foundation
         }
         var (result, fits) = attempt(1)
         if !fits { (result, fits) = squeezed(result, attempt: attempt) }
+        if !fits, environment.leavesNoMark { return (result, false) }
         if !fits, environment.truncationMode != .tail {
             guard result.lines == 1, let width else { return (result, false) }
             // One line is found here, and stays one label.
@@ -184,7 +186,8 @@ import Foundation
         setter.lineSpacing = environment.lineSpacing
         setter.lineHeight = environment.lineHeight
         setter.alignment = alignment
-        setter.truncation = environment.truncationMode
+        (setter.truncation, setter.leavesNoMark) = (environment.truncationMode, environment.leavesNoMark)
+        if environment.fillsLines { setter.fills = width }
         let height = proposal.height.flatMap { $0.isFinite ? $0 : nil }
         func attempt(_ scale: CGFloat, _ tightening: CGFloat) -> (result: (Typesetter, Typesetter.Block), fits: Bool) {
             var setter = setter
@@ -205,6 +208,7 @@ import Foundation
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { layout(proposal).size }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         let isFirst = key.id == ObjectIdentifier(FirstTextBaselineID.self)
+        if key.id == ObjectIdentifier(LeadingTextID.self) { return 0 }
         guard isFirst || key.id == ObjectIdentifier(LastTextBaselineID.self) else { return nil }
         switch layout(dimensions.proposal) {
         case .whole(let whole): return isFirst ? whole.measure.baseline : whole.measure.size.height - lineHeight(whole) + whole.measure.baseline
@@ -218,12 +222,23 @@ import Foundation
         case .whole(let whole):
             if isRedacted { return drawPlaceholder(text.string.isEmpty ? 0 : max(1, Int((frame.height / max(lineHeight(whole), 1)).rounded())), piece.style, frame, &pass) }
             render(whole, frame, &pass)
+            describe(&pass, from: first)
             change.follow(transition, [whole.text, whole.font], &pass, from: first)
+            group(transition, node.environment, frame, &pass, from: first)
         case .stretches(let setter, let block):
             if isRedacted { return drawPlaceholder(block.lines.count, piece.style, frame, &pass) }
             render(setter, block, frame, &pass)
+            describe(&pass, from: first)
             change.follow(transition, text.pieces.flatMap { [$0.string, $0.font.attribute] }, &pass, from: first)
+            group(transition, node.environment, frame, &pass, from: first)
         }
+    }
+    /// How it is read, and what it is.
+    private func describe(_ pass: inout RenderPass, from first: Int) {
+        guard !text.speech.isEmpty || text.contentType != nil || text.heading != nil, first < pass.elements.count else { return }
+        var details = SpokenDetails()
+        (details.speech, details.contentType, details.level) = (text.speech, text.contentType, text.heading?.number)
+        pass.elements[pass.elements.count - 1].details.add(details)
     }
     private func render(_ layout: Whole, _ frame: CGRect, _ pass: inout RenderPass) {
         let piece = piece, string = text.string

@@ -70,7 +70,7 @@ import Foundation
             "colorMatrix": .list(ColorMatrix.silhouette(color).rows), "touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored"),
         ]
         if radius > 0 { attributes["contentBlur"] = .number(Double(radius) * _ResolvedStyle.spreadOfShadow) }
-        for name in ["position", "left", "top", "width", "height", "zIndex"] { attributes[name] = element.attributes[name] }
+        for name in ["position", "left", "top", "width", "height"] { attributes[name] = element.attributes[name] }
         for (name, shift) in [("left", x), ("top", y)] { if case .number(let value)? = attributes[name] { attributes[name] = .number(value + Double(shift)) } }
         var shadow = Element(id: copies.around(element), elementClass: "view", attributes: attributes, handlers: [:], children: [copies.copy(element, at: .zero)])
         shadow.shadow = .beneath

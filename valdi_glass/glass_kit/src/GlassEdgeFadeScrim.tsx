@@ -1,22 +1,35 @@
 import { Component } from 'valdi_core/src/Component';
 import { VariableBlur } from './GlassSurface';
-import { GlassEdgeFadeScrimViewModel, resolveEdgeFadeScrim } from './GlassEdgeFade';
+import { GlassEdgeFadeScrimViewModel, resolveEdgeFadeScrim, wallpaperVeil } from './GlassEdgeFade';
+import { GlassThemeSource } from './GlassThemeProvider';
 
 /**
- * Progressive-blur scroll-edge fade band backed by `ValdiVariableBlurView`.
- * Pairs with the monotonic mip pyramid + 9-tap concentric disk kernel in
- * `valdi_glass.wgsl` (`var_blur_fs`) across iOS, macOS, Android, and Web.
+ * The band that blurs what scrolls under a bar, by the measured law of `GLASS_EDGE_BLUR`. It goes
+ * after the scroll and before the bar, and only while something is scrolled under the bar, which
+ * `GlassScrolledEdges` tells: at rest there is nothing. A tab bar, a toolbar or a composer at the bottom
+ * goes without: the system has nothing under those.
+ *
+ * It is on the overlay layer: there the engine blurs what the page has drawn, while a blur on the
+ * content layer sees the background alone and would cover the page's words with it. All that is on the
+ * overlay layer in a row shares one picture of what is below it, though: what of the page is on that layer
+ * too, as the panes of `GlassCoverFlow` and `GlassFluidShellWall` are, is not in the blur but covered by it.
  */
 export class GlassEdgeFadeScrim extends Component<GlassEdgeFadeScrimViewModel> {
+  private readonly themeSource = new GlassThemeSource(this);
+
   onRender(): void {
-    const resolved = resolveEdgeFadeScrim(this.viewModel);
+    const { edge, height, outset = 0, dark } = this.viewModel;
+    const { wallpaper } = this.themeSource.resolve();
+    const tintColor = this.viewModel.tintColor ?? (dark === undefined ? wallpaperVeil(wallpaper, edge) : undefined);
+    const resolved = resolveEdgeFadeScrim({ ...this.viewModel, tintColor });
     <VariableBlur
+      compositorLayer="overlay"
       position="absolute"
-      left={0}
-      right={0}
+      left={-outset}
+      right={-outset}
       top={resolved.top}
       bottom={resolved.bottom}
-      height={this.viewModel.height}
+      height={height}
       varBlurGradX0={resolved.varBlurGradX0}
       varBlurGradY0={resolved.varBlurGradY0}
       varBlurGradX1={resolved.varBlurGradX1}

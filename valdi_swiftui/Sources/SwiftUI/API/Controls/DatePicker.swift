@@ -181,7 +181,7 @@ struct CardAnchor<Card: View>: View {
         PresentingView(content: Text(verbatim: value).monospacedDigit().lineLimit(1).foregroundStyle(!isEnabled ? AnyShapeStyle(Color.tertiary) : isOpen ? AnyShapeStyle(TintShapeStyle()) : AnyShapeStyle(Color.primary))
             .padding(.horizontal, 12).padding(.vertical, 6).background(Color.faintFill, in: Capsule())
             .modifier(GestureModifier { ["onTap": { event in withAnimation(.bouncy(duration: 0.35)) { place = event.place } }] })
-            .accessibility(["accessibilityCategory": .string("button"), "accessibilityLabel": .string(name), "accessibilityValue": .string(value)]),
+            .accessibility(["accessibilityCategory": .string("button"), "accessibilityLabel": .string(name), "accessibilityValue": .string(value)]).focusableControl(),
                        presentation: place.map { Presentation(kind: .menu($0, .besideContent), view: card().modifier(PresentationTraitsModifier(traits: PresentationTraits(width: width))), dismiss: close) })
     }
 }

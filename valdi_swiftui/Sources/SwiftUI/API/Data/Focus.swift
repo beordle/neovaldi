@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 @propertyWrapper public struct FocusState<Value: Hashable>: DynamicProperty {
@@ -17,13 +18,24 @@ import Foundation
 }
 extension FocusState: @unchecked Sendable where Value: Sendable {}
 
-/// Whether a text field has the focus, and how it says that it got or lost it.
+/// Whether a view that takes the focus is to have it, and how it says that it got or lost it.
 struct FocusLink {
     let isFocused: Bool
+    /// Whether that is the app's to say, or only for what the view itself shows.
+    var isAskedFor = true
     let report: (Bool) -> Void
 }
 private enum FocusKey: EnvironmentKey { static var defaultValue: FocusLink? { nil } }
 extension EnvironmentValues { var focus: FocusLink? { get { self[FocusKey.self] } set { self[FocusKey.self] = newValue } } }
+
+extension FocusState.Binding {
+    func link(equals own: Value) -> FocusLink {
+        FocusLink(isFocused: wrappedValue == own) { focused in
+            // The one that lost it tells after the one that got it.
+            if focused { wrappedValue = own } else if wrappedValue == own { wrappedValue = none }
+        }
+    }
+}
 
 /// When a default focus is used.
 public struct DefaultFocusEvaluationPriority: Hashable, Sendable {
@@ -34,10 +46,7 @@ public struct DefaultFocusEvaluationPriority: Hashable, Sendable {
 extension View {
     nonisolated public func focused(_ condition: FocusState<Bool>.Binding) -> some View { focused(condition, equals: true) }
     nonisolated public func focused<Value: Hashable>(_ binding: FocusState<Value>.Binding, equals value: Value) -> some View {
-        environment(\.focus, FocusLink(isFocused: binding.wrappedValue == value) { focused in
-            // The field that lost it tells after the one that got it.
-            if focused { binding.wrappedValue = value } else if binding.wrappedValue == value { binding.wrappedValue = binding.none }
-        })
+        environment(\.focus, binding.link(equals: value))
     }
     /// Gives one of the fields in the view the focus when the view comes, unless one has it then.
     nonisolated public func defaultFocus<V: Hashable>(_ binding: FocusState<V>.Binding, _ value: V, priority: DefaultFocusEvaluationPriority = .automatic) -> some View {
@@ -50,12 +59,14 @@ extension View {
 public protocol FocusedValueKey { associatedtype Value }
 
 /// What the views around the one that has the focus say.
-public struct FocusedValues {
+public struct FocusedValues: Equatable {
     private var values: [ObjectIdentifier: Any] = [:]
     public subscript<Key: FocusedValueKey>(key: Key.Type) -> Key.Value? {
         get { values[ObjectIdentifier(key)] as? Key.Value }
         set { values[ObjectIdentifier(key)] = newValue }
     }
+    /// A value that cannot be compared is another each time.
+    public static func == (a: FocusedValues, b: FocusedValues) -> Bool { a.values.count == b.values.count && a.values.allSatisfy { key, value in b.values[key].map { isSameValue(value as Any, $0) } ?? false } }
     subscript(object type: ObjectIdentifier) -> AnyObject? { get { values[type] as AnyObject? } set { values[type] = newValue } }
 }
 
@@ -141,6 +152,10 @@ extension View {
     nonisolated public func focusedValue<Value>(_ keyPath: WritableKeyPath<FocusedValues, Value?>, _ value: Value) -> some View {
         modifier(FocusedContentModifier(value, isForWindow: false) { $0[keyPath: keyPath] = $1 })
     }
+    /// The same, as long as there is something to say: nothing leaves what the views around it say.
+    nonisolated public func focusedValue<Value>(_ keyPath: WritableKeyPath<FocusedValues, Value?>, _ value: Value?) -> some View {
+        modifier(FocusedContentModifier(value, isForWindow: false) { if let value = $1 { $0[keyPath: keyPath] = value } })
+    }
     nonisolated public func focusedValue<T: AnyObject & Observable>(_ object: T?) -> some View {
         modifier(FocusedContentModifier(object.map(ObjectOfFocus.init), isForWindow: false) { if let object = $1 { $0[object: ObjectIdentifier(T.self)] = object.object } })
     }
@@ -150,6 +165,9 @@ extension View {
     /// Said to the rest of the app wherever in the window the focus is.
     nonisolated public func focusedSceneValue<T>(_ keyPath: WritableKeyPath<FocusedValues, T?>, _ value: T) -> some View {
         modifier(FocusedContentModifier(value, isForWindow: true) { $0[keyPath: keyPath] = $1 })
+    }
+    nonisolated public func focusedSceneValue<T>(_ keyPath: WritableKeyPath<FocusedValues, T?>, _ value: T?) -> some View {
+        modifier(FocusedContentModifier(value, isForWindow: true) { if let value = $1 { $0[keyPath: keyPath] = value } })
     }
     nonisolated public func focusedSceneValue<T: AnyObject & Observable>(_ object: T?) -> some View {
         modifier(FocusedContentModifier(object.map(ObjectOfFocus.init), isForWindow: true) { if let object = $1 { $0[object: ObjectIdentifier(T.self)] = object.object } })

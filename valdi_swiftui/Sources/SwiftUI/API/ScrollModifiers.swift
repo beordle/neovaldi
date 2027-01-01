@@ -24,11 +24,13 @@ struct ScrollSettings {
     var verticalBounce = ScrollBounceBehavior.automatic, horizontalBounce = ScrollBounceBehavior.automatic
     var background = Visibility.automatic
     var keyboard = ScrollDismissesKeyboardMode.automatic
-    var topEdge = EdgeEffect.automatic
+    var edgeEffects: [Edge: EdgeEffect] = [:]
     var anchors: [ScrollAnchorRole: UnitPoint] = [:]
     var behavior: (any ScrollTargetBehavior)?
     var position: Position?
     var listeners: [Listener] = []
+    /// Whether the bars light up as it appears, and what they do so for when it changes.
+    var flashesOnAppear = false, flashes: [UncheckedBox<any Equatable>] = []
 
     var paged: Bool { ((behavior as? AnyScrollTargetBehavior)?.base ?? behavior) is PagingScrollTargetBehavior }
     /// For the scroll views in the content of one.
@@ -96,6 +98,12 @@ extension View {
             if axes.contains(.horizontal) { $0.horizontalIndicators = visibility }
         }
     }
+    /// The bars that can be seen light up for a moment.
+    nonisolated public func scrollIndicatorsFlash(onAppear: Bool) -> some View { scroll { $0.flashesOnAppear = onAppear } }
+    nonisolated public func scrollIndicatorsFlash(trigger value: some Equatable) -> some View {
+        let value = UncheckedBox<any Equatable>(value)
+        return scroll { $0.flashes.append(value) }
+    }
     nonisolated public func scrollBounceBehavior(_ behavior: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View {
         scroll {
             if axes.contains(.vertical) { $0.verticalBounce = behavior }
@@ -108,10 +116,10 @@ extension View {
     nonisolated public func scrollContentBackground(_ visibility: Visibility) -> some View { scroll { $0.background = visibility } }
     nonisolated public func scrollDismissesKeyboard(_ mode: ScrollDismissesKeyboardMode) -> some View { scroll { $0.keyboard = mode } }
     nonisolated public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View {
-        scroll { if edges.contains(.top) { $0.topEdge = style?.effect ?? .automatic } }
+        scroll { for edge in Edge.allCases where edges.contains(Edge.Set(edge)) { $0.edgeEffects[edge] = style?.effect } }
     }
     nonisolated public func scrollEdgeEffectHidden(_ hidden: Bool = true, for edges: Edge.Set = .all) -> some View {
-        scroll { if edges.contains(.top) { $0.topEdge = hidden ? .hidden : .automatic } }
+        scroll { for edge in Edge.allCases where edges.contains(Edge.Set(edge)) { $0.edgeEffects[edge] = hidden ? .hidden : nil } }
     }
     /// Which part of its content a scroll view shows first, keeps in sight as the content grows, and where it puts less than it has room for.
     nonisolated public func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View {

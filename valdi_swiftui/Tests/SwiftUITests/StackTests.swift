@@ -126,22 +126,28 @@ import Testing
     @Test func aSwipeToTheRightGoesBack() {
         let screen = Screen(Self.phone) { Numbers(path: [7]) }
         func page() -> RecordingBackend.Node { screen.all.last { $0.attributes["onDrag"] != nil }! }
-        func drag(_ x: Double, _ state: Int, speed: Double = 0) {
-            screen.session.event(element: page().id, name: "onDrag", arguments: #"[{"deltaX":\#(x),"deltaY":2,"velocityX":\#(speed),"state":\#(state)}]"#)
+        func drag(_ x: Double, _ state: Int, _ y: Double = 2, speed: Double = 0, at time: Double? = nil) {
+            screen.session.event(element: page().id, name: "onDrag", arguments: #"[{"deltaX":\#(x),"deltaY":\#(y),"velocityX":\#(speed),\#(time.map { "\"eventTime\":\($0)," } ?? "")"state":\#(state)}]"#)
             screen.session.update()
         }
-        drag(20, 0); drag(100, 1)
+        // The engine counts from where it knew of the drag: its first event is of no way.
+        drag(0, 0, 0); drag(20, 1); drag(100, 1)
         #expect(page().attributes["translationX"] as? Double == 100)
         // The page under it comes along, three tenths as fast.
         #expect(screen.all.contains { $0.attributes["translationX"] as? Double == -0.3 * 300 })
         drag(100, 2)
         #expect(page().attributes["translationX"] == nil && shownTitles(screen).count == 2)
         // A finger that goes down does not move it.
-        screen.session.event(element: page().id, name: "onDrag", arguments: #"[{"deltaX":5,"deltaY":20,"state":0}]"#)
-        drag(300, 1)
+        drag(0, 0, 0); drag(5, 1, 20); drag(300, 1)
         #expect(page().attributes["translationX"] == nil)
         drag(0, 2)
-        drag(20, 0); drag(120, 2, speed: 900)
+        // Held still, it is no longer thrown; lifted at once it is, though where it lifts it has no speed of its own.
+        drag(0, 0, 0, at: 2); drag(120, 1, speed: 900, at: 2.1); drag(120, 2, at: 3)
+        #expect(shownTitles(screen).count == 2)
+        // The way it went counts, and not what the engine makes of a frame between two moves.
+        drag(0, 0, 0, at: 3); drag(120, 1, speed: 9000, at: 3.1); drag(140, 1, speed: 30000, at: 3.4); drag(145, 2, speed: 40000, at: 3.5)
+        #expect(shownTitles(screen).count == 2)
+        drag(0, 0, 0, at: 4); drag(120, 1, speed: -2800, at: 4.1); drag(120, 2, at: 4.11)
         #expect(shownTitles(screen) == ["root"])
     }
     @Test func aLinkBringsAPageThatFollowsIt() {
@@ -211,7 +217,7 @@ import Testing
     @Test func aLargeTitleScrollsUnderTheBarAndComesBackInIt() {
         let screen = Screen(Self.phone) { NavigationStack { ScrollView { Color.red.frame(height: 2000) }.navigationTitle("Title").navigationSubtitle("below") } }
         let scroll = screen.all.first { $0.name == "scroll" }!
-        #expect(scroll.place.minY == 0 && screen.boxes(.red)[0].minY == 126)
+        #expect(scroll.place.minY == 0 && screen.boxes(.red)[0].minY == 134)
         #expect(screen.text("Title").height == 34 && screen.texts.filter { $0 == "Title" }.count == 1)
         screen.session.event(element: scroll.id, name: "onScroll", arguments: #"[{"x":0,"y":200}]"#)
         screen.session.update()
@@ -231,12 +237,34 @@ import Testing
     @Test func buttonsBesideEachOtherShareTheirGlass() {
         func panes(@ToolbarContentBuilder _ content: @escaping () -> some ToolbarContent) -> [CGRect] { Screen(Self.phone) { NavigationStack { Color.red.toolbar(content: content) } }.panes }
         let two = panes { ToolbarItem { Button("", systemImage: "plus") {} }; ToolbarItem { Button("", systemImage: "trash") {} } }
-        #expect(two.count == 1 && two[0].width == 88 && two[0].maxX == 384)
+        #expect(two.count == 1 && two[0].height == 44 && two[0].maxX == 384)
         #expect(panes { ToolbarItem { Button("a") {} }; ToolbarSpacer(.fixed); ToolbarItem { Button("b") {} } }.count == 2)
         #expect(panes { ToolbarItem { Button("a") {} }; ToolbarItem(placement: .confirmationAction) { Button("b") {} } }.count == 2)
         #expect(panes { ToolbarItem { Text(verbatim: "a") }.sharedBackgroundVisibility(.hidden) }.isEmpty)
         let low = panes { ToolbarItemGroup(placement: .bottomBar) { Button("a") {}; Spacer(); Button("b") {} } }
-        #expect(low.count == 2 && low[0].minX == 16 && low[1].maxX == 384 && low[0].midY == 778)
+        #expect(low.count == 2 && low[0].minX == 28 && low[1].maxX == 372 && low[0].midY == 772 && low[0].height == 48)
+    }
+    /// A symbol alone stands in a circle, and at the end of the window that is larger; several on one pane have more room.
+    @Test func symbolsOnOnePaneStandApart() {
+        let screen = Screen(Self.phone) { NavigationStack { Color.red.toolbar {
+            ToolbarItem(placement: .bottomBar) { Button("one", systemImage: "plus") {} }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItemGroup(placement: .bottomBar) { Button("a", systemImage: "tray") {}.badge(11); Button("b", systemImage: "trash") {}.badge(0); Button("c", systemImage: "star") {} }
+        } } }
+        #expect(screen.panes.map { [$0.minY, $0.height] } == [[748, 48], [748, 48]] && screen.panes[0].minX == 28 && screen.panes[0].width == 48 && screen.panes[1].maxX == 372)
+        // Each as far from the next as from the ends of the pane, and eight between their rooms: how wide it is says the symbol.
+        let symbols = ["plus", "tray", "trash", "star"].map { name in Screen(Self.phone) { Image(systemName: name).font(.body.weight(.medium)).imageScale(.large).background(Color.green) }.boxes(.green)[0].width }
+        let buttons = screen.all.filter { $0.attributes["accessibilityCategory"] as? String == "button" }.map(\.place.midX)
+        let expected = [52, 372 - 12 - symbols[3] - 32 - symbols[2] - 32 - symbols[1] / 2, 372 - 12 - symbols[3] - 32 - symbols[2] / 2, 372 - 12 - symbols[3] / 2]
+        #expect(zip(buttons, expected).allSatisfy { abs($0 - $1) < 0.01 }, "\(buttons) \(expected)")
+        // How many there are stands over the upper end of its symbol, and none for 0.
+        #expect(screen.boxes(.red).filter { $0.height == 18 }.map { CGPoint(x: $0.midX - buttons[1], y: $0.midY) } == [CGPoint(x: 16, y: 755)], "\(screen.boxes(.red))")
+    }
+    @Test func aChoiceInPlaceOfTheTitleIsGlass() {
+        let screen = Screen(Self.phone) { NavigationStack { Color.red.toolbar { ToolbarItem(placement: .principal) {
+            Picker("kind", selection: .constant(0)) { Text(verbatim: "one").tag(0); Text(verbatim: "two").tag(1) }.pickerStyle(.segmented) } } } }
+        let pane = screen.panes[0]
+        #expect(pane.midX == 200 && pane.height == 48 && pane.width < 140 && screen.boxes(.tabThumb) == [CGRect(x: pane.minX + 4, y: pane.minY + 4, width: pane.width / 2 - 8, height: 40)])
     }
     @Test func toolbarsAreMadeOfToolbars() {
         struct Tools: ToolbarContent {
@@ -301,5 +329,15 @@ import Testing
         #expect(!screen.texts.contains("extra"))
         screen.send("onTap", to: "more")
         #expect(screen.texts.contains("extra"))
+    }
+    @Test func aStackThatIsAPartOfAPageLeavesItsBar() {
+        func titles(@ViewBuilder _ page: @escaping () -> some View) -> [String] {
+            let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { page().navigationTitle("outer") } }
+            return ["outer", "inner"].filter { screen.texts.contains($0) }
+        }
+        let inner = NavigationStack { Color.red.navigationTitle("inner") }
+        #expect(titles { ScrollView { inner.frame(height: 300) } } == ["outer", "inner"])
+        #expect(titles { VStack { inner; Text(verbatim: "below") } } == ["outer", "inner"])
+        #expect(titles { VStack { inner } } == ["inner"])
     }
 }

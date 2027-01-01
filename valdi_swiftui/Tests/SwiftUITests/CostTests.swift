@@ -16,6 +16,31 @@ import Testing
         #expect(screen.backend.changed <= 6)
     }
 
+    /// The buttons of a row that nobody sees are looked at when they change, and not with each layout.
+    @Test func actionsAreFoundOnce() {
+        struct Row: View { let log: Log; @State var isMarked = false
+            var body: some View { Text("row").accessibilityActions { Button { isMarked.toggle() } label: { Counted(log: log)() { Text(isMarked ? "unmark" : "mark") } } } } }
+        struct Other: View { @State var count = 0; var body: some View { Button("count \(count)") { count += 1 } } }
+        let log = Log(), screen = Screen { VStack { Row(log: log); Other() } }
+        func actions() -> [String] { screen.backend.details.values.filter { $0.contains("actions") } }
+        #expect(actions() == [#"{"actions":["mark"]}"#] && !log.lines.isEmpty)
+        log.lines = []
+        screen.send("onTap", to: "count 0")
+        screen.session.resize(CGSize(width: 300, height: 420))
+        screen.session.update()
+        #expect(log.lines.isEmpty && screen.texts.contains("count 1"))
+        #expect(screen.session.perform(.named, on: screen.backend.details.first { $0.value.contains("actions") }!.key))
+        screen.session.update()
+        #expect(!log.lines.isEmpty && actions() == [#"{"actions":["unmark"]}"#])
+    }
+    /// Counts how often it is laid out.
+    private struct Counted: Layout {
+        nonisolated(unsafe) let log: Log
+        nonisolated init(log: Log) { self.log = log }
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { MainActor.assumeIsolated { log.lines.append("") }; return .zero }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {}
+    }
+
     /// The cost of measuring grows with the depth, not as a power of it.
     @Test func nestedStacksAreMeasuredOnceForAProposal() {
         func texts(_ depth: Int) -> AnyView {
