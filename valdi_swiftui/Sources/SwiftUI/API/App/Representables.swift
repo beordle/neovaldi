@@ -432,14 +432,28 @@ private final class RepresentableNode<V: View, C: Carrier>: _TypedNode<V>, Hosts
     override func sizeThatFits(_ size: CGSize) -> CGSize { hosted.known?.measure(ProposedViewSize(size)) ?? .zero }
 }
 
+/// Insets that count from the left, in whichever direction the language goes.
+private struct AddedSafeArea: ViewModifier {
+    let insets: UIEdgeInsets
+    @Environment(\.layoutDirection) private var direction
+    func body(content: Content) -> some View {
+        let isMirrored = direction == .rightToLeft
+        content.safeAreaPadding(EdgeInsets(top: insets.top, leading: isMirrored ? insets.right : insets.left, bottom: insets.bottom, trailing: isMirrored ? insets.left : insets.right))
+    }
+}
+
 /// A controller that shows a SwiftUI view, among others that show `UIView`s.
 open class UIHostingController<Content: View>: UIViewController {
     public init(rootView: Content) {
         self.rootView = rootView
         super.init()
     }
-    open var rootView: Content { didSet { (viewIfLoaded as? HostingView)?.become(AnyView(rootView)) } }
-    open override func loadView() { view = HostingView(AnyView(rootView)) }
+    open var rootView: Content { didSet { changed() } }
+    /// The view that it shows has them in its safe area.
+    open override var additionalSafeAreaInsets: UIEdgeInsets { didSet { if additionalSafeAreaInsets != oldValue { changed() } } }
+    private func changed() { (viewIfLoaded as? HostingView)?.become(whole) }
+    private var whole: AnyView { AnyView(rootView.modifier(AddedSafeArea(insets: additionalSafeAreaInsets))) }
+    open override func loadView() { view = HostingView(whole) }
     /// How large the view is in that room, once it is on the screen.
     open func sizeThatFits(in size: CGSize) -> CGSize { view.sizeThatFits(size) }
 }

@@ -162,6 +162,22 @@ private struct Plate: UIViewRepresentable {
         }
     }
 
+    /// What a controller adds to the safe area is that of the SwiftUI view that it shows.
+    @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft]) func aHostingControllerAddsToTheSafeArea(_ direction: LayoutDirection) {
+        struct Shown: UIViewControllerRepresentable {
+            let controller: UIHostingController<Color>
+            func makeUIViewController(context: Context) -> UIHostingController<Color> { controller }
+            func updateUIViewController(_ controller: UIHostingController<Color>, context: Context) {}
+        }
+        let controller = UIHostingController(rootView: Color.red)
+        controller.additionalSafeAreaInsets = UIEdgeInsets(top: 10, left: 30, bottom: 0, right: 0)
+        let screen = Screen(CGSize(width: 300, height: 400)) { Shown(controller: controller).environment(\.layoutDirection, direction) }
+        #expect(screen.boxes(.red) == [CGRect(x: 30, y: 10, width: 270, height: 390)])
+        controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: 50, right: 0)
+        screen.session.update()
+        #expect(screen.boxes(.red) == [CGRect(x: 0, y: 0, width: 300, height: 350)])
+    }
+
     private struct Moving: UIViewRepresentable {
         enum Way: CaseIterable { case frame, constraint, nested, duringLayout }
         final class Laying: UIView {

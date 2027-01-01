@@ -7,6 +7,9 @@ import CoreGraphics
     /// The size that it would like to have where it is shown.
     open var preferredContentSize = CGSize.zero { didSet { if preferredContentSize != oldValue { viewIfLoaded?._changed() } } }
 
+    /// What its view keeps free beside what the bars and the edges of the screen take.
+    open var additionalSafeAreaInsets = UIEdgeInsets.zero { didSet { if additionalSafeAreaInsets != oldValue { viewIfLoaded?.safeAreaChanged() } } }
+
     private var loaded: UIView?
     open var viewIfLoaded: UIView? { loaded }
     open var isViewLoaded: Bool { loaded != nil }

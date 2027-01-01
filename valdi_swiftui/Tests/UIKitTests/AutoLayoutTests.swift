@@ -182,6 +182,29 @@ import Testing
         home.layoutIfNeeded()
         #expect(home.readableContentGuide.layoutFrame.width == 672 && abs(home.readableContentGuide.layoutFrame.midX - 513.5) <= 0.5)
     }
+    /// A controller adds to what the bars take from its view, as Apple says of it, and the views in that have as much of it as reaches them.
+    @Test func aControllerAddsToTheSafeArea() {
+        final class Told: UIView { var count = 0; override func safeAreaInsetsDidChange() { count += 1 } }
+        let controller = UIViewController(), inside = Told(frame: CGRect(x: 0, y: 60, width: 100, height: 140))
+        controller.additionalSafeAreaInsets = UIEdgeInsets(top: 10, left: 4, bottom: 30, right: 0)
+        let view = controller.view!
+        view.frame = CGRect(x: 0, y: 0, width: 100, height: 200)
+        view._safeArea = UIEdgeInsets(top: 50, left: 0, bottom: 20, right: 0)
+        view.addSubview(inside)
+        #expect(view.safeAreaInsets == UIEdgeInsets(top: 60, left: 4, bottom: 50, right: 0) && inside.safeAreaInsets == UIEdgeInsets(top: 0, left: 4, bottom: 50, right: 0))
+        let pinned = UIView()
+        pinned.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(pinned)
+        NSLayoutConstraint.activate([pinned.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), pinned.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)])
+        view.layoutIfNeeded()
+        #expect(pinned.frame.minY == 60 && pinned.frame.maxY == 150)
+        let before = inside.count
+        controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: 40, right: 0)
+        view.layoutIfNeeded()
+        #expect(inside.count == before + 1 && pinned.frame.minY == 50 && pinned.frame.maxY == 140)
+        controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: 40, right: 0)
+        #expect(inside.count == before + 1)
+    }
     @Test func guidesAndOffsets() {
         let one = Block(30, 10), two = Block(50, 10), left = UILayoutGuide(), right = UILayoutGuide()
         put(one, two)
