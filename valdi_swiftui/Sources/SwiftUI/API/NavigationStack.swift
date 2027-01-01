@@ -9,14 +9,15 @@ public struct NavigationStack<Data, Root: View>: View {
     @State private var own = NavigationPath()
     @State private var model = StackModel()
     @Environment(\.outerBack) private var outerBack
+    @Environment(\.moreLink) private var moreLink
     @Environment(\.searchSlot) private var searchSlot
     @Environment(\.columnStack) private var column
     public var body: some View {
         let path = path?() ?? PathAccess($own)
         if let column { column.path = path }
-        return BarredView(content: StackPage(view: root.modifier(SidebarToggleModifier())), path: path, model: model, outerBack: outerBack, search: searchSlot).modifier(PageScope())
+        return BarredView(content: StackPage(view: root.modifier(SidebarToggleModifier())), path: path, model: model, outerBack: outerBack, more: moreLink, search: searchSlot).modifier(PageScope())
             .modifier(EnvironmentModifier(value: (model, link)) { values, column in
-                (values.stack, values.columnLink, values.columnStack, values.outerBack, values.searchSlot) = (column.0, nil, nil, nil, nil)
+                (values.stack, values.columnLink, values.columnStack, values.outerBack, values.moreLink, values.searchSlot) = (column.0, nil, nil, nil, nil, nil)
                 column.1?.lead(column.0, &values)
             })
             .onAppear { column?.open(path) }

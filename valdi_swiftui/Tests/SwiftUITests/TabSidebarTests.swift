@@ -82,8 +82,8 @@ import Testing
         }
         for (count, height) in [(2, 700), (4, 700), (7, 700), (4, 1500)] {
             let screen = Screen(CGSize(width: width, height: height)) { Tabs(count: count).dynamicTypeSize(textSize) }, about = Comment(rawValue: "\(count) tabs in \(width) x \(height)")
-            let bar = try #require(screen.all.first { $0.attributes["accessibilityCategory"] as? String == "tab-list" }), tabs = bar.children.filter { $0.attributes["accessibilityCategory"] as? String == "button" }.map(\.place)
-            #expect(tabs.count == count && zip(tabs, tabs.dropFirst()).allSatisfy { $0.maxX <= $1.minX + 0.01 }, about)
+            let bar = try #require(screen.all.first { $0.attributes["accessibilityCategory"] as? String == "tab-list" }), tabs = bar.all.filter { $0.attributes["accessibilityCategory"] as? String == "button" }.map(\.place)
+            #expect(tabs.count == (width < 600 ? min(count, 5) : count) && zip(tabs, tabs.dropFirst()).allSatisfy { $0.maxX <= $1.minX + 0.01 }, about)
             #expect(bar.place.minX >= 0 && bar.place.maxX <= CGFloat(width), about)
             let buttons = screen.panes.filter { $0 != bar.place }
             #expect(screen.names.contains("边栏") == (width >= 600) && buttons.count == (width < 600 ? 0 : 1), about)
@@ -93,7 +93,8 @@ import Testing
                 #expect(bar.place.midX == CGFloat(width) / 2 || bar.place.minX - button.maxX == 8, about)
             }
             for index in 0..<count {
-                screen.send("onTap", to: "tab \(index)")
+                if !screen.names.contains("tab \(index)") { screen.send("onTap", toNamed: "更多") }
+                screen.send("onTap", toNamed: "tab \(index)")
                 #expect(screen.texts.contains("page \(index)"), about)
             }
             guard width >= 600 else { continue }

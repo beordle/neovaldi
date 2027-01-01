@@ -3,6 +3,21 @@ import Testing
 @testable import SwiftUI
 
 @MainActor struct NavigationTests {
+    /// The buttons and the field at the end of a stack stand over what the app puts below that.
+    @Test(arguments: [0, 34]) func whatIsLowStandsOverWhatIsBelowTheStack(_ safe: Int) {
+        for searches in [false, true] {
+            struct Window: View {
+                let searches: Bool
+                @State var text = ""
+                var body: some View {
+                    let page = Color.red.toolbar { ToolbarItem(placement: .bottomBar) { Button("low") {} } }
+                    NavigationStack { if searches { page.searchable(text: $text) } else { page } }.safeAreaBar(edge: .bottom) { Color.blue.frame(height: 50) }
+                }
+            }
+            let screen = Screen(CGSize(width: 400, height: 800), safeArea: EdgeInsets(top: 50, leading: 0, bottom: CGFloat(safe), trailing: 0)) { Window(searches: searches) }, mine = screen.boxes(.blue)[0]
+            #expect(!screen.panes.isEmpty && screen.panes.allSatisfy { !$0.insetBy(dx: 0.1, dy: 0.1).intersects(mine) }, "\(screen.panes) \(mine)")
+        }
+    }
     @Test func theBarHasItsTitleAndButtons() {
         struct Page: View {
             @State var saved = false

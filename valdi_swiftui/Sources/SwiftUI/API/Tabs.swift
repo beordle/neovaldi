@@ -197,13 +197,14 @@ public struct TabView<SelectionValue: Hashable, Content: View>: View {
             let edge = TabSidebarEdge(isShown: showsSidebar, isEditing: isEditing && showsSidebar && sidebar.customization != nil, settings: sidebar, customization: sidebar.customization?.wrappedValue, show: { [shown = $showsSidebar, editing = $isEditing] shows in
                 withAnimation(.snappy(duration: 0.35)) { (shown.wrappedValue, editing.wrappedValue) = (shows, false) }
             }, edit: { [editing = $isEditing] edits in withAnimation(.snappy(duration: 0.3)) { editing.wrappedValue = edits } })
-            TabStack(selected: chosen, select: select, bar: bar.bar, sidebar: isAdaptable ? edge : nil, content: PagesView(content: pages, selected: chosen).modifier(EnvironmentModifier(value: chosen) { values, _ in
+            TabStack(selected: chosen, select: select, bar: bar.bar, more: bar.more, sidebar: isAdaptable ? edge : nil, content: PagesView(content: pages, selected: chosen).modifier(EnvironmentModifier(value: chosen) { values, _ in
                 (values.isInTabs, values.isInPages) = (true, false)
                 (values.isTabViewSidebarAvailable, values.isTabBarShowingSections, values.tabSidebar) = (isAdaptable, showsSidebar, TabSidebarSettings())
                 values.tabBarPlacement = showsSidebar ? .sidebar : width == .regular ? .topBar : .bottomBar
                 values.leaveTab = { withAnimation(.snappy(duration: 0.3)) { if let before = bar.before { select(before) } else { own = nil } } }
                 values.tabBar = width == .compact && minimizes.direction != 0 ? bar.bar : nil
                 bar.bar.direction = minimizes.direction
+                values.moreLink = bar.more
             })).onChange(of: chosen) { old, _ in bar.before = old }
         }
     }

@@ -62,7 +62,7 @@ public struct Font: Hashable, Sendable {
     public func bold(_ isActive: Bool) -> Font { with { if isActive { $0.weight = .bold } else if $0.weight.rawValue >= Weight.semibold.rawValue { $0.weight = .regular } } }
     public func italic() -> Font { italic(true) }
     public func italic(_ isActive: Bool) -> Font { with { $0.isItalic = isActive } }
-    /// The digits of the engine's font are all of one width.
+    /// The engine's font has digits of one width besides its usual ones, and the engine does not ask for them yet: these keep their own widths.
     public func monospacedDigit() -> Font { self }
     public func monospaced() -> Font { monospaced(true) }
     public func monospaced(_ isActive: Bool) -> Font { with { if isActive { $0.design = .monospaced } else if $0.design == .monospaced { $0.design = .default } } }

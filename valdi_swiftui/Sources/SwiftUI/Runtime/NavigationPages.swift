@@ -7,6 +7,8 @@ struct BarredView: ContainerView {
     let model: StackModel
     /// Its pages lead back to each other, and its first one to what the whole stack stands on.
     let outerBack: (() -> Void)?
+    /// Or to the list of tabs that its tab is in, as long as it is there.
+    let more: MoreLink?
     /// The field of a `searchable` around the stack.
     let search: SearchSlot?
     var body: Never { fatalError() }
@@ -217,11 +219,12 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         own.transition = nil
         return traits.over(own)
     } }
+    private var outerBack: (() -> Void)? { node.view.outerBack ?? node.view.more?.back }
     private func bar(_ page: Page, _ index: Int, _ inspector: InspectorColumn? = nil) -> NavigationBar {
         let state = states[ObjectIdentifier(page.item)] ?? PageState(graph)
         (page.item.bare as? OverlapItem)?.node?.container = state.container
         states[ObjectIdentifier(page.item)] = state
-        let back: (() -> Void)? = page.traits.hidesBack == true || page.traits.isStack ? nil : index > 0 ? { [weak self] in self?.leave(index) } : node.view.outerBack
+        let back: (() -> Void)? = page.traits.hidesBack == true || page.traits.isStack ? nil : index > 0 ? { [weak self] in self?.leave(index) } : outerBack
         var traits = page.traits
         if index == 0, traits.search == nil { traits.search = node.view.search?.read?() }
         if var beside = inspector?.barTraits {
@@ -294,7 +297,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
             if !isLast { attributes["accessibilityNavigation"] = .string("ignored") }
             var handlers: [String: Element.Handler] = [:]
             if index > 0 { handlers["onTap"] = { _ in } }
-            let canSwipe = isLast && page.traits.hidesBack != true && (index > 0 || node.view.outerBack != nil && !page.traits.isStack)
+            let canSwipe = isLast && page.traits.hidesBack != true && (index > 0 || outerBack != nil && !page.traits.isStack)
             if canSwipe, index > 0 { handlers["onDrag"] = { [weak self] in self?.swipe($0) } }
             // Where its bar goes on over a column beside it, only the rest of it lies on the page below.
             var place = whole, room: NavigationBar.Room?

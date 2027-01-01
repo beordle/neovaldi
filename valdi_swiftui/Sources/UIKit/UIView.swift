@@ -469,18 +469,24 @@ public enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, ri
     /// Of the topmost view. Told by what shows it.
     public var _safeArea = UIEdgeInsets.zero {
         didSet {
-            guard _safeArea != oldValue else { return }
-            func tell(_ view: UIView) {
-                view.safeAreaInsetsDidChange()
-                view.subviews.forEach(tell)
-            }
-            tell(self)
-            _layoutRulesChanged()
-            setNeedsLayout()
+            if _safeArea != oldValue { safeAreaChanged() }
         }
     }
-    /// What the bars and the edges of the screen take of it.
-    open var safeAreaInsets: UIEdgeInsets { superview.map { inset(within: $0, $0.safeAreaInsets) } ?? _safeArea }
+    final func safeAreaChanged() {
+        func tell(_ view: UIView) {
+            view.safeAreaInsetsDidChange()
+            view.subviews.forEach(tell)
+        }
+        tell(self)
+        _layoutRulesChanged()
+        setNeedsLayout()
+    }
+    /// What the bars and the edges of the screen take of it, and what its controller adds to that.
+    open var safeAreaInsets: UIEdgeInsets {
+        let insets = superview.map { inset(within: $0, $0.safeAreaInsets) } ?? _safeArea
+        guard let more = _controller?.additionalSafeAreaInsets, more != .zero else { return insets }
+        return UIEdgeInsets(top: insets.top + more.top, left: insets.left + more.left, bottom: insets.bottom + more.bottom, right: insets.right + more.right)
+    }
     open func safeAreaInsetsDidChange() {}
 
     open var semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { _layoutRulesChanged(); changed() } } }
