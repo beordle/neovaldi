@@ -8,7 +8,7 @@
 
 | 内容 | 代码 | 本机测试 | 在网页里用过 |
 | --- | --- | --- | --- |
-| 标签放不下时：顶部的栏滚动，手机底部收进「更多」 | 完 | 过 | 只看了 320、390、620、744 点宽，Demo 的检查跑到一半停了 |
+| 标签放不下时：顶部的栏滚动，手机底部收进「更多」 | 完 | 过 | 只看了 320、390、620、744 点宽 |
 | 底部的栏不和标签栏重叠；`additionalSafeAreaInsets` | 完 | 过 | 没有 |
 | SwiftData（`Sources/SwiftData`，宏在 `Sources/SwiftUIMacros`） | 完 | 过 | 没有 |
 | `#Predicate` 的文字搜索 | 完 | 过 | 没有 |
@@ -18,7 +18,11 @@
 | Combine 的几路合一 | 完 | 过 | 没有 |
 | `UITextField`、`UITextView`、`UIScrollView`、`UIAlertController`、`UIActivityViewController`、弹出控制器、响应链 | **写到一半停下的**，能编，要通读一遍 | 过，但 `UIActivityViewController` 和网页键盘高度（`page_viewport.mjs`）没有 Swift 测试 | 没有 |
 
-本机测试在 Linux 上 1232 条全过（2027-01-01）。网页这边的状态见文末。
+2027-01-01 在 Linux 上的结果：
+
+- 本机测试 1232 条都过。整套跑时有 2 条失败，是测试里的假引擎不记得打进去的字；改好后重跑了有关的 5 组，没有再整套跑。
+- 网页版编得过。Demo 的 `demo_journey`、`assisted`、`places`、`files`、`system`、`media`、`device` 都过，所以原来有的没有坏。`map`、`space`、`compositing`、`looks` 这次没有跑。
+- 表里的新能力除了标签都还没有网页检查，上面那些也没有碰到它们。
 
 ## 在 Mac 上准备
 
