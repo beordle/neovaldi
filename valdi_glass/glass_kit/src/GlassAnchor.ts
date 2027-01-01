@@ -58,6 +58,55 @@ export function hangFrom(
   return { left, top: fitsUnder || above < bounds.top ? Math.max(bounds.top, Math.min(under, bounds.height - bounds.bottom - height)) : above };
 }
 
+/** The side of an element a surface stands on. `leading` is the left of a left-to-right layout and the right of a right-to-left one. */
+export type GlassAnchorSide = 'top' | 'bottom' | 'leading' | 'trailing';
+
+const OPPOSITE: Readonly<Record<GlassAnchorSide, GlassAnchorSide>> = {
+  top: 'bottom',
+  bottom: 'top',
+  leading: 'trailing',
+  trailing: 'leading',
+};
+
+/**
+ * Where a surface `width` by `height` stands beside `anchor`: on `side` of it, `gap` points away
+ * and centred on it, moved along the anchor only as far as it takes to stay inside `bounds`. On
+ * the opposite side when `side` has no room for it and the opposite one has.
+ *
+ * `left` is counted from the leading edge, as `hangFrom`'s is.
+ */
+export function placeBeside(
+  anchor: GlassAnchor,
+  width: number,
+  height: number,
+  bounds: GlassAnchorBounds,
+  gap: number,
+  side: GlassAnchorSide,
+): { left: number; top: number; side: GlassAnchorSide } {
+  const [firstX, lastX] = [bounds.side, bounds.width - bounds.side - width];
+  const [firstY, lastY] = [bounds.top, bounds.height - bounds.bottom - height];
+  const at = (on: GlassAnchorSide): { left: number; top: number } => {
+    const centred = { left: anchor.x + (anchor.width - width) / 2, top: anchor.y + (anchor.height - height) / 2 };
+    switch (on) {
+      case 'top':
+        return { ...centred, top: anchor.y - gap - height };
+      case 'bottom':
+        return { ...centred, top: anchor.y + anchor.height + gap };
+      case 'leading':
+        return { ...centred, left: anchor.x - gap - width };
+      case 'trailing':
+        return { ...centred, left: anchor.x + anchor.width + gap };
+    }
+  };
+  const fits = (on: GlassAnchorSide): boolean => {
+    const { left, top } = at(on);
+    return on === 'top' || on === 'bottom' ? top >= firstY && top <= lastY : left >= firstX && left <= lastX;
+  };
+  const chosen = fits(side) || !fits(OPPOSITE[side]) ? side : OPPOSITE[side];
+  const { left, top } = at(chosen);
+  return { left: Math.max(firstX, Math.min(left, lastX)), top: Math.max(firstY, Math.min(top, lastY)), side: chosen };
+}
+
 /**
  * The anchor each of a set of presentations was last presented with. An anchor is its
  * presentation's own from when it is presented until it is presented again, so the surface

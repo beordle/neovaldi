@@ -1,10 +1,10 @@
 import { GlassAppearance } from 'glass_kit/src/GlassAppearance';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
-import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
-import { LiquidGlass, MeshGradient } from 'glass_kit/src/GlassSurface';
+import { GlassSidebar } from 'glass_kit/src/GlassSidebar';
+import { GlassSidebarSection } from 'glass_kit/src/GlassSidebarLayout';
+import { MeshGradient } from 'glass_kit/src/GlassSurface';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
@@ -12,6 +12,7 @@ import { CatalogueActions } from '../catalogue/CatalogueActions';
 import { CataloguePage } from '../catalogue/CataloguePage';
 import { CalculatorExhibit } from '../exhibits/CalculatorExhibit';
 import { ControlCardExhibit } from '../exhibits/ControlCardExhibit';
+import { DashboardExhibit } from '../exhibits/DashboardExhibit';
 import { DissolveExhibit } from '../exhibits/DissolveExhibit';
 import { HoloCardExhibit } from '../exhibits/HoloCardExhibit';
 import { ExhibitMemory } from '../exhibits/Exhibit';
@@ -22,10 +23,12 @@ import { OpticalPrimitivesExhibit } from '../exhibits/OpticalPrimitivesExhibit';
 import { ThemeLabExhibit } from '../exhibits/ThemeLabExhibit';
 import { CUSTOM_THEME_INDEX, GALLERY_THEMES } from '../theme/themes';
 
-const { height, radius, spacing, type } = GLASS_METRICS;
+const { height, spacing, type } = GLASS_METRICS;
 
 /** The sidebar's rows: the catalog, then the theme the lab generates. */
-const SIDEBAR_THEME_LABELS = [...GALLERY_THEMES.map(item => item.label), 'Custom'];
+const SIDEBAR_SECTIONS: readonly GlassSidebarSection[] = [
+  { id: 'themes', items: [...GALLERY_THEMES.map(item => item.label), 'Custom'].map((label, index) => ({ id: String(index), label })) },
+];
 /** The two things the pane beside the sidebar shows. */
 const PANE_LABELS = ['展馆', '组件目录'];
 /** The catalogue's column is no wider than this, so that a row of specimens stays readable on a wide window. */
@@ -58,7 +61,7 @@ export interface DesktopGalleryViewModel {
 export class DesktopGallery extends Component<DesktopGalleryViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
-  private readonly themeHandlers = SIDEBAR_THEME_LABELS.map((_, index) => () => this.viewModel.onSelectTheme(index));
+  private onSelectTheme = (id: string): void => this.viewModel.onSelectTheme(Number(id));
 
   // The segmented control animates the change itself.
   private onSelectPane = (index: number): void => {
@@ -68,7 +71,7 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
   onRender(): void {
     const { title, memory, themeIndex, appearance, customRecipe, catalogueOpen, catalogueActions } = this.viewModel;
     const { onChangeAppearance, onChangeCustomRecipe } = this.viewModel;
-    const { wallpaper, primaryText, secondaryText, selectionTint, selectionText } = this.themeSource.resolve();
+    const { wallpaper, primaryText, secondaryText } = this.themeSource.resolve();
     <view width="100%" height="100%" flexDirection="row" padding={16}>
       <MeshGradient
         position="absolute"
@@ -100,37 +103,7 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
           />
         </layout>
 
-        <view flexDirection="column">
-          {/* The chosen theme sits under the selection pill a tab bar uses: one, which slides from row to row. */}
-          <LiquidGlass
-            {...GlassMaterials.selection}
-            position="absolute"
-            left={0}
-            top={themeIndex * (height.menuRow + spacing.rowGap)}
-            width="100%"
-            height={height.menuRow}
-            borderRadius={radius.row}
-            glassTint={selectionTint}
-          />
-          {SIDEBAR_THEME_LABELS.forEach((label, idx) => {
-            const active = idx === themeIndex;
-            <GlassPlatter
-              key={label}
-              flat
-              height={height.menuRow}
-              borderRadius={radius.row}
-              justifyContent="center"
-              paddingLeft={spacing.tilePadding}
-              marginBottom={spacing.rowGap}
-              accessibilityCategory="radio"
-              accessibilityLabel={label}
-              accessibilityStateSelected={active}
-              onTap={active ? undefined : this.themeHandlers[idx]}
-            >
-              <label {...(active ? type.title : type.item)} value={label} color={active ? selectionText : primaryText} />
-            </GlassPlatter>;
-          })}
-        </view>
+        <GlassSidebar flat sections={SIDEBAR_SECTIONS} selectedId={String(themeIndex)} onSelect={this.onSelectTheme} accessibilityLabel="主题" />
       </ExhibitCard>
 
       <view flexGrow={1} flexShrink={1} flexBasis={0} flexDirection="column" padding={8}>
@@ -165,6 +138,7 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
               </layout>
             </view>
 
+            <DashboardExhibit memory={memory} />
             <MergePillsExhibit memory={memory} />
             <FluidGradientExhibit memory={memory} />
             <DissolveExhibit memory={memory} />

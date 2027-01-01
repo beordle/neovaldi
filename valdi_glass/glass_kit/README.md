@@ -70,10 +70,10 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 属性 | `GlassAttributes.ts`、`GlassAbi.generated.ts` | 引擎光学图层接受的属性名与取值，是 TypeScript 一侧唯一写出这些名字的地方 |
 | 材质 | `GlassMaterials.ts` | 按角色命名的光学预设 |
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
-| 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
-| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassWheelPicker`、`GlassChip`、`GlassSelect`、`GlassSearchField`、`GlassColorPicker`、`GlassColorWell`、`GlassTimePicker`、`GlassDateField`、`GlassCalendar`、`GlassTabBar`、`GlassCoverFlow`、`GlassFluidShellWall`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassListRow`、`GlassListSection`、`GlassSwipeRow`、`GlassTable`、`GlassGauge`、`GlassSpinner`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
-| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassPanelHost.tsx`、`GlassPanelStore.ts`、`GlassPanelOpener.ts`、`GlassRefreshScroll.tsx`、`GlassMenuHost.tsx`、`GlassMenuStore.ts`、`GlassMenuMorph.ts`、`GlassPopover.tsx`、`GlassMatchedPortal.tsx`、`GlassMatchedGeometry.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassDisclosure.tsx`、`GlassDisclosurePhase.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
-| 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
+| 按压 | `GlassPress.ts`、`GlassPressable.tsx`、`GlassHoverScope.ts` | 按下态的基类与可点的 `<view>`；把指针在哪个控件上告诉外层 |
+| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassWheelPicker`、`GlassChip`、`GlassSelect`、`GlassSearchField`、`GlassColorPicker`、`GlassColorWell`、`GlassTimePicker`、`GlassDateField`、`GlassCalendar`、`GlassTabBar`、`GlassCoverFlow`、`GlassFluidShellWall`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassListRow`、`GlassListSection`、`GlassSwipeRow`、`GlassTable`、`GlassLineChart`、`GlassBarChart`、`GlassDonutChart`、`GlassSparkline`（共用的底座 `GlassPlot`、`GlassChartLine`，计算在 `GlassChart.ts`、`GlassChartLegend.ts`）、`GlassSidebar`（位置在 `GlassSidebarLayout.ts`）、`GlassGauge`、`GlassSpinner`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
+| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassPanelHost.tsx`、`GlassPanelStore.ts`、`GlassPanelOpener.ts`、`GlassTooltip.tsx`、`GlassTooltipTrigger.ts`、`GlassTooltipStore.ts`、`GlassTooltipHost.tsx`、`GlassRefreshScroll.tsx`、`GlassMenuHost.tsx`、`GlassMenuStore.ts`、`GlassMenuMorph.ts`、`GlassPopover.tsx`、`GlassMatchedPortal.tsx`、`GlassMatchedGeometry.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassDisclosure.tsx`、`GlassDisclosurePhase.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
+| 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassSeriesColors.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
 | 状态与生命周期 | `GlassStore.ts`、`GlassKeyboard.ts`、`GlassLifetime.ts` | 控件之外的值与它的读者；随组件结束的定时器、排队与 Promise |
@@ -365,7 +365,7 @@ private readonly edges: GlassScrolledEdges = new GlassScrolledEdges(() => this.s
 
 ### `PressableComponent`、`TappableViewModel`、`PressState`、`PRESSED_DIM`
 
-`PressableComponent<ViewModel extends TappableViewModel>` 是显示按下态的元素的基类。`TappableViewModel` 是拥有者给的三个处理器：`onTap`、`onTouchStart`、`onTouchEnd`。`PressState` 是 `{ pressed: boolean; hovered?: boolean }`。`PRESSED_DIM`（0.58）是自带填充色的元素按下时的不透明度倍数。
+`PressableComponent<ViewModel extends TappableViewModel>` 是显示按下态的元素的基类。`TappableViewModel` 是拥有者给的四个处理器：`onTap`、`onTouchStart`、`onTouchEnd`、`onHoverChange`。`PressState` 是 `{ pressed: boolean; hovered?: boolean }`。`PRESSED_DIM`（0.58）是自带填充色的元素按下时的不透明度倍数。
 
 子类在拥有者给了 `onTap`（`this.tappable`）时，用 `this.onPressStart`、`this.onPressEnd`、`this.onPressTap` 渲染元素，并按 `this.state.pressed` 着色：
 
@@ -385,6 +385,10 @@ class Key extends PressableComponent<TappableViewModel> {
 要点：没有 `onTap` 的元素、以及子类说自己停用（覆盖 `pressEnabled`）的元素不理会手指；嵌套的可按元素里只有手指下最里面的那个显示按下；拥有者的 `onTap` 在 `GlassMotion.select` 的动画事务里运行，它改动的东西随松手一起动画。
 
 悬停：子类再给元素 `onHoverChange={this.onPressHover}`，就能按 `this.hovered` 着色（鼠标或笔在元素上、并且按它会起作用时为真）。只有带这种指针的宿主才报告悬停，手指从不报告，所以点过的地方不会留下悬停态。见第 16 节。
+
+### `GlassHoverScopeProvider`、`GlassHoverScope`、`GlassPointerPlace`
+
+引擎只把悬停报给指针下最里面那个在听的元素，所以包着按钮的东西永远听不到。库里每个可按的元素因此再把它转告给外面最近的 `GlassHoverScope`：`pointerCame(element, place, size)`（`place` 是指针在元素内和根内的位置，和 `size` 一起就能用 `anchorOfTap` 算出元素在哪）、`pointerLeft(element)`、`pressed()`。组件用 `<GlassHoverScopeProvider value={scope}>` 把它放在自己的内容外面；`value` 在组件的一生里是同一个对象。外面没有作用域的控件只多一次查找，不多元素。`GlassTooltipTrigger` 就是一个。
 
 ### `GlassPressable`、`GlassPressableViewModel`
 
@@ -579,6 +583,27 @@ const colors = glassRoleColors(theme, 'destructive');
 ```
 
 要点：栏高 48（`GLASS_CONTROL_SIZES.tabBar.height`）。标签的触摸区域上下补到 44 点，两端的标签向外伸到栏的边缘（栏的内边距里点不空）。只有栏自己的透镜走弹簧；拥有者在 `onChange` 里做的事（比如换页）不在那段动画里，换页是立即的。`items` 为空或 `selectedIndex` 越界时什么都不画。展开时每个标签的角色是 `radio`（Valdi 没有「标签页」这个类别，几个里选一个的就是它），所以方向键、Home、End 在标签之间移动并选中，和分段控件一样。
+
+### `GlassSidebar`、`GlassSidebarViewModel`、`GlassSidebarSection`、`GlassSidebarItem`、`SIDEBAR_WIDTH`
+
+宽窗口一侧的导航栏：分组的若干项，选中的那一项在一块会滑动的玻璃胶囊下。和父元素一样高，内容更高时列表滚动。字段：
+
+- `sections`（`GlassSidebarSection`：`id`、`title`、`foldable`（点标题收起、展开这一组，栏自己记着）、`items`）。没有标题的组只用间距隔开。
+- `GlassSidebarItem`：`id`、`label`、`icon`、`badge`（行尾的数目，文字）、`enabled`。
+- `selectedId`、`onSelect(id)`：胶囊自己滑过去，拥有者只管换页。
+- `collapsed`：收成一条图标栏，标签变成悬停提示（要挂 `GlassTooltipHost`），徽标变成一个点，没有图标的项显示标签的第一个字。在 `animate` 里改它就有动画。收起时没有标题，所以折叠的组也都露出来。
+- `flat`：自己不画玻璃、不加内边距、占满父宽，给已经在一块玻璃里的栏用。
+- `width`（默认 `SIDEBAR_WIDTH.open`，收起时是 `SIDEBAR_WIDTH.collapsed`）、`glassMaterial`、`accessibilityLabel`、`theme`；`header` 与 `footer` 两个插槽，列表滚动时它们不动。
+
+```tsx
+<GlassSidebar sections={SECTIONS} selectedId={this.state.page} onSelect={this.onPage} collapsed={this.state.narrow}>
+  <slotted slot="header">
+    <label {...GLASS_METRICS.type.headline} value="邮件" color={theme.primaryText} />
+  </slotted>
+</GlassSidebar>;
+```
+
+要点：窄屏上把同一个栏放进 `<GlassOverlay placement="left" transition="slide" scrimColor={theme.sheetScrim}>`，要用时才出来。各项是同一个父元素下的 `radio`，方向键在它们之间走，跨组也走。
 
 ### `GlassTextField`、`GlassTextFieldViewModel`
 
@@ -794,6 +819,51 @@ private onSort = (sort: GlassTableSort): void => {
 
 表格用的纯函数。`sortedRows(rows, columns, sort)`：按那一列的 `compare` 排好的新数组，相等的行两个方向都保持原来的先后；没有 `sort` 或那一列没有 `compare` 时就是 `rows` 自己。`nextSort(current, column)`：点一下列头之后的排序，新的一列从小到大，已经是这一列就反过来。`rowWindow(offset, viewport, rowHeight, count)`：滚到 `offset` 时该建的行 `{ first, end }`（不含 `end`），大小只取决于露出多高、与 `count` 无关，每滚四行才变一次；自己写的等高长列表也能用。
 
+### 图表：共同的规矩
+
+库里有四种：`GlassLineChart`（随时间变化）、`GlassBarChart`（几样东西比大小）、`GlassDonutChart`（各占多少）、`GlassSparkline`（数字旁边的一条走势）。
+
+- **颜色来自主题的 `series`**，第几组就是第几个颜色，换主题、切深浅时一起换。最多六组有自己的颜色，再多的画成次要文字的颜色，不从头重用。`color` 只用来表达固定的含义（`theme.destructive`）。只按颜色分不清的人也分得开它们（见第 8 节），名字和数值始终用文字色写出来。
+- **读数在图例里。** 指针移到哪、手指拖到哪、方向键走到哪，图例就写哪里的值；没有在读的时候写最后一处。这样手指不会盖住数字，也不需要浮动的气泡。手指抬起后读数留着；被外面的滚动拿走的触摸不改变它。
+- **数据变了就给一个新数组。** 图表按引用判断要不要重新算路径。
+- 一张图只有一根数值轴。单位不同的两个量画成两张图。
+
+### `GlassLineChart`、`GlassLineChartViewModel`、`GlassPlotViewModel`、`GlassChartSeries`
+
+一两个量沿着连续的东西（日期、距离）怎么变。占满父宽。字段（`GlassPlotViewModel` 是它和柱状图共有的）：`labels`（每个位置是什么）、`series`（`GlassChartSeries`：`name`、`values`、`color`；值为 `undefined` 是缺口，不是零）、`accessibilityLabel`（必填）、`height`（默认 200，含图例和标签）、`formatValue`（默认 `chartNumber`）、`theme`；自己的有 `smooth`（默认 `true`，曲线不会越过两个点之间的值，所以不会画出数据里没有的峰）、`area`（填充线下的面积，轴随之从零开始）、`fromZero`。
+
+```tsx
+<GlassLineChart labels={DAYS} series={[{ name: '访问', values: visits }]} area={true} accessibilityLabel="本周每天的访问" />;
+```
+
+要点：横轴的标签放不下时隔几个写一个，最后一个总在。图始终从左到右画，界面是从右到左时也一样。
+
+### `GlassBarChart`、`GlassBarChartViewModel`
+
+几样分开的东西（月份、城市）比大小。字段同上，另有 `stacked`（各组叠成一根，表示一个总和的各部分；默认并排）。轴总是包含零，负值挂在零线下。
+
+```tsx
+<GlassBarChart labels={MONTHS} series={[{ name: '订阅', values: a }, { name: '单买', values: b }]} stacked={true} accessibilityLabel="每月收入" />;
+```
+
+### `GlassDonutChart`、`GlassDonutChartViewModel`、`GlassChartSlice`、`donutChartHeight`
+
+整体由哪几部分组成：一个环，中间是总数，旁边的图例写每部分的值和百分比。字段：`slices`（`GlassChartSlice`：`name`、`value`、`color`，按要显示的顺序给）、`totalLabel`（总数下面的字）、`restLabel`（超过六项时把第六项起合并到这个名字下）、`size`（环的直径，默认 140）、`formatValue`、`accessibilityLabel`、`theme`。`donutChartHeight(sliceCount, size)` 是它有多高。
+
+```tsx
+<GlassDonutChart slices={sources} totalLabel="访问" restLabel="其他" accessibilityLabel="访问来自哪里" />;
+```
+
+要点：旁边窄得放不下时，图例先省百分比，再省数值，名字总在；正在读的那一部分，中间写着它的数值和百分比。鼠标指图例里的行、手指点环或在环上滑、方向键，都读出一部分。几部分很接近、要比出谁大时，用柱状图。
+
+### `GlassSparkline`、`GlassSparklineViewModel`
+
+一行文字高的走势线，放在数字旁边：没有轴，不接触摸，最后一个值有一个点。占满父宽，从最小值到最大值撑满高度，所以只说形状，不说大小。字段：`values`（`undefined` 是缺口）、`color`（默认强调色）、`height`（默认 28）、`area`、`accessibilityLabel`（旁边的文字已经说清时不给）、`theme`。
+
+### `chartColor`、`chartNumber`
+
+自己画图例或图形时用：`chartColor(theme, index, own?)` 是第 `index` 组的颜色；`chartNumber(value)` 是默认的写法，9,999 以内写全，再往上写成 `12.9K`、`4.2M`。
+
 ### `GlassSpinner`、`GlassSpinnerViewModel`
 
 一直在转的开口圆环：有事正在进行，但不知道要多久。知道进度的用 `GlassGauge`。字段：`size`（默认 20）、`color`、`theme`、`marginLeft` / `marginRight`。
@@ -965,12 +1035,13 @@ private onSort = (sort: GlassTableSort): void => {
 
 要点：它不会自己离开，由拥有者在一段时间后或动作被选后关掉。消息区宽 180，提示条只说一件短事。外面有 `GlassKeyboardProvider` 时，屏幕键盘弹起，提示条改停在键盘和正在编辑的文本框之上。
 
-### `GlassAnchor`、`GlassAnchorBounds`、`anchorOfTap`、`hangFrom`、`GlassAnchors`、`anchorsPresenting`、`resizeDismisses`
+### `GlassAnchor`、`GlassAnchorBounds`、`GlassAnchorSide`、`anchorOfTap`、`hangFrom`、`placeBeside`、`GlassAnchors`、`anchorsPresenting`、`resizeDismisses`
 
 挂在别的元素上的表面（菜单、气泡）放在哪里。
 
 - `GlassAnchor`：被挂元素的位置（`x`、`y`、`width`、`height`），用布局自己的坐标：自根的顶边和**起始边**量，从左到右的布局里是左边，从右到左的布局里是右边。元素被告知的位置（触摸的 `x`、`absoluteX`，`onLayout` 的帧）和它设置的位置（`left`）全都这样量，所以锚点从前者到后者不用换算（各个坐标空间见 [`docs/coordinates.md`](../docs/coordinates.md)）。`anchorOfTap(tap, size)` 由一次点击算出它：触摸在元素内和在根内的坐标之差是元素的原点，`size` 是元素 `onLayout` 报的尺寸。
 - `hangFrom(anchor, width, height, bounds, gap)`：`width`×`height` 的表面挂在锚点下方、尾边对齐（从左到右的布局里是右边，从右到左的布局里是左边），只挪动到留在 `bounds`（`GlassAnchorBounds`：`width`、`height` 和要留的 `top`、`bottom`、`side` 边距）之内为止；下方放不下就挂到上方。返回 `{ left, top }`，给 `placement="free"` 的浮层里绝对定位的内容用。`left` 和锚点一样自起始边量，两种布局方向用同一套算术，不需要告诉它方向。浮层要盖满根，`bounds.width` 必须是浮层自己的宽度。
+- `placeBeside(anchor, width, height, bounds, gap, side)`：表面立在锚点的一侧（`GlassAnchorSide`：`top`、`bottom`、`leading`、`trailing`）并与它居中对齐；那一侧放不下而对侧放得下时换到对侧。返回 `{ left, top, side }`。悬停提示用它。
 - `GlassAnchors<Id>`、`anchorsPresenting(anchors, id, anchor)`：一组呈现各自上次呈现时的锚点。锚点从呈现起属于那次呈现，直到它再次被呈现：离场途中位置不变（不管后面又呈现了什么），不带锚点再呈现时不会沿用旧位置。应用把这张表放在状态里，呈现前用 `anchorsPresenting` 更新它。
 - `resizeDismisses(open, anchored, previous, next)`：`GlassOverlay` 的 `anchored` 用的判断，第一次量到尺寸不算变化。
 
@@ -1088,6 +1159,24 @@ this.places.launch({ id: message.id, from: composerRect, payload: message });
 
 自己写的控件也能用它：实现 `GlassPanelSource`（`panelSize()` 说内容多大，`renderPanel(theme)` 画内容），交给一个 `GlassPanelOpener` 字段，把它的 `onLayout`、`onTap` 给按钮，在 `onViewModelUpdate` 里调 `changed(enabled)`。控件销毁或所在的部分离开时面板自己关上。`GlassPanelPresentation` 是仓库里的值：哪个控件、挂在哪、开没开。
 
+### `GlassTooltip`、`GlassTooltipViewModel`
+
+给里面的控件一句话，说它做什么：鼠标或笔在上面停半秒就出来，接着移到旁边的控件上立刻换成那一句；手指长按也出来，松手后留一会儿，那次松手不算点击。按下控件、离开、所在的页走了，它就收起。字段：`text`（空字符串不显示）、`shortcut`（后面用次要文字写的快捷键）、`side`（默认 `top`，放不下换对侧），以及视图的全部属性——它是一个和控件一样大的 `<view>`，外边距写在它上面。
+
+```tsx
+<GlassTooltip text="搜索" shortcut="⌘K">
+  <GlassIconButton icon="search" onTap={this.onSearch} accessibilityLabel="搜索" />
+</GlassTooltip>;
+```
+
+要点：它只给眼睛看，读屏听不到；没有文字的控件照样要给 `accessibilityLabel`。停用的控件也有提示，正好用来说为什么不能用。别把必须知道的事只写在提示里。
+
+### `GlassTooltipHost`、`GlassTooltipHostViewModel`、`GlassTooltipStore`、`GlassTooltipProvider`、`GlassTooltipPresentation`、`GlassTooltipContent`、`GlassTooltipTrigger`
+
+提示显示在哪。应用创建一个 `GlassTooltipStore`，用 `GlassTooltipProvider` 提供，在根的最后放一个 `GlassTooltipHost`（`top` / `bottom` / `side`，默认 0 / 0 / 12，另有 `glassMaterial`、`theme`）。它不接触摸。没有提供时控件照常工作，只是没有提示。
+
+自己的控件要带提示、又不能多包一层元素时（如侧边栏的项，它们必须是同一个父元素的子元素），存一个 `GlassTooltipTrigger` 字段：用 `GlassHoverScopeProvider` 把它放在可按的元素外面，把 `touch` 展开到那个元素上，在 `onViewModelUpdate` 里调 `changed()`。`GlassTooltipContent` 是一句提示的内容，`GlassTooltipPresentation` 是仓库里的值。
+
 ### `GlassRefreshScroll`、`GlassRefreshScrollViewModel`
 
 纵向滚动，在顶上继续往下拉就刷新。字段：`refreshing`（应用持有）、`onRefresh()`（拉够了松手）、`refreshingLabel`（读屏说正在做什么）、`enabled`（否则就是普通滚动）、`onScroll(offset)`、`width`、`height`（不给就占满父元素剩下的高度）、`paddingTop`、`paddingBottom`、`theme`。
@@ -1199,6 +1288,7 @@ this.places.launch({ id: message.id, from: composerRect, payload: message });
 | `accentTintRecess` | `accentTint` 玻璃上的凹陷的填充，如强调色卡片上的胶囊 |
 | `accentWash` | 标出选中行的淡淡一层强调色；其上的文字仍是 `primaryText` 与 `secondaryText` |
 | `focusTint` | 有焦点的、或几个里被选中的玻璃表面的色调：`surfaceTint` 上洗一层强调色 |
+| `series` | 图表各组数据的颜色，六个不透明填充：强调色，然后是从卡片上显得出来、彼此分得开的几个色相。相邻的颜色相差更多（它们会挨着画），红绿色盲的人看到的也分得开；审计检查这三条。一组数据的颜色由它的位置定，和一共显示几组无关 |
 | `destructive` / `onDestructive` | 删除或不可撤销的动作的颜色（不透明填充）及其上的文字。每个主题相同 |
 | `destructiveText` | `destructive` 作为玻璃表面上的文字或图标色 |
 | `destructiveTint` / `onDestructiveTint` | 承载破坏性动作的玻璃的色调，及其上的文字 |
@@ -1885,6 +1975,8 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 | `GlassTable` 能选的行 | 整体一个 `input`，带 `accessibilityValue` | 标签与选中的那一行；各行不单独出现。列头是 `button` |
 | `GlassColorWell`、`GlassDateField` | `button`，带 `accessibilityValue` | 标签与当前的颜色、日期或时间 |
 | `GlassSelect` | `button`，带 `accessibilityValue`；列表打开时是 `input` | 标签与当前选择；打开时是高亮的那一项 |
+| `GlassSidebar` 的各项 | `radio` | 标签与徽标；折叠着的不在。能折叠的组标题是 `button`，不能的是 `header` |
+| `GlassLineChart`、`GlassBarChart`、`GlassDonutChart` | 整体一个 `input`，带 `accessibilityValue` | 标签与正在读的那一处的全部数值；方向键换一处，Home / End 到两端 |
 | `GlassStepper` 的两半 | `button`，带 `accessibilityValue` | 各读各的标签和当前值 |
 
 ### `GlassFocusRing`、`GlassFocusRingViewModel`
@@ -1989,4 +2081,4 @@ class Dial extends Component<DialViewModel> {
 
 ### 还没有的
 
-日历与能选行的表格是一个焦点加高亮和值，不是逐格移动焦点：格子多，而且表格只渲染看得见的行。Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。颜色选择器没有屏幕取色。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
+日历与能选行的表格是一个焦点加高亮和值，不是逐格移动焦点：格子多，而且表格只渲染看得见的行。Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。颜色选择器没有屏幕取色。悬停提示不随键盘焦点出现。鼠标停在环形图的环上不读数，要指图例里的行（引擎不报告悬停中的移动）。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。

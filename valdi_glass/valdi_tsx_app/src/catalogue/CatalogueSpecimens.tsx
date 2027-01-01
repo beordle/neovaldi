@@ -45,6 +45,24 @@ import {
   GlassTableSpecimen,
 } from './specimens/ContentSpecimens';
 import {
+  GLASS_LINE_CHART_SPECIMEN_HEIGHT,
+  GlassLineChartSpecimen,
+  GLASS_BAR_CHART_SPECIMEN_HEIGHT,
+  GlassBarChartSpecimen,
+  GLASS_DONUT_CHART_SPECIMEN_HEIGHT,
+  GlassDonutChartSpecimen,
+  GLASS_SPARKLINE_SPECIMEN_HEIGHT,
+  GlassSparklineSpecimen,
+} from './specimens/ChartSpecimens';
+import {
+  GLASS_SIDEBAR_SPECIMEN_HEIGHT,
+  GlassSidebarSpecimen,
+  GLASS_TOOLTIP_SPECIMEN_HEIGHT,
+  GlassTooltipSpecimen,
+  GLASS_TOOLTIP_HOST_SPECIMEN_HEIGHT,
+  GlassTooltipHostSpecimen,
+} from './specimens/SidebarSpecimens';
+import {
   GLASS_COVER_FLOW_SPECIMEN_HEIGHT,
   GLASS_MATCHED_PORTAL_SPECIMEN_HEIGHT,
   GLASS_POPOVER_SPECIMEN_HEIGHT,
@@ -610,6 +628,55 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <GlassTableSpecimen />;
+    },
+  },
+  GlassLineChart: {
+    height: GLASS_LINE_CHART_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassLineChartSpecimen />;
+    },
+  },
+  GlassBarChart: {
+    height: GLASS_BAR_CHART_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassBarChartSpecimen />;
+    },
+  },
+  GlassDonutChart: {
+    height: GLASS_DONUT_CHART_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassDonutChartSpecimen />;
+    },
+  },
+  GlassSparkline: {
+    height: GLASS_SPARKLINE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassSparklineSpecimen />;
+    },
+  },
+  GlassSidebar: {
+    height: GLASS_SIDEBAR_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassSidebarSpecimen />;
+    },
+  },
+  GlassTooltip: {
+    height: GLASS_TOOLTIP_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassTooltipSpecimen />;
+    },
+  },
+  GlassTooltipHost: {
+    height: GLASS_TOOLTIP_HOST_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassTooltipHostSpecimen />;
     },
   },
   GlassOverlay: {

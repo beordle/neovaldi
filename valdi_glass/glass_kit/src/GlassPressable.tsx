@@ -48,7 +48,7 @@ export class GlassPressable extends PressableComponent<GlassPressableViewModel> 
       onTouchStart={disabled ? undefined : this.onPressStart}
       onTouchEnd={disabled ? undefined : this.onPressEnd}
       onTap={disabled ? undefined : this.onPressTap}
-      onHoverChange={disabled ? undefined : this.onPressHover}
+      onHoverChange={disabled ? attributes.onHoverChange : this.onPressHover}
     >
       {hovered && !filled ? (
         // Under the content and in the view's own shape. There only while hovered.

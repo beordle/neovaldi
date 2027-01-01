@@ -1,13 +1,16 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { HoverEvent, TouchEvent } from 'valdi_tsx/src/GestureEvents';
+import { GlassHoverScope, GlassHoverScopeProvider } from './GlassHoverScope';
 import { GlassHold } from './GlassInteraction';
 import { GlassMotion } from './GlassMotion';
+import { providedTo } from './GlassStore';
 
 /** The handlers of a tappable element, as the element's owner supplied them. */
 export interface TappableViewModel {
   onTap?: (event: TouchEvent) => void;
   onTouchStart?: (event: TouchEvent) => void;
   onTouchEnd?: (event: TouchEvent) => void;
+  onHoverChange?: (event: HoverEvent) => void;
 }
 
 /** How much an element with a fill of its own dims while a finger is on it. */
@@ -83,7 +86,7 @@ export abstract class PressableComponent<
       onTouchStart: pressable ? this.onPressStart : this.viewModel.onTouchStart,
       onTouchEnd: pressable ? this.onPressEnd : this.viewModel.onTouchEnd,
       onTap: pressable ? this.onPressTap : undefined,
-      onHoverChange: pressable ? this.onPressHover : undefined,
+      onHoverChange: pressable ? this.onPressHover : this.viewModel.onHoverChange,
     };
   }
 
@@ -107,8 +110,28 @@ export abstract class PressableComponent<
     return this.state.hovered === true && this.pressEnabled;
   }
 
+  /** What is around the element that was told the pointer came over it, and is to be told that it left. */
+  private hoverScope?: GlassHoverScope;
+
+  /** Passes on to whatever is around the element what the engine reports to the innermost one alone. */
+  private reportHover(event: HoverEvent): void {
+    if (event.hovered && !this.isDestroyed()) {
+      this.hoverScope = providedTo(this, GlassHoverScopeProvider);
+      // The one element of the component: what it is given `onPressHover` on.
+      const frame = this.renderer.getComponentRootElements(this, true)[0]?.frame;
+      if (frame !== undefined) {
+        this.hoverScope?.pointerCame(this, event, frame);
+      }
+    } else if (!event.hovered) {
+      this.hoverScope?.pointerLeft(this);
+      this.hoverScope = undefined;
+    }
+  }
+
   /** The element's `onHoverChange`. */
   protected onPressHover = (event: HoverEvent): void => {
+    this.reportHover(event);
+    this.viewModel.onHoverChange?.(event);
     // The exit of an element that is being removed can come after its component is destroyed.
     if (this.isDestroyed() || (this.state.hovered === true) === event.hovered) {
       return;
@@ -128,6 +151,7 @@ export abstract class PressableComponent<
       pressHolder = this;
     }
     this.hold.begin();
+    providedTo<GlassHoverScope>(this, GlassHoverScopeProvider)?.pressed();
     this.setPressed(true);
     this.viewModel.onTouchStart?.(event);
   };

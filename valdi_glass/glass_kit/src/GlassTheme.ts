@@ -18,6 +18,7 @@ import {
   rgbNumber,
   withAlpha,
 } from './GlassColor';
+import { seriesColors } from './GlassSeriesColors';
 
 /**
  * Colors a glass control draws with on top of a wallpaper. A control takes the theme of the
@@ -157,6 +158,12 @@ export interface GlassTheme {
   accentWash: string;
   /** Tint of a glass surface that has the focus or is the chosen one of several: `surfaceTint` with the accent washed over it. */
   focusTint: string;
+  /**
+   * The colours of a chart's series, as opaque fills: the accent, then hues that stand out from a
+   * card as it does and are told apart from it and from each other, also by someone who cannot
+   * tell red from green. A series keeps its place in the order, however many are shown.
+   */
+  series: readonly string[];
   /** The colour of an action that deletes or cannot be undone, as an opaque fill. The same in every theme. */
   destructive: string;
   onDestructive: string;
@@ -740,6 +747,7 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     accentTintRecess,
     accentWash,
     focusTint: withAlpha(mixColors(opaque(surfaceTint), accent, alphaOf(accentWash)), alphaOf(surfaceTint)),
+    series: seriesColors(accent, isLight, hue => legibleOn(hue, [card], isLight, GLASS_CONTRAST.boundary + MARGIN)),
     destructive: DESTRUCTIVE,
     onDestructive: readableOn(DESTRUCTIVE, GLASS_CONTRAST.label),
     destructiveHover: fillHover(DESTRUCTIVE),
