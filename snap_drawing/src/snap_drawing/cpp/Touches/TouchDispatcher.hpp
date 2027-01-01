@@ -58,6 +58,9 @@ private:
      * to the nearest layer around the pointer that does: one inside the deepest layer the pointer is over,
      * else inside that layer's parent, and so on out to the root. A layer the pointer could not reach, because
      * another covers it, is not offered the turn.
+     *
+     * The glass backend's own TouchDispatcher.cpp never goes to a layer beside the pointer. It goes to one the
+     * pointer is over and something that does not scroll floats in front of, such as a dock over a page.
      */
     void captureNearestWheelCandidate(const TouchEvent& event,
                                       const Valdi::Ref<Layer>& rootLayer,

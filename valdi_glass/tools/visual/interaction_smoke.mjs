@@ -1126,6 +1126,17 @@ async function wheelMoves(session, point, read = () => pageTop(session), turn = 
   return { moved: before - after, back: (await comesTo(before)) - before };
 }
 
+/** Turns the wheel over `point`, and fails when what `read` tells the place of goes anywhere. */
+async function wheelLeavesStill(session, point, read, where) {
+  const before = await read();
+  await session.wheel(point.x, point.y, 120);
+  await sleep(1500);
+  const moved = before - (await read());
+  if (!(Math.abs(moved) <= 1)) {
+    throw new Error(`a wheel over ${where} moved what is beside it by ${moved.toFixed(0)}`);
+  }
+}
+
 const WHEEL_PHONE = [
   ['over-a-control-scrolls-the-page', async session => {
     const centre = node => ({ x: node.x + node.w / 2, y: node.y + node.h / 2 });
@@ -1146,22 +1157,18 @@ const WHEEL_PHONE = [
     }
     return `a wheel of ${WHEEL_TURN} moved the page by: ${moved.join(', ')}`;
   }],
-  ['over-what-does-not-scroll-goes-to-the-nearest-list', async session => {
+  ['over-the-list-alone-scrolls-the-list', async session => {
     await select(session, '列表');
     const rowTop = async () => (await session.tree()).find(node => BENCH.counts(node))?.y;
-    const moved = [];
-    // The bar over the list and the page's margin beside it: the page has nowhere to go, the list does.
-    for (const [name, point] of [
-      ['the bar over the list', await session.find('全部').then(node => ({ x: node.x + node.w / 2, y: node.y + node.h / 2 }))],
-      ['the margin beside the list', { x: session.viewport.width - 4, y: session.viewport.height / 2 }],
-    ]) {
-      const turn = await wheelMoves(session, point, rowTop, 120);
-      if (!(Math.abs(turn.moved - 120) <= 2 && Math.abs(turn.back) <= 2)) {
-        throw new Error(`a wheel of 120 over ${name} moved the list by ${turn.moved.toFixed(0)}, and back to ${turn.back.toFixed(0)} from where it was`);
-      }
-      moved.push(`${name}: ${turn.moved.toFixed(0)}`);
+    // The wheel belongs to what is under the pointer: the bar over the list is beside it, not on it.
+    const bar = await session.find('全部');
+    await wheelLeavesStill(session, { x: bar.x + bar.w / 2, y: bar.y + bar.h / 2 }, rowTop, 'the bar over the list');
+    const middle = { x: session.viewport.width / 2, y: session.viewport.height * 0.7 };
+    const { moved, back } = await wheelMoves(session, middle, rowTop, 120);
+    if (!(Math.abs(moved - 120) <= 2 && Math.abs(back) <= 2)) {
+      throw new Error(`a wheel of 120 over the list moved it by ${moved.toFixed(0)}, and back to ${back.toFixed(0)} from where it was`);
     }
-    return `a wheel of 120 moved the list by: ${moved.join(', ')}`;
+    return `a wheel of 120 over the list moved it by ${moved.toFixed(0)}, and one over the bar above it by nothing`;
   }],
   ['under-a-modal-scrolls-nothing', async session => {
     await select(session, '控制');
@@ -1184,20 +1191,20 @@ const WHEEL_PHONE = [
   }],
 ];
 const WHEEL_DESKTOP = [
-  ['over-the-sidebar-scrolls-the-catalogue', async session => {
+  ['over-the-catalogue-alone-scrolls-the-catalogue', async session => {
     // The exhibits fit the pane; the catalogue is the list that has somewhere to go.
     await select(session, '组件目录');
     const theme = await session.find('Moss');
-    const point = { x: theme.x + theme.w / 2, y: theme.y + theme.h / 2 };
     // The first thing in the list with a name of its own: where it is says how far the list has scrolled.
     const tree = await session.tree();
     const marker = tree.find(node => node.x > 260 && node.y > 215 && session.onScreen(node) && tree.filter(other => other.name === node.name).length === 1);
     const top = async () => (await session.tree()).find(node => node.name === marker.name)?.y;
-    const { moved, back } = await wheelMoves(session, point, top);
+    await wheelLeavesStill(session, { x: theme.x + theme.w / 2, y: theme.y + theme.h / 2 }, top, "the sidebar's theme Moss");
+    const { moved, back } = await wheelMoves(session, { x: marker.x + marker.w / 2, y: 450 }, top);
     if (!(Math.abs(moved - WHEEL_TURN) <= 2 && Math.abs(back) <= 2)) {
-      throw new Error(`a wheel of ${WHEEL_TURN} over the sidebar's theme Moss moved the catalogue by ${moved.toFixed(0)} (told by ${marker.name.slice(0, 16)}), and back to ${back.toFixed(0)} from where it was`);
+      throw new Error(`a wheel of ${WHEEL_TURN} over the catalogue moved it by ${moved.toFixed(0)} (told by ${marker.name.slice(0, 16)}), and back to ${back.toFixed(0)} from where it was`);
     }
-    return `a wheel of ${WHEEL_TURN} over the sidebar moved the catalogue beside it by ${moved.toFixed(0)}, and back`;
+    return `a wheel of ${WHEEL_TURN} over the catalogue moved it by ${moved.toFixed(0)}, and one over the sidebar by nothing`;
   }],
 ];
 

@@ -10,6 +10,8 @@
 
 #include "valdi_core/cpp/Utils/LoggerUtils.hpp"
 
+#include <algorithm>
+
 namespace snap::drawing {
 
 #define TOUCHDISPATCHER_DEBUG(____format, ...)                                                                         \
@@ -183,27 +185,61 @@ void TouchDispatcher::captureNearestWheelCandidate(
     const Valdi::Ref<Layer>& rootLayer,
     std::vector<Valdi::Ref<GestureRecognizer>>& candidateGestureRecognizers) const {
     std::vector<Valdi::Ref<GestureRecognizer>> underPointer;
-    std::vector<Valdi::Ref<Layer>> hitLayers;
-    if (!captureCandidates(event, rootLayer, underPointer, &hitLayers)) {
-        hitLayers.clear();
+    captureCandidates(event, rootLayer, underPointer);
+    // The others under the pointer have nothing to do with a wheel, and would stay candidates.
+    underPointer.erase(std::remove_if(underPointer.begin(),
+                                      underPointer.end(),
+                                      [](const auto& gestureRecognizer) {
+                                          return Valdi::castOrNull<WheelGestureRecognizer>(gestureRecognizer) ==
+                                                 nullptr;
+                                      }),
+                       underPointer.end());
+
+    // A turn is for what the pointer is over: a list at its end, or a pane with nothing to scroll, never
+    // passes it to the pane beside it. What floats over a list and does not scroll itself, such as a dock,
+    // leaves the turn to the list it floats over, where the pointer is too.
+    if (underPointer.empty()) {
+        auto behind = findWheelCandidate(event, rootLayer, rootLayer, nullptr);
+        if (behind != nullptr) {
+            underPointer.emplace_back(std::move(behind));
+        }
     }
 
-    // Only dispatch wheel events to scroll containers actually under the pointer.
-    // Walking sideways into sibling subtrees causes wheel events over one pane (e.g. an empty
-    // landing page or a chat pane at its scroll limit) to hijack unrelated sibling panes like a sidebar.
     for (auto& gestureRecognizer : underPointer) {
-        // The others under the pointer have nothing to do with a wheel, and would stay candidates.
-        if (Valdi::castOrNull<WheelGestureRecognizer>(gestureRecognizer) != nullptr &&
-            !containsGestureRecognizer(gestureRecognizer, candidateGestureRecognizers)) {
+        if (!containsGestureRecognizer(gestureRecognizer, candidateGestureRecognizers)) {
             candidateGestureRecognizers.emplace_back(std::move(gestureRecognizer));
         }
     }
 }
 
+// Looks only where the pointer is, the deepest layer first. `event` is in the coordinates of `layer`. No child was
+// searched before: the search starts at the root.
 Valdi::Ref<GestureRecognizer> TouchDispatcher::findWheelCandidate(const TouchEvent& event,
                                                                   const Valdi::Ref<Layer>& rootLayer,
                                                                   const Valdi::Ref<Layer>& layer,
-                                                                  const Valdi::Ref<Layer>& searchedChild) const {
+                                                                  const Valdi::Ref<Layer>& /*searchedChild*/) const {
+    if (!layer->isTouchEnabled() || !layer->isVisible()) {
+        return nullptr;
+    }
+    const auto& frame = layer->getFrame();
+    const auto underPointer = Rect::makeXYWH(0, 0, frame.width(), frame.height()).contains(event.getLocation());
+    if (!underPointer && layer->clipsToBounds()) {
+        return nullptr;
+    }
+
+    // The children in front first, as a touch is offered to them.
+    for (auto i = layer->getChildrenSize(); i > 0; i--) {
+        auto child = layer->getChild(i - 1);
+        auto childEvent = event.withLocation(child->convertPointFromParent(event.getLocation()));
+        auto found = findWheelCandidate(childEvent, rootLayer, child, nullptr);
+        if (found != nullptr) {
+            return found;
+        }
+    }
+
+    if (!underPointer) {
+        return nullptr;
+    }
     size_t gestureRecognizerSize = layer->getGestureRecognizersSize();
     for (size_t i = 0; i < gestureRecognizerSize; i++) {
         auto gestureRecognizer = layer->getGestureRecognizer(i);
@@ -211,8 +247,7 @@ Valdi::Ref<GestureRecognizer> TouchDispatcher::findWheelCandidate(const TouchEve
         if (wheelGestureRecognizer == nullptr || !wheelGestureRecognizer->takes(event)) {
             continue;
         }
-        // The pointer could reach the layer if a touch at the layer's middle lands on it.
-        const auto& frame = layer->getFrame();
+        // What floats over the layer leaves its middle to be touched. A scrim does not: the layer is out of use.
         auto middle = Point::make(frame.width() / 2.0f, frame.height() / 2.0f);
         for (auto ancestor = layer; ancestor != nullptr && ancestor != rootLayer;
              ancestor = Valdi::castOrNull<Layer>(ancestor->getParent())) {
@@ -222,20 +257,6 @@ Valdi::Ref<GestureRecognizer> TouchDispatcher::findWheelCandidate(const TouchEve
         captureCandidates(event.withLocation(middle), rootLayer, reached);
         if (containsGestureRecognizer(gestureRecognizer, reached)) {
             return gestureRecognizer;
-        }
-    }
-
-    // The children in front first, as a touch is offered to them.
-    auto i = layer->getChildrenSize();
-    while (i > 0) {
-        i--;
-        auto child = layer->getChild(i);
-        if (child == searchedChild) {
-            continue;
-        }
-        auto found = findWheelCandidate(event, rootLayer, child, nullptr);
-        if (found != nullptr) {
-            return found;
         }
     }
     return nullptr;
