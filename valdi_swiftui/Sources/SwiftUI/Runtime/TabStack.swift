@@ -271,7 +271,7 @@ struct TabStack<Content: View>: ContainerView {
             circle(current === search ? tabs.first ?? current : current, CGRect(x: left, y: line - small / 2, width: small, height: small), .chosenIcon, glass, environment, &pass) { [unowned self] in node.view.bar.set(false) }
             left += small + gap
         } else if !tabs.isEmpty {
-            let widths = widths(tabs, environment, isEditing), room = TabRow.bar(widths, each: each, ends: 2 * (inset + reach), room: max(right - left, 0))
+            let widths = widths(tabs, environment, isEditing, between: isAbove ? 2 * reach : TabRow.between), room = TabRow.bar(widths, each: each, ends: 2 * (inset + reach), room: max(right - left, 0))
             // In the middle, or as near to it as there is room.
             drawBar(tabs, current, widths, CGRect(x: search == nil ? min(max(frame.midX - room / 2, left), right - room) : left, y: line - height / 2, width: room, height: height), scrolls: isAbove, glass, environment, isEditing, &pass)
         }
@@ -312,11 +312,11 @@ struct TabStack<Content: View>: ContainerView {
         (isAtList, leftOpen) = (true, nil)
         graph.moveLayout(.push)
     }
-    /// How wide each has to be for all of its title to show.
-    private func widths(_ items: [LayoutItem], _ environment: EnvironmentValues, _ isEditing: Bool = false) -> [CGFloat] {
+    /// How wide each has to be for all of its title to show. A bar that scrolls has the room to keep them off the pane behind the chosen one.
+    private func widths(_ items: [LayoutItem], _ environment: EnvironmentValues, _ isEditing: Bool = false, between: CGFloat = TabRow.between) -> [CGFloat] {
         items.map { item in
             let label = item.tabTraits.label?(item === chosen ? .chosen : .usual, environment.colorScheme, isEditing ? move(item) : nil)
-            return max((label?.measure(ProposedViewSize(width: nil, height: height)).width ?? 0) + TabRow.between, TabRow.least)
+            return max((label?.measure(ProposedViewSize(width: nil, height: height)).width ?? 0) + between, TabRow.least)
         }
     }
     /// Those in the bar, the last of which stands for the rest where not all have a place.

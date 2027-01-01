@@ -68,6 +68,11 @@ import Testing
             let marked = tabs.filter { $0.attributes["accessibilityStateSelected"] as? Bool == true }
             #expect(marked.count == 1, about)
             if let place = marked.first?.place.offsetBy(dx: -offset, dy: 0) { #expect(place.minX >= bar.place.minX && place.maxX <= bar.place.maxX, about) }
+            if width >= 600, let marked = marked.first {
+                // And what is marked reaches over the title of no other.
+                let pane = marked.place.insetBy(dx: -6.6, dy: 0)
+                for tab in tabs where tab !== marked { #expect(tab.all.allSatisfy { !($0.attributes["value"] is String) || !$0.place.intersects(pane) }, about) }
+            }
             let named = tabs.compactMap { $0.attributes["accessibilityLabel"] as? String }, more = test.language == "zh" ? "更多" : "More"
             if width >= 600 {
                 #expect(named == titles + (test.hasSearch ? [test.language == "zh" ? "搜索" : "Search"] : []), about)
