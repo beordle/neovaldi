@@ -9,6 +9,7 @@ import { GlassFocusKeys } from './GlassFocusKeys';
 import { GLASS_METRICS, pillRadius } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
 import { SERIES_COLOR_COUNT } from './GlassSeriesColors';
+import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 import { valueMoveOf } from './GlassValueKeys';
@@ -73,8 +74,8 @@ export function donutChartHeight(sliceCount: number, size = DEFAULT_SIZE): numbe
 
 /**
  * The parts of a whole, as a ring with their sum in the middle and a legend beside it that says
- * each part's value and share. Fills the width of its parent. Pointing at a part in the legend,
- * touching it in the ring or the arrow keys read it, and the middle tells it.
+ * each part's value and share. Fills the width of its parent. Pointing at a part, in the
+ * ring or in the legend, touching it in the ring or the arrow keys read it, and the middle tells it.
  *
  * For a few parts that differ plainly. To compare parts that are close, use a `GlassBarChart`.
  */
@@ -94,6 +95,8 @@ export class GlassDonutChart extends StatefulComponent<GlassDonutChartViewModel,
     return true;
   });
   private readingBefore?: number;
+  /** The slice of the ring the pointer is on. */
+  private hoveredSlice?: number;
   private readonly drag = new DragGesture(this, {
     axis: 'horizontal',
     onPress: pressed => {
@@ -128,8 +131,29 @@ export class GlassDonutChart extends StatefulComponent<GlassDonutChartViewModel,
   private readAt(x: number, y: number): void {
     const half = this.size / 2;
     // From well inside the ring: it is narrower than a finger.
-    this.read(sliceAt(this.slices().map(({ value }) => value), x - half, y - half, half * 0.45, half * 1.1));
+    this.read(this.sliceUnder(x, y, half * 0.45, half * 1.1));
   }
+
+  /** The slice at `x`, `y` in the square of the ring, if that is between `inner` and `outer` from the middle. */
+  private sliceUnder(x: number, y: number, inner: number, outer: number): number | undefined {
+    const half = this.size / 2;
+    return sliceAt(this.slices().map(({ value }) => value), x - half, y - half, inner, outer);
+  }
+
+  /** The ring is one element: which slice the pointer is on comes from where it is, and it is as exact as a slice looks. */
+  private onRingHover = ({ hovered, x, y }: HoverEvent): void => {
+    if (this.isDestroyed() || this.drag.dragging) {
+      return;
+    }
+    const slice = hovered ? this.sliceUnder(x, y, this.size * (0.5 - THICKNESS), this.size / 2) : undefined;
+    if (slice !== undefined) {
+      this.read(slice);
+    } else if (this.hoveredSlice !== undefined && this.state.reading === this.hoveredSlice) {
+      // What the keys have read since stays read.
+      this.read(undefined);
+    }
+    this.hoveredSlice = slice;
+  };
 
   private read(reading: number | undefined): void {
     if (reading !== this.state.reading) {
@@ -198,7 +222,18 @@ export class GlassDonutChart extends StatefulComponent<GlassDonutChartViewModel,
         told === undefined || reading === undefined ? `${totalLabel} ${format(sum)}` : `${told.name} ${rows[reading].value}, ${rows[reading].share}`
       }
     >
-      <view width={size} height={size} justifyContent="center" alignItems="center" flexDirection="column" {...this.drag.handlers}>
+      <OpticalView
+        width={size}
+        height={size}
+        // Around the ring is clockwise in every language.
+        direction="ltr"
+        justifyContent="center"
+        alignItems="center"
+        flexDirection="column"
+        hoverMoves
+        onHoverChange={this.onRingHover}
+        {...this.drag.handlers}
+      >
         {this.sectors(slices, size).forEach((path, index) => {
           if (path !== undefined) {
             <shape
@@ -216,7 +251,7 @@ export class GlassDonutChart extends StatefulComponent<GlassDonutChartViewModel,
         })}
         <label {...type.headline} value={format(told?.value ?? sum)} color={theme.primaryText} width={inside} textAlign="center" numberOfLines={1} touchEnabled={false} />
         <label {...type.caption} value={told === undefined || reading === undefined ? totalLabel : `${told.name} ${rows[reading].share}`} color={theme.secondaryText} width={inside} textAlign="center" numberOfLines={1} touchEnabled={false} />
-      </view>
+      </OpticalView>
       <layout flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} marginLeft={spacing.cardGap}>
         {rows.forEach(({ name, value, share }, index) => {
           <GlassDonutRow

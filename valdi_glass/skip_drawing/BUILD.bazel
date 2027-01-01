@@ -84,6 +84,7 @@ cc_test(
     name = "scene_builder_test",
     size = "small",
     srcs = [
+        "test/HoverMoves_tests.cpp",
         "test/ImageScaling_tests.cpp",
         "test/ScrollLayer_tests.cpp",
         "test/SkipGlassSceneBuilder_tests.cpp",

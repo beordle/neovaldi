@@ -879,25 +879,31 @@ static void populateDetachedHoverExit(Valdi::Value& value) {
     populatePoint(Point(0, 0), STRING_LITERAL("absoluteX"), STRING_LITERAL("absoluteY"), value);
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
-Valdi::Result<Valdi::Void> LayerClass::apply_onHoverChange(Layer& view,
-                                                           const Valdi::Ref<Valdi::ValueFunction>& value,
-                                                           const AttributeContext& /*context*/) {
-    // Reapplying the attribute preserves the element's enter state. Pooling resets the attribute and the layer data.
+static Valdi::Ref<ValdiLayerData> ensureLayerData(Layer& view) {
     auto data = getValdiLayerData(view);
     if (data == nullptr) {
         // A root's attributes can be applied before the transaction associates its ViewNode.
         data = Valdi::makeShared<ValdiLayerData>();
         view.setAttachedData(data);
     }
+    return data;
+}
+
+// NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
+Valdi::Result<Valdi::Void> LayerClass::apply_onHoverChange(Layer& view,
+                                                           const Valdi::Ref<Valdi::ValueFunction>& value,
+                                                           const AttributeContext& /*context*/) {
+    // Reapplying the attribute preserves the element's enter state. Pooling resets the attribute and the layer data.
+    auto data = ensureLayerData(view);
     view.setHoverListener([value, data](Layer& layer, const HoverEvent& event) {
-        // Only the changes: a call per pointer move would re-render whatever the handler updates on every move.
-        if (event.type == HoverEventTypeMoved) {
+        // Only the changes, unless the element asks for more: a call per pointer move would re-render whatever the
+        // handler updates on every move.
+        if (event.type == HoverEventTypeMoved && !(data->hoverMoves && data->deliveredHoverEnter)) {
             return;
         }
         Valdi::Value jsEvent;
         auto viewNode = data->viewNode.lock();
-        if (event.type == HoverEventTypeEntered) {
+        if (event.type != HoverEventTypeExited) {
             if (viewNode == nullptr) {
                 return;
             }
@@ -921,6 +927,19 @@ Valdi::Result<Valdi::Void> LayerClass::apply_onHoverChange(Layer& view,
 // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
 void LayerClass::reset_onHoverChange(Layer& view, const AttributeContext& /*context*/) {
     view.setHoverListener(HoverListener());
+}
+
+// NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
+Valdi::Result<Valdi::Void> LayerClass::apply_hoverMoves(Layer& view, bool value, const AttributeContext& /*context*/) {
+    ensureLayerData(view)->hoverMoves = value;
+    return Valdi::Void();
+}
+
+// NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
+void LayerClass::reset_hoverMoves(Layer& view, const AttributeContext& /*context*/) {
+    if (auto data = getValdiLayerData(view); data != nullptr) {
+        data->hoverMoves = false;
+    }
 }
 
 // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)

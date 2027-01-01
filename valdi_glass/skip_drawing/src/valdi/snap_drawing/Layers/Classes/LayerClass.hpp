@@ -98,6 +98,12 @@ public:
     // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
     void reset_onHoverChange(Layer& view, const AttributeContext& context);
 
+    // Whether onHoverChange is called for the moves of the pointer over the layer too.
+    // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
+    Valdi::Result<Valdi::Void> apply_hoverMoves(Layer& view, bool value, const AttributeContext& context);
+    // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
+    void reset_hoverMoves(Layer& view, const AttributeContext& context);
+
     // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
     Valdi::Result<Valdi::Void> apply_hitTest(Layer& view,
                                              const Valdi::Ref<Valdi::ValueFunction>& value,

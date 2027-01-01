@@ -27,6 +27,8 @@ Valdi::Ref<Layer> valdiViewToLayer(const Valdi::Ref<Valdi::View>& view);
 struct ValdiLayerData : public Valdi::SimpleRefCountable {
     Valdi::Weak<Valdi::ViewNode> viewNode;
     bool deliveredHoverEnter = false;
+    // Whether the element is told where the pointer is as it moves over it, and not only when it comes and goes.
+    bool hoverMoves = false;
 };
 
 Valdi::Ref<ValdiLayerData> getValdiLayerData(const Layer& layer);

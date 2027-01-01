@@ -90,7 +90,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 类型 | 含义 |
 |---|---|
 | `SurfaceViewAttributes` | 表面转发给底层图层的普通视图属性：`View` 去掉 `ref` 与 `key` |
-| `OpticalAttributes` | 每个光学图层都接受的：`squircleN`（超椭圆指数）、`backgroundColorEnd` 与 `gradAngle`（两色渐变）、`hasShadow` / `shadowBlur` / `shadowOffsetY` / `shadowColor`、`compositorLayer`、`clipToBounds`、`tiltX` / `tiltY`（带透视的倾斜，里面的内容一起转）、`contentBlur`（元素连同内容一起失焦，单位点；里面的玻璃不受影响，可动画） |
+| `OpticalAttributes` | 每个光学图层都接受的：`squircleN`（超椭圆指数）、`backgroundColorEnd` 与 `gradAngle`（两色渐变）、`hasShadow` / `shadowBlur` / `shadowOffsetY` / `shadowColor`、`compositorLayer`、`clipToBounds`、`hoverMoves`（指针在元素上每动一下也调 `onHoverChange`，`hovered` 为真；给那些各部分不是单独元素的东西用，如环形图的环）、`tiltX` / `tiltY`（带透视的倾斜，里面的内容一起转）、`contentBlur`（元素连同内容一起失焦，单位点；里面的玻璃不受影响，可动画） |
 | `CompositorLayer` | `'background' \| 'content' \| 'overlay'`：元素进合成器三层中的哪一层 |
 | `LiquidGlassOptics` | 玻璃的光学参数：`glassBlurRadius`（共享模糊金字塔的级别，0 为清晰）、`glassMode`、`glassTint`、`glassRoughness`（表面粗糙度，0 光滑，1 为颗粒磨砂：背后只剩颜色，适合垫在要读的字下面）、`glassBodyInset`（染色、模糊和磨砂从边缘起经过多少点才到齐，边上留一圈清玻璃）、`bevelWidth`、`innerBevelWidth`、`refractStrength`、`rimIntensity`、`edrSpecularGain`（高光高出 SDR 白的增益）、`saturation`、`vibrancyLift`、`innerShadowStrength`、`outerStrokeAlpha`、`mergeGroup`（同一非零组号的表面靠近时融成一滴）、`glassMaterial`、`materialFlags`（原始位域，只在 `glassMaterial` 叫不出名字时用）、`velX` / `velY`（速度，点每秒，用来沿运动方向拉伸）、`glassRigid`（移动时不拉伸；玻璃盖着或框着图片这类硬东西时要设，否则拉伸时底下的东西会露出来） |
 | `GlassMode` | `'frosted' \| 'lens'`：磨砂，或把背景清晰放大的透镜 |
@@ -854,7 +854,7 @@ private onSort = (sort: GlassTableSort): void => {
 <GlassDonutChart slices={sources} totalLabel="访问" restLabel="其他" accessibilityLabel="访问来自哪里" />;
 ```
 
-要点：旁边窄得放不下时，图例先省百分比，再省数值，名字总在；正在读的那一部分，中间写着它的数值和百分比。鼠标指图例里的行、手指点环或在环上滑、方向键，都读出一部分。几部分很接近、要比出谁大时，用柱状图。
+要点：旁边窄得放不下时，图例先省百分比，再省数值，名字总在；正在读的那一部分，中间写着它的数值和百分比。鼠标指环上的一块或图例里的行、手指点环或在环上滑、方向键，都读出一部分。几部分很接近、要比出谁大时，用柱状图。
 
 ### `GlassSparkline`、`GlassSparklineViewModel`
 
@@ -2081,4 +2081,4 @@ class Dial extends Component<DialViewModel> {
 
 ### 还没有的
 
-日历与能选行的表格是一个焦点加高亮和值，不是逐格移动焦点：格子多，而且表格只渲染看得见的行。Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。颜色选择器没有屏幕取色。悬停提示不随键盘焦点出现。鼠标停在环形图的环上不读数，要指图例里的行（引擎不报告悬停中的移动）。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
+日历与能选行的表格是一个焦点加高亮和值，不是逐格移动焦点：格子多，而且表格只渲染看得见的行。Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。颜色选择器没有屏幕取色。悬停提示不随键盘焦点出现。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
