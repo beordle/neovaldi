@@ -113,6 +113,8 @@ struct SafeArea {
     var inner, outer: CGRect
     /// How much of what lies above it is taken by what the app put there: a title does not scroll away from above that.
     var above: CGFloat = 0
+    /// And how much of what lies below it: a bar there stands over that, and not beside the safe area as far as the window goes.
+    var below: CGFloat = 0
     /// The sides where what scrolls on behind them is blurred, and how far outside of `inner` that ends: between the two is what
     /// the app put there without a bar, and what goes on behind that is seen as it is. Under a status bar and a navigation bar it always
     /// is blurred, at the other sides only under a `safeAreaBar`, and nowhere under a bar that is painted. Under a tab bar, a toolbar and

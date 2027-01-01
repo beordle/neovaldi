@@ -59,6 +59,26 @@ import Testing
         #expect(ends(174, covered: 160)! == (619, 557))
         #expect(ends(160, covered: 160)! == (619, 557))
     }
+    /// What the app puts at an edge of the tabs takes room from all of them, the bar with them.
+    @Test(arguments: [320, 400, 599, 600, 820, 1366], [0, 34]) func theBarIsBesideWhatTheAppPutsAtAnEdge(_ width: Int, _ safe: Int) throws {
+        for edge in [VerticalEdge.top, .bottom] {
+            for (index, isBar) in [true, false].enumerated() {
+                struct Tabs: View { var body: some View { TabView { Tab("one", systemImage: "house") { Color.red }; Tab("two", systemImage: "gear") {} } } }
+                struct Window: View {
+                    let edge: VerticalEdge, isBar: Bool, index: Int
+                    var body: some View {
+                        let mine = Color.blue.frame(height: 50)
+                        if index == 0 { Tabs().safeAreaBar(edge: edge) { mine } } else { Tabs().safeAreaInset(edge: edge, spacing: 0) { mine } }
+                    }
+                }
+                let size = CGSize(width: width, height: 800), screen = Screen(size, safeArea: EdgeInsets(top: 24, leading: 0, bottom: CGFloat(safe), trailing: 0)) { Window(edge: edge, isBar: isBar, index: index) }
+                let bar = try #require(screen.panes.first), mine = try #require(screen.boxes(.blue).first), page = try #require(screen.boxes(.red).first)
+                // They may touch.
+                func meet(_ one: CGRect, _ other: CGRect) -> Bool { one.insetBy(dx: 0.1, dy: 0.1).intersects(other) }
+                #expect(!meet(bar, mine) && !meet(page, mine) && !meet(page, bar) && CGRect(origin: .zero, size: size).contains(bar), "\(edge) \(isBar): \(bar) \(mine) \(page)")
+            }
+        }
+    }
     @Test func aTabThatSearchesStandsApart() {
         struct Tabs: View {
             @State var chosen = 1; @State var text = ""

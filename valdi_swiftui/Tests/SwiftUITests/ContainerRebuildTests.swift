@@ -230,7 +230,7 @@ import Testing
 
     @Observable final class Tabbed {
         var customization = TabViewCustomization(); var placement = AdaptableTabBarPlacement.sidebar; var chosen = 0; var names = ["a", "b", "c"]; var hidden: Set<Int> = []; var badge = 0
-        var hasHeader = true; var hasBottom = false; var hasActions = true; var isPopped = false; var isOnlyBar = false; var asksToPin = false; var isEditor = true; var tools = 3; let store = UserDefaults(suiteName: "tabs \(UUID())")!; var size = CGSize(width: 1180, height: 820)
+        var hasHeader = true; var hasBottom = false; var hasBelow = false; var hasActions = true; var isPopped = false; var isOnlyBar = false; var asksToPin = false; var isEditor = true; var tools = 3; let store = UserDefaults(suiteName: "tabs \(UUID())")!; var size = CGSize(width: 1180, height: 820)
     }
     struct Tabs: View {
         @Bindable var model: Tabbed
@@ -256,6 +256,7 @@ import Testing
             }
             .tabViewStyle(Style(isOnlyBar: model.isOnlyBar)).tabViewCustomization($model.customization).defaultAdaptableTabBarPlacement(model.placement)
             .defaultAppStorage(model.store).tabViewSidebarHeader { if model.hasHeader { Text(verbatim: "header") } }.tabViewSidebarBottomBar { if model.hasBottom { Text(verbatim: "bottom") } }
+            .safeAreaBar(edge: .bottom) { if model.hasBelow { Color.blue.frame(height: 40) } }
         }
     }
     struct Style: TabViewStyle { let isOnlyBar: Bool; nonisolated var _isAdaptable: Bool { !isOnlyBar } }
@@ -263,7 +264,8 @@ import Testing
         var random = SplitMix(state: seed)
         let model = Tabbed(), edges = EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0)
         func change() {
-            switch Int.random(in: 0..<18, using: &random) {
+            switch Int.random(in: 0..<19, using: &random) {
+            case 17: model.hasBelow.toggle()
             case 0, 1: model.placement = [.sidebar, .tabBar].randomElement(using: &random)!
             case 2: model.chosen = [-1, 0, 1, 2, 3, 107, 108].randomElement(using: &random)!
             case 3: model.names.shuffle(using: &random)

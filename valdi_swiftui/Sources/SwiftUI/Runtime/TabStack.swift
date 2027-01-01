@@ -214,7 +214,7 @@ struct TabStack<Content: View>: ContainerView {
         environment.colorScheme = look?.colorScheme ?? environment.colorScheme
         let searches = page === chosen && !isAbove && chosen.tabTraits.isSearch
         // From the edge of what can be seen of the window: the bar lies partly beside the safe area.
-        let window = pass.safeArea?.outer ?? frame, end = isAbove ? max(window.minY, frame.minY - margin / 2) : max(window.maxY - graph.coveredBottom, frame.maxY) - margin
+        let window = pass.safeArea?.outer ?? frame, end = isAbove ? max(window.minY, frame.minY - margin / 2) : (pass.safeArea?.below ?? 0) > 0 ? frame.maxY : max(window.maxY - graph.coveredBottom, frame.maxY) - margin
         let extra = environment.tabAccessory == nil ? 0 : small + gap
         func show(_ takesBar: Bool) -> CGFloat {
             let taken = takesBar || !hasBar || traits.hidesTabBar == true && !isEditing ? 0 : isAbove ? height + margin / 2 : max(frame.maxY - end + height, 0), low = taken == 0 && hasBar ? 0 : extra

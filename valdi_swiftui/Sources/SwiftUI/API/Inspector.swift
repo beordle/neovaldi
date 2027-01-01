@@ -50,7 +50,7 @@ struct InspectorPlace { let column: InspectorColumn? }
         frame.size.width -= width
         pass.safeArea = pass.safeArea.map { around in
             func cut(_ area: CGRect) -> CGRect { CGRect(x: area.minX, y: area.minY, width: max(min(area.maxX, frame.maxX) - area.minX, 0), height: area.height) }
-            return SafeArea(inner: cut(around.inner), outer: cut(around.outer), above: around.above, blurs: around.blurs)
+            return SafeArea(inner: cut(around.inner), outer: cut(around.outer), above: around.above, below: around.below, blurs: around.blurs)
         }
         return width
     }

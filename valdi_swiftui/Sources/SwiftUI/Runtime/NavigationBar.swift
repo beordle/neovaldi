@@ -203,7 +203,7 @@ import Foundation
     /// What stands at the end of the window is a little larger than in the bar at its top, and as far from that end as from the sides;
     /// but not above a keyboard, tabs or a search field that is in use.
     private func lowLine(_ frame: CGRect, _ pass: RenderPass) -> (height: CGFloat, margin: CGFloat, end: CGFloat) {
-        let side: CGFloat = 28, isAlone = !environment.isInTabs && environment.searchLead == 0
+        let side: CGFloat = 28, isAlone = !environment.isInTabs && environment.searchLead == 0 && (pass.safeArea?.below ?? 0) == 0
         if graph.isEditingText { return (row, margin, frame.maxY - (hasLowSearch ? 4 : 0)) }
         if traits.search?.isSearching == true { return (row, margin, frame.maxY - 4) }
         return (48, isAlone ? side : margin, isAlone ? max(frame.maxY - 4, min((pass.safeArea?.outer.maxY ?? 0) - graph.coveredBottom - side, frame.maxY + side)) : frame.maxY - 4)
