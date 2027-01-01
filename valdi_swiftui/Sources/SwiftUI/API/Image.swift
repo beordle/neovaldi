@@ -3,7 +3,7 @@ import UIKit
 
 /// A symbol as it is drawn: an icon of the engine, and what its name says around it.
 struct SymbolDrawing: Hashable {
-    enum Plate { case circle, square }
+    enum Plate { case circle, square, rectangle }
     var icon: String
     var isFilled = false
     /// The shape around the icon: `.circle` of `plus.circle`.
@@ -24,6 +24,7 @@ extension SymbolDrawing {
             case "slash" where !slashed: slashed = true
             case "circle" where plate == nil: plate = .circle
             case "square" where plate == nil: plate = .square
+            case "rectangle" where plate == nil: plate = .rectangle
             case _ where last.hasSuffix("badge"): break
             default:
                 // A badge is too small to be drawn here: `folder.badge.gearshape` is a folder.
@@ -65,7 +66,7 @@ extension SymbolDrawing {
     /// The lines of an icon, of the engine's or put together from its name.
     static func outline(of icon: String) -> String? { iconOutlines[icon] ?? ComposedSymbol(icon)?.outline }
     /// The parts of an outline that do not hang together.
-    private static func pieces(_ outline: String) -> [String] {
+    static func pieces(_ outline: String) -> [String] {
         var single: [String] = []
         for token in outline.split(separator: " ") {
             if "MOR".contains(token.first!) || single.isEmpty { single.append(String(token)) } else { single[single.count - 1] += " " + token }
@@ -91,7 +92,13 @@ extension SymbolDrawing {
     /// How much of the grid is an em of the font a symbol stands in.
     static let em: CGFloat = 18.4
     /// The shape around the icon, and how much smaller the icon is inside of it.
-    static func outline(of plate: Plate) -> String { plate == .circle ? "O 12 12 8.2" : "R 4.1 4.1 15.8 15.8 3.8" }
+    static func outline(of plate: Plate) -> String {
+        switch plate {
+        case .circle: "O 12 12 8.2"
+        case .square: "R 4.1 4.1 15.8 15.8 3.8"
+        case .rectangle: "R 1.6 5 20.8 14 3.4"
+        }
+    }
     static let shareOfPlate: CGFloat = 0.6
     /// What of the grid is drawn on, without the width of the lines.
     var box: CGRect {
@@ -262,7 +269,7 @@ public struct Image: View, Equatable {
             case .symbol(let name): return SymbolDrawing(systemName: name) == nil ? nil : SymbolNames.name(of: name, in: environment.locale)
             case .named(let name, let bundle): return Text(LocalizedStringKey(name), bundle: bundle).spoken(in: environment)
             case .image(let image):
-                guard case .symbol(let name, _) = image._content else { return nil }
+                guard case .symbol(let name, _, _) = image._content else { return nil }
                 return SymbolNames.name(of: name, in: environment.locale)
             case .picture: return nil
             }
@@ -331,12 +338,15 @@ public struct Image: View, Equatable {
             let isTemplate: Bool? = switch image.renderingMode { case .automatic: nil; case .alwaysTemplate: true; case .alwaysOriginal: false }
             switch image._content {
             case .nothing: return .nothing
-            case .symbol(let name, _): return .symbol(name, style)
-            case .picture(let content, let scale): return picture(content, scale, isTemplate: isTemplate == true)
+            case .symbol(let name, let value, _):
+                var style = style
+                if let value { style.value = value }
+                return .symbol(name, style)
+            case .picture(let content, let scale): return picture(content, scale, isTemplate: isTemplate == true || image._tint != nil)
             case .asset(let name, let bundle, let traits):
                 if let symbol = ownSymbol(name, bundle) { return symbol }
                 guard let found = _AssetCatalog.of(bundle).picture(name, traits.map { _AssetCatalog.Surroundings($0) } ?? around) else { return .nothing }
-                return picture(found.image, found.scale, isTemplate: isTemplate ?? (found.isTemplate == true))
+                return picture(found.image, found.scale, isTemplate: image._tint != nil || (isTemplate ?? (found.isTemplate == true)))
             }
         }
     }
@@ -347,14 +357,21 @@ public struct Image: View, Equatable {
 @MainActor private final class ImageNode: _TypedNode<Image> {
     private var item: LayoutItem!
     /// What gives a picture to the renderer, for as long as it is here.
-    private var shown: UIImageView?
+    private var shown: _PixelView?
 
     override init(_ view: Image, _ context: _NodeContext) {
         super.init(view, context)
         graph.evaluate(self)
     }
     override var items: [LayoutItem] { [item] }
+    /// What is around it, with what a `UIImage` says of itself.
+    private(set) var surroundings = EnvironmentValues()
+    override func gather<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?) {
+        if K.self == SymbolCount.self, let symbol = item as? AnySymbolItem { K.add(symbol.count as! K.Value, to: &value) }
+    }
     override func evaluate() {
+        surroundings = environment
+        if case .image(let image) = view.content { image.surround(&surroundings) }
         switch view.resolved(in: environment) {
         case .nothing:
             show(nil)
@@ -367,7 +384,7 @@ public struct Image: View, Equatable {
             show(nil)
             if let item = item as? OwnSymbolItem { (item.symbol, item.style) = (symbol, style) } else { item = OwnSymbolItem(self, symbol, style) }
         case .picture(let picture):
-            let shown = show(UIImage(cgImage: picture.image))!
+            let shown = show(picture.image)!
             shown._smoothing = picture.smoothing
             // The next picture of a camera takes the place of the last: nothing is laid out again for it.
             if let item = item as? PictureItem, item.look == PictureItem.Look(picture, view, environment) { return }
@@ -375,10 +392,10 @@ public struct Image: View, Equatable {
         }
         graph.invalidateLayout()
     }
-    @discardableResult private func show(_ image: UIImage?) -> UIImageView? {
+    @discardableResult private func show(_ image: CGImage?) -> _PixelView? {
         if let shown, image != nil { shown.image = image } else {
             if let shown { UIDisplay._setShown(shown, false) }
-            shown = image.map { UIImageView(image: $0) }
+            shown = image.map { _PixelView(image: $0) }
             if let shown { UIDisplay._setShown(shown, true) }
         }
         return shown
@@ -392,65 +409,116 @@ public struct Image: View, Equatable {
     init(_ node: ImageNode) { super.init(node.graph) }
 }
 
+/// What is drawn of a symbol and moved as one: the sign, what that stands on, the stroke through both.
+struct SymbolLayer {
+    enum Role { case sign, ground, stroke }
+    /// An outline, its inside or both.
+    struct Figure {
+        let purpose: String, path: Path, style: _ResolvedStyle
+        var line: CGFloat?
+        var isFilled = false, isEvenOdd = true
+    }
+    var role = Role.sign
+    /// What another symbol calls the same layer.
+    let name: String
+    /// Whether it is one of those that show a value.
+    var showsValue = false
+    var figures: [Figure]
+}
+
 /// What the symbols of the system and those of an app have in common: they stand in a font, change from one to another, and are moved by effects.
 @MainActor private class AnySymbolItem: LayoutItem {
     fileprivate unowned let node: ImageNode
     private lazy var change = ContentChange(graph)
+    /// Where the layers go one after another, and the change that it is since.
+    private var goal: (pose: SymbolPose, number: Int)?
     final var style: SymbolStyle
     init(_ node: ImageNode, _ style: SymbolStyle) {
         (self.node, self.style) = (node, style)
         super.init(node.graph)
     }
-    final var fontSize: CGFloat { (node.environment.font ?? .body).pointSize(in: node.environment.dynamicTypeSize) }
-    final var weight: Font.Weight { node.environment.fontWeight ?? node.environment.font?.weight ?? .regular }
+    final var fontSize: CGFloat { (node.surroundings.font ?? .body).pointSize(in: node.surroundings.dynamicTypeSize) }
+    final var weight: Font.Weight { node.surroundings.fontWeight ?? node.surroundings.font?.weight ?? .regular }
     /// What is shown, so that a transition knows another.
     var shown: AnyHashable { fatalError() }
     /// Whether there is something to draw, which the log says if it should be.
     var isThere: Bool { true }
     /// What a screen reader calls it.
     var spokenName: String? { nil }
-    func draw(_ pose: SymbolPose?, _ frame: CGRect, _ pass: inout RenderPass) {}
+    /// What is drawn in a frame of this size, from back to front.
+    func layers(_ lights: SymbolMotion.Lights?, _ size: CGSize) -> [SymbolLayer] { [] }
+    final var count: SymbolCount {
+        guard isThere else { return SymbolCount() }
+        let layers = layers(nil, CGSize(width: 24, height: 24))
+        return SymbolCount(layers: layers.count, signs: layers.count { $0.role == .sign }, lights: layers.count(where: \.showsValue))
+    }
 
     final override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        let first = pass.elements.count
-        drawPosed(frame, &pass)
-        change.follow(node.environment.contentTransition, shown, &pass, from: first)
-    }
-    private func drawPosed(_ frame: CGRect, _ pass: inout RenderPass) {
-        guard isThere else { return }
-        if node.environment.isRedacted { return drawPlaceholder(nil, ForegroundStyle()._resolve(in: node.environment), frame, &pass) }
-        guard let pose = node.environment.symbolPose else { return draw(nil, frame, &pass) }
+        let transition = node.surroundings.contentTransition, first = pass.elements.count
+        guard isThere, !node.surroundings.isRedacted else {
+            if isThere { drawPlaceholder(nil, ForegroundStyle()._resolve(in: node.surroundings), frame, &pass) }
+            return change.follow(transition, shown, &pass, from: first)
+        }
+        guard let motion = node.surroundings.symbolMotion else {
+            draw(nil, transition, frame, &pass)
+            return group(transition, node.surroundings, frame, &pass, from: first)
+        }
         // An effect moves it in an element of its own.
-        pass.add(elementID("posed"), "view", frame, [
-            "opacity": .number(pose.opacity), "scaleX": .number(pose.scale), "scaleY": .number(pose.scale), "rotation": .number(pose.turn),
-            "translationX": .number(pose.x * Double(frame.height)), "translationY": .number(pose.y * Double(frame.height)),
-        ]) { draw(pose, CGRect(origin: .zero, size: frame.size), &$0) }
+        pass.add(elementID("posed"), "view", frame, Self.attributes(motion.whole, frame.size, pass)) { draw(motion, transition, CGRect(origin: .zero, size: frame.size), &$0) }
+        group(transition, node.surroundings, frame, &pass, from: first)
     }
-    /// Paints an outline, its inside or both.
-    final func paint(_ purpose: String, _ path: Path, _ style: _ResolvedStyle, _ pose: SymbolPose?, line: CGFloat? = nil, isFilled: Bool, isEvenOdd: Bool = true, _ frame: CGRect, _ pass: inout RenderPass) {
-        let first = pass.elements.count
+    private static func attributes(_ pose: SymbolPose, _ size: CGSize, _ pass: RenderPass) -> [String: AttributeValue] {
+        // The engine turns sides and turns around with the language. Left stays left, and a clock runs as it does.
+        let side: Double = pass.window.isMirrored ? -1 : 1
+        return ["opacity": .number(pose.opacity), "scaleX": .number(pose.scale), "scaleY": .number(pose.scale), "rotation": .number(pose.turn * side),
+                "translationX": .number((pose.x * side + pose.ahead) * Double(size.height)), "translationY": .number(pose.y * Double(size.height))]
+    }
+    private func draw(_ motion: SymbolMotion?, _ transition: ContentTransition, _ frame: CGRect, _ pass: inout RenderPass) {
+        let layers = layers(motion?.lights, frame.size), first = pass.elements.count
+        if let motion, motion.goal != goal?.pose { goal = (motion.goal, graph.transactionNumber) }
+        guard transition.isOfSymbols || motion?.isLayered == true else {
+            for figure in layers.flatMap(\.figures) { paint(figure, motion?.whole, frame, &pass) }
+            return change.follow(transition, shown, &pass, from: first)
+        }
+        let motion = motion ?? SymbolMotion(), outer = pass.transaction
+        var sign = 0
+        for (index, layer) in layers.enumerated() {
+            let pose = motion.pose(of: index, sign: layer.role == .sign ? sign : nil)
+            if layer.role == .sign { sign += 1 }
+            // What all of them do, each does a moment after the one before.
+            let after = motion.stagger * Double(motion.isReversed ? layers.count - 1 - index : index)
+            if after > 0, goal?.number == graph.transactionNumber, let animation = outer.animation { pass.transaction.animation = animation.delay(after) }
+            pass.add(elementID("moved \(index)"), "view", frame, Self.attributes(pose, frame.size, pass)) { inside in
+                for figure in layer.figures { paint(figure, motion.whole.joined(with: pose), CGRect(origin: .zero, size: frame.size), &inside) }
+            }
+            pass.transaction = outer
+        }
+        change.follow(transition, shown, &pass, from: first, layers: layers)
+    }
+    private func paint(_ figure: SymbolLayer.Figure, _ pose: SymbolPose?, _ frame: CGRect, _ pass: inout RenderPass) {
+        let first = pass.elements.count, (path, style) = (figure.path, figure.style)
         if case .color(let color) = style.paint, style.shadows.isEmpty, style.blend == .normal {
             var attributes: [String: AttributeValue] = ["path": .numbers(path.numbers(frame.size))]
-            if isFilled {
-                attributes["fillColor"] = .string(color.opacity(pose?.drawn ?? 1).css)
-                if isEvenOdd { attributes["fillRule"] = .string("evenodd") }
+            if figure.isFilled {
+                attributes["fillColor"] = .string(color.opacity(pose.map { max($0.drawn - $0.begun, 0) } ?? 1).css)
+                if figure.isEvenOdd { attributes["fillRule"] = .string("evenodd") }
             }
-            if let line {
+            if let line = figure.line {
                 attributes["strokeColor"] = .string(color.css)
                 attributes["strokeWidth"] = .number(Double(line))
                 attributes["strokeCap"] = .string("round")
                 attributes["strokeJoin"] = .string("round")
-                if let pose { attributes["strokeStart"] = .number(0); attributes["strokeEnd"] = .number(pose.drawn) }
+                if let pose { attributes["strokeStart"] = .number(pose.begun); attributes["strokeEnd"] = .number(pose.drawn) }
             }
-            pass.add(elementID(purpose), "shape", frame, attributes)
+            pass.add(elementID(figure.purpose), "shape", frame, attributes)
         } else {
-            if isFilled { draw(path, style, frame, &pass, purpose: purpose, isEvenOdd: isEvenOdd) }
-            if let line { draw(path.strokedPath(StrokeStyle(lineWidth: line, lineCap: .round, lineJoin: .round)), style, frame, &pass, purpose: "line " + purpose) }
+            if figure.isFilled { draw(path, style, frame, &pass, purpose: figure.purpose, isEvenOdd: figure.isEvenOdd) }
+            if let line = figure.line { draw(path.strokedPath(StrokeStyle(lineWidth: line, lineCap: .round, lineJoin: .round)), style, frame, &pass, purpose: "line " + figure.purpose) }
         }
-        for index in first..<pass.elements.count { pass.elements[index].symbolName = spokenName }
+        let symbol = DrawnSymbol(spokenName, node.view)
+        for index in first..<pass.elements.count { pass.elements[index].symbol = symbol }
     }
 }
-
 /// A symbol of the app's own, as its designer drew it for each weight.
 @MainActor private final class OwnSymbolItem: AnySymbolItem {
     var symbol: _AssetCatalog.Symbol
@@ -459,10 +527,10 @@ public struct Image: View, Equatable {
         super.init(node, style)
     }
     override var shown: AnyHashable { ObjectIdentifier(symbol) }
-    override var spokenName: String? { node.view.spokenName(in: node.environment) }
+    override var spokenName: String? { node.view.spokenName(in: node.surroundings) }
     private var drawing: _AssetCatalog.Symbol.Drawing? { found?.drawing }
     private var found: (drawing: _AssetCatalog.Symbol.Drawing, factor: CGFloat)? {
-        let scale: Character = switch node.environment.imageScale { case .small: "S"; case .medium: "M"; case .large: "L" }
+        let scale: Character = switch node.surroundings.imageScale { case .small: "S"; case .medium: "M"; case .large: "L" }
         return symbol.drawing(weight: weight.rawValue, scale: scale)
     }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
@@ -475,17 +543,18 @@ public struct Image: View, Equatable {
         // Its designer has said where the letters beside it stand.
         return dimensions.height * -drawing.top / (drawing.bottom - drawing.top)
     }
-    override func draw(_ pose: SymbolPose?, _ frame: CGRect, _ pass: inout RenderPass) {
-        guard let drawing, drawing.width > 0, drawing.bottom > drawing.top else { return }
-        let unit = min(frame.width / drawing.width, frame.height / (drawing.bottom - drawing.top))
-        let grid = CGRect(x: frame.midX - drawing.width / 2 * unit - frame.minX, y: frame.height / 2 - (drawing.top + drawing.bottom) / 2 * unit, width: 24 * unit, height: 24 * unit)
-        let layers = SymbolLayers(drawing.layers.map { layer in layer.color.flatMap { Color(ofSymbol: $0) } }, style, node.environment)
+    override func layers(_ lights: SymbolMotion.Lights?, _ size: CGSize) -> [SymbolLayer] {
+        guard let drawing, drawing.width > 0, drawing.bottom > drawing.top else { return [] }
+        let unit = min(size.width / drawing.width, size.height / (drawing.bottom - drawing.top))
+        let grid = CGRect(x: size.width / 2 - drawing.width / 2 * unit, y: size.height / 2 - (drawing.top + drawing.bottom) / 2 * unit, width: 24 * unit, height: 24 * unit)
+        let layers = SymbolLayers(drawing.layers.map { layer in layer.color.flatMap { Color(ofSymbol: $0) } }, style, node.surroundings)
         guard layers.areApart, drawing.layers.count > 1 else {
             // Of one color it is one shape: where its parts lie over each other it is not twice as strong.
-            return paint("icon", SymbolDrawing.path(drawing.layers.map(\.path).joined(separator: " "), in: grid), layers[0], pose, isFilled: true, isEvenOdd: false, frame, &pass)
+            let outline = drawing.layers.map(\.path).joined(separator: " ")
+            return [SymbolLayer(name: outline, figures: [.init(purpose: "icon", path: SymbolDrawing.path(outline, in: grid), style: layers[0], isFilled: true, isEvenOdd: false)])]
         }
-        for (index, layer) in drawing.layers.enumerated() {
-            paint("layer \(index)", SymbolDrawing.path(layer.path, in: grid), layers[layers.mode == .multicolor ? index : layer.level ?? 0], pose, isFilled: true, isEvenOdd: false, frame, &pass)
+        return drawing.layers.enumerated().map { index, layer in
+            SymbolLayer(name: layer.path, figures: [.init(purpose: "layer \(index)", path: SymbolDrawing.path(layer.path, in: grid), style: layers[layers.mode == .multicolor ? index : layer.level ?? 0], isFilled: true, isEvenOdd: false)])
         }
     }
 }
@@ -498,14 +567,14 @@ public struct Image: View, Equatable {
         super.init(node, style)
     }
     override var shown: AnyHashable { symbol }
-    override var spokenName: String? { SymbolNames.name(of: name, in: node.environment.locale) }
+    override var spokenName: String? { SymbolNames.name(of: name, in: node.surroundings.locale) }
     /// The size of the font, as the scale of the image has it.
     private var em: CGFloat {
-        let scale: CGFloat = switch node.environment.imageScale { case .small: 0.8; case .medium: 1; case .large: 1.28 }
+        let scale: CGFloat = switch node.surroundings.imageScale { case .small: 0.8; case .medium: 1; case .large: 1.28 }
         return fontSize * scale
     }
     private var symbol: SymbolDrawing? {
-        guard let symbol = SymbolDrawing(systemName: name)?.with(node.environment.symbolVariants), SymbolDrawing.outline(of: symbol.icon) != nil else { return nil }
+        guard let symbol = SymbolDrawing(systemName: name)?.with(node.surroundings.symbolVariants), SymbolDrawing.outline(of: symbol.icon) != nil else { return nil }
         return symbol
     }
     /// The width of the lines, of an em.
@@ -530,51 +599,98 @@ public struct Image: View, Equatable {
         }
         return metrics.ink.width > 0 && metrics.ink.height > 0
     }
-    override func draw(_ pose: SymbolPose?, _ frame: CGRect, _ pass: inout RenderPass) {
-        guard let symbol, let outline = SymbolDrawing.outline(of: symbol.icon) else { return }
+    /// Whether what shows a value is moved layer by layer, or lit.
+    private var isMoved: Bool { node.surroundings.symbolMotion != nil || node.surroundings.contentTransition.isOfSymbols }
+    override func layers(_ lights: SymbolMotion.Lights?, _ size: CGSize) -> [SymbolLayer] {
+        guard let symbol, let outline = SymbolDrawing.outline(of: symbol.icon) else { return [] }
         let metrics = metrics, (ink, room, box) = (metrics.ink, metrics.room, metrics.box), bearing = SymbolDrawing.Metrics.bearing
         // Where an em is drawn as so many points, the drawing is as large as the frame lets it.
-        let em = min(frame.width / (ink.width + 2 * bearing), frame.height / (ink.height + room.above + room.below)), unit = em / SymbolDrawing.em, line = line * em
-        let grid = CGRect(x: frame.width / 2 - box.midX * unit, y: frame.height / 2 + (room.above - room.below) / 2 * em - box.midY * unit, width: 24 * unit, height: 24 * unit)
-        let layers = SymbolLayers(symbol, style, node.environment)
-        func shape(_ purpose: String, _ path: Path, isStroked: Bool = true, isFilled: Bool = false, layer: Int = 0, weight: CGFloat = 1) {
-            paint(purpose, path, layers[layer], pose, line: isStroked ? line * weight : nil, isFilled: isFilled, frame, &pass)
+        let em = min(size.width / (ink.width + 2 * bearing), size.height / (ink.height + room.above + room.below)), unit = em / SymbolDrawing.em, line = line * em
+        let grid = CGRect(x: size.width / 2 - box.midX * unit, y: size.height / 2 + (room.above - room.below) / 2 * em - box.midY * unit, width: 24 * unit, height: 24 * unit)
+        let layers = SymbolLayers(symbol, style, node.surroundings)
+        func figure(_ purpose: String, _ path: Path, isStroked: Bool = true, isFilled: Bool = false, layer: Int = 0, weight: CGFloat = 1) -> SymbolLayer.Figure {
+            .init(purpose: purpose, path: path, style: layers[layer], line: isStroked ? line * weight : nil, isFilled: isFilled)
+        }
+        // What shows a value is drawn piece by piece where it does, or is moved so.
+        let series = lights != nil || style.value != nil || isMoved ? symbol.series : nil
+        let isDrawn = lights == nil && (style.variableValue ?? node.surroundings.symbolVariableValueMode ?? .color) == .draw
+        /// How much is on of a piece, and how it is drawn: its inside, or its lines.
+        func share(_ index: Int) -> CGFloat {
+            if let lights { return lights.layers.contains(index) ? 1 : 0 }
+            let part = CGFloat(style.value ?? 1) * CGFloat(series!.steps.count) - CGFloat(index)
+            return isDrawn && !series!.steps[index].isFilled ? min(max(part, 0), 1) : part > 0 ? 1 : 0
+        }
+        func stroke(_ path: Path, _ share: CGFloat = 1) -> Path { path.outline(ofLines: line * share) }
+        /// The pieces, each in a layer of its own. In a body that is all of one color they are holes, and those that are off are filled a little again.
+        func pieces(in grid: CGRect, areHoles: Bool, weight: CGFloat = 1) -> [SymbolLayer] {
+            guard let series else { return [] }
+            return series.steps.enumerated().map { index, step in
+                let path = SymbolDrawing.path(step.outline, in: grid), share = share(index)
+                var figures: [SymbolLayer.Figure] = []
+                if share < 1, lights?.hidesOthers != true {
+                    if areHoles { figures.append(figure("off\(index)", step.isFilled ? path : stroke(path, weight), isStroked: false, isFilled: true, layer: SymbolLayers.off)) }
+                    else { figures.append(figure("off\(index)", path, isStroked: !step.isInside || !step.isFilled, isFilled: step.isFilled, layer: SymbolLayers.off, weight: weight)) }
+                }
+                if share > 0, !areHoles { figures.append(figure("step\(index)", share < 1 ? path.trimmedPath(from: 0, to: share) : path, isStroked: !step.isInside || !step.isFilled, isFilled: step.isFilled, weight: weight)) }
+                return SymbolLayer(name: "\(symbol.icon) \(index)", showsValue: true, figures: figures)
+            }
+        }
+        /// The holes that the pieces are in a body. One that is not to be seen at all is none.
+        func holes(in grid: CGRect, _ weight: CGFloat) -> Path {
+            var all = Path()
+            for (index, step) in (series?.steps ?? []).enumerated() where share(index) > 0 || lights?.hidesOthers != true {
+                let path = SymbolDrawing.path(step.outline, in: grid)
+                all.addPath(step.isFilled ? path : stroke(path, weight))
+            }
+            return all
         }
         /// What is left out is a hole, through which all that is behind is seen; or it is drawn over the body in a color of its own.
-        func fill(_ body: Path, without cut: Path = Path(), and marks: Path = Path(), _ share: CGFloat = 1) {
-            guard !cut.isEmpty || !marks.isEmpty else { return shape("icon", body, isFilled: true) }
+        func filled(_ name: String, on ground: String, _ body: Path, without cut: Path = Path(), and marks: Path = Path(), _ share: CGFloat = 1) -> [SymbolLayer] {
+            guard !cut.isEmpty || !marks.isEmpty else { return [SymbolLayer(name: name, figures: [figure("icon", body, isFilled: true)])] }
             var over = cut
-            over.addPath(marks.outline(ofLines: line * share))
+            over.addPath(stroke(marks, share))
             if layers.areApart {
-                shape("icon", body, isFilled: true, layer: 1)
-                return shape("sign", over, isStroked: false, isFilled: true)
+                return [SymbolLayer(role: .ground, name: ground, figures: [figure("icon", body, isFilled: true, layer: 1)]),
+                        SymbolLayer(name: name, figures: [figure("sign", over, isStroked: false, isFilled: true)])]
             }
             var whole = body
             whole.addPath(over)
-            shape("icon", whole, isStroked: false, isFilled: true)
-            shape("edge", body)
+            return [SymbolLayer(name: name, figures: [figure("icon", whole, isStroked: false, isFilled: true), figure("edge", body)])]
         }
-        guard let plate = symbol.plate else {
-            if let value = pose?.value ?? style.value, let steps = symbol.steps {
-                let mode = style.variableValue ?? node.environment.symbolVariableValueMode ?? .color
-                for (index, step) in steps.enumerated() {
-                    let path = SymbolDrawing.path(step, in: grid), part = CGFloat(value) * CGFloat(steps.count) - CGFloat(index), isOn = mode == .draw ? part >= 1 : part > 0
-                    if !isOn { shape("off\(index)", path, layer: SymbolLayers.off) }
-                    if isOn || mode == .draw && part > 0 { shape("step\(index)", isOn ? path : path.trimmedPath(from: 0, to: part)) }
-                }
-            } else if symbol.isFilled {
-                let parts = SymbolDrawing.parts(of: symbol.icon, outline)
-                fill(SymbolDrawing.path(parts.filled, in: grid), without: SymbolDrawing.path(parts.cut, in: grid), and: SymbolDrawing.path(parts.onTop, in: grid), parts.share)
-                if !parts.lines.isEmpty { shape("lines", SymbolDrawing.path(parts.lines, in: grid), weight: parts.weight) }
-            } else { shape("icon", SymbolDrawing.path(outline, in: grid), layer: symbol.isSlashed ? 1 : 0) }
-            if symbol.isSlashed { shape("slash", SymbolDrawing.path("M4 4 L20 20", in: grid)) }
-            return
+        if let plate = symbol.plate {
+            let inner = grid.insetBy(dx: grid.width * (1 - SymbolDrawing.shareOfPlate) / 2, dy: grid.height * (1 - SymbolDrawing.shareOfPlate) / 2)
+            let onPlate = SymbolDrawing.path(series?.rest.lines ?? outline, in: inner), shapeOfPlate = SymbolDrawing.path(SymbolDrawing.outline(of: plate), in: grid)
+            if symbol.isFilled {
+                let areHoles = !layers.areApart
+                let name = series == nil ? "\(symbol.icon) in \(plate)" : "\(plate) of \(symbol.icon)"
+                return filled(name, on: "full \(plate)", shapeOfPlate, without: areHoles ? holes(in: inner, 1) : Path(), and: onPlate) + pieces(in: inner, areHoles: areHoles)
+            }
+            let sign = onPlate.isEmpty ? [] : [SymbolLayer(name: "\(symbol.icon) on it", figures: [figure("icon", onPlate)])]
+            return [SymbolLayer(role: .ground, name: "\(plate)", figures: [figure("plate", shapeOfPlate, layer: 1)])] + sign + pieces(in: inner, areHoles: false)
         }
-        let onPlate = SymbolDrawing.path(outline, in: grid.insetBy(dx: grid.width * (1 - SymbolDrawing.shareOfPlate) / 2, dy: grid.height * (1 - SymbolDrawing.shareOfPlate) / 2))
-        let shapeOfPlate = SymbolDrawing.path(SymbolDrawing.outline(of: plate), in: grid)
-        guard !symbol.isFilled else { return fill(shapeOfPlate, and: onPlate) }
-        shape("plate", shapeOfPlate, layer: 1)
-        shape("icon", onPlate)
+        var drawn: [SymbolLayer] = []
+        if symbol.isFilled {
+            let parts = series?.rest ?? SymbolDrawing.parts(of: symbol.icon, outline), isInside = series?.steps.first?.isInside == true, areHoles = isInside && !layers.areApart
+            let body = SymbolDrawing.path(parts.filled, in: grid)
+            var cut = SymbolDrawing.path(parts.cut, in: grid)
+            if areHoles { cut.addPath(holes(in: grid, parts.share)) }
+            if !body.isEmpty {
+                // What the pieces lie on is another color than they, also where nothing else lies on it.
+                if isInside, layers.areApart, cut.isEmpty, parts.onTop.isEmpty { drawn = [SymbolLayer(role: .ground, name: "body of " + symbol.icon, figures: [figure("icon", body, isFilled: true, layer: 1)])] }
+                else { drawn = filled("full " + symbol.icon, on: "body of " + symbol.icon, body, without: cut, and: SymbolDrawing.path(parts.onTop, in: grid), parts.share) }
+            }
+            if !parts.lines.isEmpty {
+                let lines = figure("lines", SymbolDrawing.path(parts.lines, in: grid), weight: parts.weight)
+                if drawn.isEmpty { drawn = [SymbolLayer(name: "full " + symbol.icon, figures: [lines])] } else { drawn[drawn.count - 1].figures.append(lines) }
+            }
+            drawn += pieces(in: grid, areHoles: areHoles, weight: isInside ? parts.share : parts.weight)
+        } else {
+            let rest = series?.rest.lines ?? outline
+            if !rest.isEmpty { drawn = [SymbolLayer(name: symbol.icon, figures: [figure("icon", SymbolDrawing.path(rest, in: grid), layer: symbol.isSlashed ? 1 : 0)])] }
+            drawn += pieces(in: grid, areHoles: false)
+        }
+        if symbol.isSlashed { drawn.append(SymbolLayer(role: .stroke, name: "slash", figures: [figure("slash", SymbolDrawing.path("M4 4 L20 20", in: grid))])) }
+        return drawn
     }
 }
 
@@ -583,11 +699,13 @@ public struct SymbolVariants: Hashable, Sendable {
     var isFilled = false, isSlashed = false
     var plate: SymbolDrawing.Plate?
     public static let none = SymbolVariants(), fill = SymbolVariants(isFilled: true), slash = SymbolVariants(isSlashed: true)
-    public static let circle = SymbolVariants(plate: .circle), square = SymbolVariants(plate: .square)
+    public static let circle = SymbolVariants(plate: .circle), square = SymbolVariants(plate: .square), rectangle = SymbolVariants(plate: .rectangle)
     public var fill: SymbolVariants { joined(with: .fill) }
     public var slash: SymbolVariants { joined(with: .slash) }
     public var circle: SymbolVariants { joined(with: .circle) }
     public var square: SymbolVariants { joined(with: .square) }
+    public var rectangle: SymbolVariants { joined(with: .rectangle) }
+    public func contains(_ other: SymbolVariants) -> Bool { joined(with: other) == self }
     func joined(with other: SymbolVariants) -> SymbolVariants {
         SymbolVariants(isFilled: isFilled || other.isFilled, isSlashed: isSlashed || other.isSlashed, plate: other.plate ?? plate)
     }

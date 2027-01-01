@@ -1,4 +1,5 @@
 import 'jasmine/src/jasmine';
+import { resolveValdiGradientAngles } from '../src/attributes/AttributeApplierHelpers';
 import { parseCssFunction } from '../src/utils/cssFunction';
 
 describe('cssFunction', () => {
@@ -15,5 +16,11 @@ describe('cssFunction', () => {
     expect(parseCssFunction('rgba(1, 2, 3')).toBeUndefined();
     expect(parseCssFunction('rgba(1, 2, 3))')).toBeUndefined();
     expect(parseCssFunction('not a function')).toBeUndefined();
+  });
+
+  it('turns the angle of a gradient into that of CSS and keeps its color space', () => {
+    expect(resolveValdiGradientAngles('linear-gradient(0deg, red, blue)')).toBe('linear-gradient(180deg, red, blue)');
+    expect(resolveValdiGradientAngles('linear-gradient(45deg in oklab, red, blue)')).toBe('linear-gradient(225deg in oklab, red, blue)');
+    expect(resolveValdiGradientAngles('linear-gradient(in oklab, red, blue)')).toBe('linear-gradient(in oklab, red, blue)');
   });
 });

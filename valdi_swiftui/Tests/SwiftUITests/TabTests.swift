@@ -134,4 +134,18 @@ import Testing
         screen.send("onTap", toNamed: "取消")
         #expect(screen.texts.contains("one"))
     }
+    /// Only a text may be none, so that `nil` can mean nothing else.
+    @Test func aBadgeIsWhatItIsGivenAs() {
+        let key: LocalizedStringKey = "key", resource: LocalizedStringResource = "resource", words = "words".prefix(3)
+        let screen = Screen(CGSize(width: 390, height: 844)) {
+            TabView {
+                Tab("a", systemImage: "star") { Text("1") }.badge(nil)
+                Tab("b", systemImage: "star") { Text("2") }.badge(key)
+                Tab("c", systemImage: "star") { Text("3") }.badge(resource)
+                Tab("d", systemImage: "star") { Text("4") }.badge(words)
+                Tab("e", systemImage: "star") { Text("5") }.badge(Text(verbatim: "text"))
+            }
+        }
+        #expect(["key", "resource", "wor", "text"].allSatisfy(screen.texts.contains))
+    }
 }

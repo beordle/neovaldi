@@ -49,6 +49,7 @@ final class Shader: @unchecked Sendable {
       inverseViewTransform: mat4x4<f32>,
       ambient: vec4<f32>,
       lights: array<Light, 4>,
+      projectionTransform: mat4x4<f32>,
     }
     struct Draw {
       model: mat4x4<f32>,
@@ -131,7 +132,8 @@ final class Shader: @unchecked Sendable {
       var _surface: Surface;
       _surface.position = in.eye;
       _surface.normal = normalize(in.normal) * select(-1.0, 1.0, is_front);
-      _surface.view = normalize(-in.eye);
+      // Without perspective, all of it is seen from the same side.
+      _surface.view = select(normalize(-in.eye), vec3<f32>(0.0, 0.0, 1.0), scn_frame.projectionTransform[3][3] == 1.0);
       _surface.diffuse = u_draw.diffuse * in.color * mix(vec4<f32>(1.0), sampled, u_draw.kind.y);
       _surface.emission = u_draw.emission;
       _surface.specular = u_draw.specular;

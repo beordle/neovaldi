@@ -339,6 +339,65 @@ TEST(AttributeProcessor, canParseConicGradient) {
     ASSERT_FALSE(preprocessGradient(Value(STRING_LITERAL("conic-gradient(from, blue, red)"))).success());
 }
 
+TEST(AttributeProcessor, canParseColorSpaceInGradients) {
+    // The color space is the sixth value: only a gradient that names another than sRGB has it.
+    const auto parsed = [](std::string_view text) {
+        auto result = preprocessGradient(Value(StringCache::getGlobal().makeString(text)));
+        EXPECT_TRUE(result) << text << ": " << result.description();
+        return result ? result.value().getArrayRef() : ValueArray::make(0);
+    };
+    const auto colorSpaceOf = [&](std::string_view text) {
+        auto gradient = parsed(text);
+        return gradient->size() > 5 ? (*gradient)[5].toInt() : 0;
+    };
+
+    ASSERT_EQ(1, colorSpaceOf("linear-gradient(in oklab, red, blue)"));
+    ASSERT_EQ(1, colorSpaceOf("linear-gradient(45deg in oklab, red 0, blue 1)"));
+    ASSERT_EQ(1, colorSpaceOf("linear-gradient(in oklab 45deg, red, blue)"));
+    ASSERT_EQ(1, colorSpaceOf("radial-gradient(in oklab, red, blue)"));
+    ASSERT_EQ(1, colorSpaceOf("conic-gradient(from 90deg in oklab, red, blue)"));
+    ASSERT_EQ(2, colorSpaceOf("linear-gradient(in srgb-linear, red, blue)"));
+
+    auto linear = parsed("linear-gradient(45deg in oklab, red, blue)");
+    ASSERT_EQ(1, (*linear)[2].toInt());
+    ASSERT_TRUE((*linear)[4].isNullOrUndefined());
+    ASSERT_EQ(static_cast<size_t>(2), (*linear)[0].getArray()->size());
+
+    // As it is without: other platforms read the first four.
+    ASSERT_EQ(makeGradientValue({STRING_LITERAL("red"), STRING_LITERAL("blue")}, {}, 0, false),
+              Value(parsed("linear-gradient(in srgb, red, blue)")));
+
+    // Colors that begin with the same letters.
+    ASSERT_EQ(makeGradientValue({STRING_LITERAL("indigo"), STRING_LITERAL("red")}, {}, 0, false),
+              Value(parsed("linear-gradient(indigo, red)")));
+
+    ASSERT_FALSE(preprocessGradient(Value(STRING_LITERAL("linear-gradient(in cielab, red, blue)"))));
+    ASSERT_FALSE(preprocessGradient(Value(STRING_LITERAL("linear-gradient(in oklab red, blue)"))));
+
+    // From right to left it still has it, and runs the other way.
+    auto flipped = postprocessGradient(
+        true, *makeTestColorPalette(), Value(parsed("linear-gradient(45deg in oklab, primary, secondary)")));
+    ASSERT_TRUE(flipped) << flipped.description();
+    ASSERT_EQ(7, (*flipped.value().getArray())[2].toInt());
+    ASSERT_EQ(1, (*flipped.value().getArray())[5].toInt());
+}
+
+TEST(AttributeProcessor, canParseEllipticalConicGradient) {
+    auto result = preprocessGradient(Value(STRING_LITERAL("conic-gradient(ellipse from 90deg in oklab, blue, red)")));
+    ASSERT_TRUE(result) << result.description();
+    const auto* gradient = result.value().getArray();
+    ASSERT_EQ(static_cast<size_t>(7), gradient->size());
+    ASSERT_NEAR(0.0, (*gradient)[4].toDouble(), 1e-6);
+    ASSERT_EQ(1, (*gradient)[5].toInt());
+    ASSERT_TRUE((*gradient)[6].toBool());
+
+    result = preprocessGradient(Value(STRING_LITERAL("conic-gradient(ellipse, blue, red)")));
+    ASSERT_TRUE(result) << result.description();
+    gradient = result.value().getArray();
+    ASSERT_NEAR(-M_PI_2, (*gradient)[4].toDouble(), 1e-6);
+    ASSERT_TRUE((*gradient)[6].toBool());
+}
+
 TEST(AttributeProcessor, failsWhenRadialGradientWithLocationsIsNotBalanced) {
     auto result = preprocessGradient(Value(STRING_LITERAL("radial-gradient(blue 0, white 0.25, red)")));
 

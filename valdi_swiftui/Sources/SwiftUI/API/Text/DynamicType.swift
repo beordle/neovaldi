@@ -6,7 +6,19 @@ public enum DynamicTypeSize: Comparable, CaseIterable, Hashable, Sendable {
     public var isAccessibilitySize: Bool { self >= .accessibility1 }
 }
 private enum DynamicTypeSizeKey: EnvironmentKey { static let defaultValue = DynamicTypeSize.large }
-extension EnvironmentValues { public var dynamicTypeSize: DynamicTypeSize { get { self[DynamicTypeSizeKey.self] } set { self[DynamicTypeSizeKey.self] = newValue } } }
+private enum LargeContentKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    public var dynamicTypeSize: DynamicTypeSize {
+        get { self[DynamicTypeSizeKey.self] }
+        set {
+            self[DynamicTypeSizeKey.self] = newValue
+            if newValue.isAccessibilitySize { self[LargeContentKey.self] = true }
+        }
+    }
+    /// Whether what stays small is shown large under a long touch: for who has text shown at one of the sizes for accessibility, also
+    /// in a part of the app that keeps to a smaller one.
+    public var accessibilityLargeContentViewerEnabled: Bool { self[LargeContentKey.self] }
+}
 
 /// The same as older code calls it. The sizes are in the same order, so the two stand for one another.
 public enum ContentSizeCategory: Hashable, CaseIterable, Sendable {

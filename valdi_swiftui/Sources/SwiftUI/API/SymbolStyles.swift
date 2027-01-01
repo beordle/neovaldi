@@ -42,7 +42,7 @@ extension Image {
     nonisolated public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> Image { var image = self; image.symbolStyle.rendering = mode; return image }
     nonisolated public func symbolVariableValueMode(_ mode: SymbolVariableValueMode?) -> Image { var image = self; image.symbolStyle.variableValue = mode; return image }
     nonisolated public func symbolColorRenderingMode(_ mode: SymbolColorRenderingMode?) -> Image { var image = self; image.symbolStyle.color = mode; return image }
-    /// Symbols that show waves show as many of them as the value says; others are drawn whole.
+    /// Symbols of waves, bars, dots or rays show as many of them as the value says; others are drawn whole.
     nonisolated public init(systemName: String, variableValue: Double?) {
         self.init(systemName: systemName)
         symbolStyle.value = variableValue
@@ -96,20 +96,103 @@ struct SymbolLayers {
         }
     }
 }
-extension SymbolDrawing {
-    /// The parts of a symbol that can show a value, from the first that is on to the last.
-    var steps: [String]? {
-        guard ["wifi", "waveform", "antenna"].contains(icon), !isFilled, plate == nil, !isSlashed, let outline = iconOutlines[icon] else { return nil }
-        let grid = CGRect(x: 0, y: 0, width: 24, height: 24)
-        var parts: [String] = []
-        for token in outline.split(separator: " ") {
-            if "MOR".contains(token.first!) || parts.isEmpty { parts.append(String(token)) } else { parts[parts.count - 1] += " " + token }
+/// The parts of a symbol that show a value one after another, and what is always drawn of it.
+///
+/// The name of a symbol says that it has them, and the drawing which they are: its waves, bars, dots or rays are the pieces of it that are made alike.
+/// So each symbol of such a name has them, whatever else there is of it.
+struct SymbolSeries {
+    /// Pieces that are lit together, from the first that is on to the last. `isInside` is one that is seen in a body, which is left out there.
+    struct Step: Equatable { var outline: String, isFilled = false, isInside = false }
+    var steps: [Step]
+    /// What is always drawn.
+    var rest: SymbolDrawing.Parts
+
+    private enum Kind { case waves, bars, dots, rays }
+    private static let words: [String: Kind] = ["wave": .waves, "waves": .waves, "radiowaves": .waves, "wifi": .waves, "rainbow": .waves,
+                                                "bar": .bars, "bars": .bars, "cellularbars": .bars, "waveform": .bars, "ellipsis": .dots, "rays": .rays]
+    private static let kinds: [String: Kind] = SymbolDrawing.icons.reduce(into: [:]) { kinds, entry in
+        for word in entry.key.split(separator: ".") { if let kind = words[String(word)] { kinds[entry.value] = kind } }
+    }
+    private static let grid = CGRect(x: 0, y: 0, width: 24, height: 24)
+
+    init?(_ symbol: SymbolDrawing) {
+        // What is struck out shows nothing.
+        guard !symbol.isSlashed, let kind = Self.kinds[symbol.icon], let outline = SymbolDrawing.outline(of: symbol.icon) else { return nil }
+        guard symbol.isFilled, symbol.plate == nil else {
+            guard let (steps, rest) = Self.split(outline, kind) else { return nil }
+            (self.steps, self.rest) = (steps.map { Step(outline: $0) }, .init(lines: rest))
+            if kind == .waves { takeSource() }
+            return
         }
-        // Waves go outwards, and those of a sound to the right.
-        func order(_ part: String) -> CGFloat { let box = Self.path(part, in: grid).boundingRect; return icon == "waveform" ? box.midX : max(abs(box.maxX - 12), abs(box.minX - 12)) }
-        return parts.sorted { order($0) < order($1) }.reduce(into: []) { steps, part in
-            // What is as far out on the other side is the same wave.
-            if icon == "antenna", let last = steps.last, abs(order(last) - order(part)) < 0.2 { steps[steps.count - 1] += " " + part } else { steps.append(part) }
+        rest = SymbolDrawing.parts(of: symbol.icon, outline)
+        for (place, isFilled, isInside) in Self.places {
+            guard let (steps, other) = Self.split(rest[keyPath: place], kind) else { continue }
+            rest[keyPath: place] = other
+            self.steps = steps.map { Step(outline: $0, isFilled: isFilled, isInside: isInside) }
+            if kind == .waves { takeSource() }
+            return
+        }
+        return nil
+    }
+    /// A dot that is all there is besides the waves is where they come from: the first of them.
+    private mutating func takeSource() {
+        for (place, isFilled, isInside) in Self.places where rest[keyPath: place].hasPrefix("O") {
+            let dot = rest[keyPath: place].trimmingCharacters(in: .whitespaces)
+            guard SymbolDrawing.pieces(dot).count == 1, SymbolDrawing.path(dot, in: Self.grid).boundingRect.width < 4 else { continue }
+            var others = rest
+            others[keyPath: place] = ""
+            guard Self.places.allSatisfy({ others[keyPath: $0.0].allSatisfy(\.isWhitespace) }) else { return }
+            steps.insert(Step(outline: dot, isFilled: isFilled, isInside: isInside), at: 0)
+            rest = others
         }
     }
+    /// Where a drawing has its pieces, and how those are drawn.
+    private static var places: [(WritableKeyPath<SymbolDrawing.Parts, String>, isFilled: Bool, isInside: Bool)] { [(\.lines, false, false), (\.filled, true, false), (\.onTop, false, true), (\.cut, true, true)] }
+    /// The pieces of an outline that are made alike as this kind is, in their order, and the others.
+    private static func split(_ outline: String, _ kind: Kind) -> (steps: [String], rest: String)? {
+        struct Piece { let outline: String, made: String, box: CGRect }
+        let all = SymbolDrawing.pieces(outline).map { Piece(outline: $0, made: $0.filter(\.isLetter), box: SymbolDrawing.path($0, in: grid).boundingRect) }
+        let bodies = all.filter { $0.made.hasSuffix("Z") }.map { SymbolDrawing.path($0.outline, in: grid) }
+        func isOne(_ piece: Piece) -> Bool {
+            switch kind {
+            case .waves: piece.made.hasPrefix("M") && !piece.made.hasSuffix("Z") && piece.made.contains { "QC".contains($0) }
+            case .bars: piece.made == "R" || piece.made == "ML"
+            case .dots: piece.made == "O"
+            // They go out from what they are around: a line in that is none.
+            case .rays: piece.made == "ML" && !bodies.contains { $0.contains(CGPoint(x: piece.box.midX, y: piece.box.midY)) }
+            }
+        }
+        let alike = Dictionary(grouping: all.filter(isOne), by: \.made).values.max { ($0.count, $0[0].made) < ($1.count, $1[0].made) } ?? []
+        // One wave is a wave. A single bar, dot or line may be anything.
+        guard alike.count >= (kind == .waves ? 1 : 3) else { return nil }
+        var steps: [[Piece]]
+        switch kind {
+        case .waves:
+            // They are the larger the farther they have come; those as large at the same height are one, to either side.
+            steps = []
+            for piece in alike.sorted(by: { ($0.box.width + $0.box.height, $0.box.minY) < ($1.box.width + $1.box.height, $1.box.minY) }) {
+                if let last = steps.last?.last, abs(last.box.width - piece.box.width) + abs(last.box.height - piece.box.height) + abs(last.box.midY - piece.box.midY) < 0.4 { steps[steps.count - 1].append(piece) } else { steps.append([piece]) }
+            }
+        case .bars, .dots:
+            // In a row as one reads it, or from the top.
+            let middles = alike.map(\.box.midX), isRow = middles.max()! - middles.min()! > alike.map(\.box.midY).max()! - alike.map(\.box.midY).min()!
+            steps = alike.sorted { isRow ? $0.box.midX < $1.box.midX : $0.box.midY < $1.box.midY }.map { [$0] }
+        case .rays:
+            // Around their middle, from the top as a clock runs.
+            let whole = alike.reduce(CGRect.null) { $0.union($1.box) }
+            func turn(_ piece: Piece) -> CGFloat { let turn = atan2(piece.box.midX - whole.midX, whole.midY - piece.box.midY); return turn < -0.05 ? turn + 2 * .pi : turn }
+            steps = alike.sorted { turn($0) < turn($1) }.map { [$0] }
+        }
+        // What is drawn in the middle of one belongs to it, such as a dot within a dot.
+        var rest = all.filter { piece in !alike.contains { $0.outline == piece.outline } }
+        if kind == .dots {
+            for index in steps.indices {
+                let box = steps[index][0].box, inside = rest.filter { abs($0.box.midX - box.midX) + abs($0.box.midY - box.midY) < 0.2 }
+                steps[index] += inside
+                rest.removeAll { piece in inside.contains { $0.outline == piece.outline } }
+            }
+        }
+        return (steps.map { $0.map(\.outline).joined(separator: " ") }, rest.map(\.outline).joined(separator: " "))
+    }
 }
+extension SymbolDrawing { var series: SymbolSeries? { SymbolSeries(self) } }

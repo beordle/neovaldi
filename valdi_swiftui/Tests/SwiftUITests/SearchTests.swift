@@ -24,10 +24,11 @@ import Testing
         }
     }
     @Test func aFieldStandsAtTheEndOfAPhone() {
-        #expect(field(Screen(Self.phone) { Names() }).place.minY > 740)
-        let drawer = field(Screen(Self.phone) { Names(place: .navigationBarDrawer(displayMode: .always)) }).place
+        func place(_ screen: Screen) -> CGRect { field(screen).place }
+        #expect(place(Screen(Self.phone) { Names() }).minY > 740)
+        let drawer = place(Screen(Self.phone) { Names(place: .navigationBarDrawer(displayMode: .always)) })
         #expect(drawer.minY > 50 && drawer.minY < 170)
-        #expect(field(Screen(CGSize(width: 1000, height: 800)) { Names() }).place.minX > 600)
+        #expect(place(Screen(CGSize(width: 1000, height: 800)) { Names() }).minX > 600)
     }
     @Test func aFieldInAColumnIsThatOfItsBar() {
         struct Columns: View { @State var text = ""; @State var chosen: Int?
@@ -115,6 +116,50 @@ import Testing
         screen.send("onTap", to: "token red")
         #expect(screen.texts.contains("scope 2 "))
     }
+    /// Each of the ways to give a field tokens, with each kind of a prompt.
+    @Test func tokensOfEveryKind() {
+        struct Kind: Identifiable, Hashable { let id: String; var isOut = false }
+        struct Page: View {
+            let way: Int
+            @State var text = ""; @State var shown = true; @State var tokens = [Kind(id: "red")]; @State var suggested = [Kind(id: "red"), Kind(id: "blue")]
+            private var key: LocalizedStringKey { "key" }
+            private var resource: LocalizedStringResource { "resource" }
+            private var word: String { "word" }
+            @ViewBuilder func dress(_ page: some View) -> some View {
+                switch way {
+                case 0: page.searchable(text: $text, tokens: $tokens, prompt: resource) { Text(verbatim: "token \($0.id)") }
+                case 1: page.searchable(text: $text, tokens: $tokens, isPresented: $shown, prompt: word) { Text(verbatim: "token \($0.id)") }
+                case 2: page.searchable(text: $text, tokens: $tokens, suggestedTokens: $suggested, isPresented: $shown, prompt: word) { Text(verbatim: "token \($0.id)") }
+                case 3: page.searchable(text: $text, tokens: $tokens, suggestedTokens: $suggested, isPresented: $shown, prompt: key) { Text(verbatim: "token \($0.id)") }
+                case 4: page.searchable(text: $text, editableTokens: $tokens, prompt: word) { token in Menu("token \(token.wrappedValue.id) \(token.wrappedValue.isOut)") { Toggle("out", isOn: token.isOut) } }
+                default: page.searchable(text: $text, editableTokens: $tokens, isPresented: $shown, prompt: resource) { token in Button("token \(token.wrappedValue.id) \(token.wrappedValue.isOut)") { token.isOut.wrappedValue.toggle() } }
+                }
+            }
+            var body: some View { NavigationStack { dress(Text(verbatim: "\(tokens.map { $0.id + ($0.isOut ? "!" : "") })")) } }
+        }
+        for (way, prompt) in ["resource", "word", "word", "key", "word", "resource"].enumerated() {
+            let screen = Screen(Self.phone) { Page(way: way) }
+            #expect(field(screen).attributes["placeholder"] as? String == prompt, "\(way)")
+            #expect(screen.texts.contains { $0.hasPrefix("token red") }, "\(way)")
+            if way == 2 || way == 3 {
+                screen.send("onTap", to: "token blue")
+                #expect(screen.texts.contains(#"["red", "blue"]"#))
+            }
+            if way == 5 {
+                screen.send("onTap", to: "token red false")
+                #expect(screen.texts.contains(#"["red!"]"#) && screen.texts.contains("token red true"))
+            }
+        }
+    }
+    @Test func whatIsSelectedInTheFieldIsTheApps() {
+        struct Page: View {
+            @State var text = "some words"; @State var selection: TextSelection?
+            var body: some View { NavigationStack { Button("all") { selection = TextSelection(range: text.startIndex..<text.endIndex) }.searchable(text: $text).searchSelection($selection) } }
+        }
+        let screen = Screen(Self.phone) { Page() }
+        screen.send("onTap", to: "all")
+        #expect(field(screen).attributes["selection"] as? [Double] == [0, 10])
+    }
     @Test func theAppDecidesWhetherItSearches() {
         struct Page: View {
             @State var text = ""; @FocusState var isFocused: Bool
@@ -147,6 +192,32 @@ import Testing
                 #expect(fields.count == 1, "\(place) \(title) tabs \(tabs) button \(button) scrolls \(scrolls) searches \(searches) \(width)")
                 #expect(screen.all.contains { ($0.attributes["value"] as? String) == "row" })
             } } } } } }
+        }
+    }
+    /// Where there is no letter before the caret, the key deletes the token there, whatever a tap on that does.
+    @Test func theKeyThatDeletesTakesTheLastToken() {
+        struct Word: Identifiable { let id: String }
+        struct Page: View {
+            let isEditable: Bool
+            @State var text = "x"; @State var tokens = ["a", "b"].map(Word.init)
+            var body: some View {
+                NavigationStack {
+                    let content = Text(verbatim: "tokens \(tokens.map(\.id))")
+                    if isEditable { content.searchable(text: $text, editableTokens: $tokens) { token in Button("token \(token.wrappedValue.id)") {} } } else { content.searchable(text: $text, tokens: $tokens) { Text($0.id) } }
+                }
+            }
+        }
+        for isEditable in [false, true] {
+            let screen = Screen(Self.phone) { Page(isEditable: isEditable) }
+            func press() -> Bool { defer { screen.session.update(); screen.settle() }; return screen.session.key("Backspace", characters: "", modifiers: [], phase: .down) }
+            screen.session.focus(on: field(screen).id)
+            screen.session.update()
+            // The letter goes first, which is the field's own doing.
+            #expect(!press() && screen.texts.contains(#"tokens ["a", "b"]"#))
+            screen.session.event(element: field(screen).id, name: "onChange", arguments: #"[{"text":"","selectionStart":0,"selectionEnd":0}]"#)
+            screen.session.update()
+            #expect(press() && screen.texts.contains(#"tokens ["a"]"#), "\(isEditable) \(screen.texts)")
+            #expect(press() && screen.texts.contains("tokens []") && !press())
         }
     }
 }

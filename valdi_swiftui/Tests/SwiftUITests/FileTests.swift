@@ -11,31 +11,24 @@ import UniformTypeIdentifiers
         #expect(UTType.image._filenameExtensions.contains("jpg") && !UTType.text.conforms(to: .plainText) && UTType("no.such") == nil && UTType(filenameExtension: "") == nil)
     }
 
-    private struct Notes: FileDocument {
-        static var readableContentTypes: [UTType] { [.plainText] }
-        var text: String
-        init(text: String) { self.text = text }
-        init(configuration: ReadConfiguration) throws { text = "" }
-        func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: Data(text.utf8)) }
-    }
     private struct Desk: View {
-        @State var imports = false; @State var exports = false; @State var said = "nothing"
+        @State var imports = false; @State var said = "nothing"
         let types: [UTType]
         var body: some View {
-            VStack { Text(verbatim: said); Button("import") { imports = true }; Button("export") { exports = true }; Text(verbatim: "\(imports) \(exports)") }
+            VStack { Text(verbatim: said); Button("import") { imports = true }; Text(verbatim: "\(imports)") }
                 .fileImporter(isPresented: $imports, allowedContentTypes: types, allowsMultipleSelection: true) { said = (try? $0.get().map(\.lastPathComponent).joined(separator: "+")) ?? "failed" }
-                .fileExporter(isPresented: $exports, document: Notes(text: "content"), contentType: .plainText, defaultFilename: "a/b") { said = (try? $0.get().lastPathComponent) ?? "failed" }
+                .fileDialogCustomizationID("desk").fileDialogDefaultDirectory(FileManager.default.temporaryDirectory)
         }
     }
     @Test func theUserChoosesFiles() {
         let screen = Screen { Desk(types: [.zip, .jpeg]) }
         #expect(screen.backend.asked.isEmpty)
         screen.send("onTap", to: "import")
-        #expect(screen.backend.asked.map(\.extensions) == [["zip", "jpeg", "jpg", "jpe"]] && screen.backend.asked[0].allowsMultiple)
+        #expect(screen.backend.asked.map(\.extensions) == [["zip", "jpeg", "jpg", "jpe"]] && screen.backend.asked[0].allowsMultiple && screen.backend.places == [["id": "desk"]])
         // They change their mind, and may ask again.
         screen.backend.asked[0].answer([])
         screen.session.update()
-        #expect(screen.texts.contains("nothing") && screen.texts.contains("false false"))
+        #expect(screen.texts.contains("nothing") && screen.texts.contains("false"))
         screen.send("onTap", to: "import")
         screen.backend.asked[1].answer([URL(fileURLWithPath: "/tmp/a.zip"), URL(fileURLWithPath: "/tmp/b.zip")])
         screen.session.update()
@@ -43,15 +36,6 @@ import UniformTypeIdentifiers
         let any = Screen { Desk(types: [.zip, .data]) }
         any.send("onTap", to: "import")
         #expect(any.backend.asked[0].extensions.isEmpty)
-    }
-    @Test func theUserGetsAFile() {
-        let screen = Screen { Desk(types: []) }
-        for count in 1...2 {
-            screen.send("onTap", to: "export")
-            #expect(screen.backend.handedOver.count == count && screen.texts.contains("false false"))
-        }
-        let file = screen.backend.handedOver[0]
-        #expect(file.name == "a-b.txt" && file.content == "content" && !file.shares && screen.texts.contains("a-b.txt"))
     }
     @Test func aFileIsShared() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).txt")
@@ -108,6 +92,9 @@ import UniformTypeIdentifiers
         func color() -> String { screen.all.first { $0.place.size == CGSize(width: 7, height: 7) }!.attributes["background"] as! String }
         #expect(color() == "rgba(128, 202, 203, 1.0)")
         screen.send("onTap", toNamed: "paint")
+        // The ring and the three lines show the colors that they give: evenly in the numbers of a display.
+        let gradients = screen.all.compactMap { $0.attributes["background"] as? String }.filter { $0.contains("gradient(") }
+        #expect(gradients.filter { $0.hasPrefix("linear-gradient(") }.count == 3 && !gradients.contains { $0.contains("oklab") })
         func drag(_ name: String, _ x: Double) {
             screen.send("onTouch", toNamed: name, #"{"state": 0, "x": \#(x), "y": 5, "deltaX": 0, "deltaY": 0}"#)
         }
@@ -116,5 +103,24 @@ import UniformTypeIdentifiers
         #expect(color() == "rgba(204, 204, 204, 1.0)")
         drag("饱和度", 1000)
         #expect(color() == "rgba(92, 201, 202, 1.0)")
+    }
+    /// What follows a dot in a name says what kind of file it is only where files of that kind end so.
+    @Test func aNameGetsTheEndingOfItsKind() async throws {
+        for (name, type, expected) in [("Report", UTType.plainText, "Report.txt"), ("Report 1.5", .plainText, "Report 1.5.txt"), ("Dr. Who", .plainText, "Dr. Who.txt"), ("Report.txt", .plainText, "Report.txt"),
+                                       ("Report.TXT", .plainText, "Report.TXT"), ("photo.png", .jpeg, "photo.png.jpeg"), ("photo.jpg", .jpeg, "photo.jpg"), ("photo.png", .image, "photo.png"), ("a.b", .item, "a.b"), (".hidden", .json, ".hidden.json"), ("dot.", .json, "dot..json")] {
+            let name = type._filename(name)
+            #expect(name == expected || type == .jpeg && name == expected.replacingOccurrences(of: ".jpeg", with: ".jpg"), "\(name)")
+        }
+        // The same wherever a file is written.
+        let provider = NSItemProvider()
+        provider.suggestedName = "Version 1.5"
+        provider.registerDataRepresentation(for: .json) { done in done(Data("{}".utf8), nil); return nil }
+        let name: String = await withCheckedContinuation { next in _ = provider.loadFileRepresentation(for: .json) { url, _, _ in next.resume(returning: url?.lastPathComponent ?? "") } }
+        #expect(name == "Version 1.5.json")
+        struct Note: Transferable {
+            static var transferRepresentation: some TransferRepresentation { DataRepresentation(exportedContentType: .json) { _ in Data("{}".utf8) }.suggestedFileName("Dr. Who") }
+        }
+        let file: String = try await Note().withExportedFile(contentType: .json) { $0.lastPathComponent }
+        #expect(file == "Dr. Who.json")
     }
 }

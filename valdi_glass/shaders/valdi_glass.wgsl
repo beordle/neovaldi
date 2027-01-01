@@ -96,6 +96,10 @@ const GRADIENT_FLAG_STOPS_MASK: u32 = 15u;
 const GRADIENT_FLAG_RADIAL_BIT: u32 = 16u;
 const GRADIENT_FLAG_MASKED_BIT: u32 = 32u;
 const GRADIENT_FLAG_CONIC_BIT: u32 = 64u;
+const GRADIENT_FLAG_MIXING_SHIFT: u32 = 7u;
+const GRADIENT_FLAG_MIXING_MASK: u32 = 3u;
+const GRADIENT_MIXING_ENCODED: u32 = 0u;
+const GRADIENT_MIXING_LIGHT: u32 = 2u;
 const POLY_FLAG_FILTER_SHIFT: u32 = 0u;
 const POLY_FLAG_FILTER_MASK: u32 = 15u;
 const POLY_FLAG_VIGNETTE_BIT: u32 = 16u;
@@ -320,8 +324,9 @@ struct MeshGradientInstance {
 };
 
 // A box, or a mask of the glyph atlas at `uv`, filled with a gradient. `line` counts from the top
-// left of the box before it is turned: start and end, or the centre and the radii of a radial one.
-// The stops are sRGB and not premultiplied: colours are mixed as they are written.
+// left of the box before it is turned: start and end, the centre and the radii of a radial one, or
+// the centre of a conic one, where it starts and by how much y counts more than x for an angle.
+// The stops are in what they are mixed in (GRADIENT_MIXING_*), and premultiplied.
 struct GradientInstance {
     bounds: vec4<f32>,
     uv: vec4<f32>,
@@ -2323,6 +2328,23 @@ fn gradient_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     return o;
 }
 
+fn srgb_to_display_p3(light: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        dot(light, vec3<f32>(0.8224621, 0.1775380, 0.0)),
+        dot(light, vec3<f32>(0.0331942, 0.9668058, 0.0)),
+        dot(light, vec3<f32>(0.0170826, 0.0723974, 0.9105199))
+    );
+}
+
+// Linear light of what the stops of a gradient were mixed in (gradient_stop in scene.cpp is the
+// other way round), in the primaries of the scene.
+fn gradient_light(mixing: u32, c: vec3<f32>) -> vec3<f32> {
+    if (mixing == GRADIENT_MIXING_ENCODED) { return srgb_decode(c); }
+    if (mixing == GRADIENT_MIXING_LIGHT) { return c; }
+    let light = oklab_to_linear_srgb(c);
+    return select(light, srgb_to_display_p3(light), color_model == COLOR_MODEL_DISPLAY);
+}
+
 @fragment
 fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
     color_model = u_frame.color_model;
@@ -2344,7 +2366,7 @@ fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
     let from_start = in.local_pt + g.bounds.zw * 0.5 - g.line.xy;
     var t = 0.0;
     if ((g.flags & GRADIENT_FLAG_CONIC_BIT) != 0u) {
-        t = fract(atan2(from_start.y, from_start.x) * 0.15915494 + 0.5 + g.line.z);
+        t = fract(atan2(from_start.y * g.line.w, from_start.x) * 0.15915494 + 0.5 + g.line.z);
     } else if ((g.flags & GRADIENT_FLAG_RADIAL_BIT) != 0u) {
         t = length(from_start / max(g.line.zw, vec2<f32>(1e-4)));
     } else {
@@ -2361,7 +2383,8 @@ fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
         col = mix(col, g.stops[i], part);
         from_pos = to_pos;
     }
-    let rgb = srgb_decode(col.rgb) + tpdf_ign_dither(in.position.xy);
+    let mixing = (g.flags >> GRADIENT_FLAG_MIXING_SHIFT) & GRADIENT_FLAG_MIXING_MASK;
+    let rgb = gradient_light(mixing, col.rgb / max(col.a, 1e-4)) + tpdf_ign_dither(in.position.xy);
     let a = col.a * cov;
     return to_layer(vec4<f32>(rgb * a, a));
 }

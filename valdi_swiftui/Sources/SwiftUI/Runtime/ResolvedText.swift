@@ -13,13 +13,33 @@ struct TextPiece {
     var underline, strikethrough: Line?
     var background: Color.RGBA?
     var link: URL?
+    /// How the lines are laid out that it is in, if that is said of them and not of the text as a whole.
+    var paragraph: TextParagraph?
 
     /// Whether it looks as another does, whatever it says.
     func isDrawn(as other: TextPiece) -> Bool {
         (font, spacing, baselineOffset, background, link) == (other.font, other.spacing, other.baselineOffset, other.background, other.link)
-            && style == other.style && underline == other.underline && strikethrough == other.strikethrough
+            && style == other.style && underline == other.underline && strikethrough == other.strikethrough && paragraph == other.paragraph
     }
     var string: String { if case .text(let text) = content { text } else { "" } }
+}
+/// How the lines of a paragraph stand: what the first piece of it says, all of it does.
+struct TextParagraph: Equatable {
+    enum Alignment { case left, center, right, justified }
+    var alignment = Alignment.left
+    /// Whether a line may end in the middle of a word.
+    var breaksWords = false
+    var lineSpacing: CGFloat = 0, spacingBefore: CGFloat = 0, spacingAfter: CGFloat = 0
+    /// How far the first line and the others are from the edge where lines begin, and how far from there, or before the other edge if that is not more than 0, they end.
+    var firstIndent: CGFloat = 0, indent: CGFloat = 0, end: CGFloat = 0, isRightToLeft = false
+    /// 0 where nothing is said.
+    var leastHeight: CGFloat = 0, mostHeight: CGFloat = 0, heightFactor: CGFloat = 0
+
+    /// From the left and from the right of a room of that width.
+    func insets(isFirst: Bool, _ width: CGFloat) -> (left: CGFloat, right: CGFloat) {
+        let start = isFirst ? firstIndent : indent, rest = end > 0 ? (width.isFinite ? max(width - end, 0) : 0) : -end
+        return isRightToLeft ? (rest, start) : (start, rest)
+    }
 }
 
 /// What a text comes to in an environment, at a moment.
@@ -31,10 +51,14 @@ struct ResolvedText {
     var string: String { pieces.map(\.string).joined() }
     /// What a screen reader says for it.
     private(set) var spoken = ""
+    /// The parts of that which are read in a way of their own.
+    private(set) var speech: [SpeechRun] = []
+    /// Whether it waits, when it is announced, for what is being read. What a part of it is, is said of all of it.
+    private(set) var waits = true, contentType: AccessibilityTextContentType?, heading: AccessibilityHeadingLevel?
     /// The one way that all of it is drawn, if there is one: then the engine lays it out.
     var isUniform: Bool {
         guard let first = pieces.first else { return true }
-        guard pieces.count == 1, images.isEmpty, first.link == nil, first.background == nil, first.baselineOffset == 0, first.font.width == .standard, first.underline == nil || first.strikethrough == nil else { return false }
+        guard pieces.count == 1, images.isEmpty, first.link == nil, first.paragraph == nil, first.background == nil, first.baselineOffset == 0, first.font.width == .standard, first.underline == nil || first.strikethrough == nil else { return false }
         guard let line = first.underline ?? first.strikethrough else { return true }
         return line.color == nil && line.pattern == .solid
     }
@@ -52,7 +76,9 @@ struct ResolvedText {
     }
 
     private mutating func add(_ text: Text, _ outer: TextRunStyle) {
-        let style = text.style.inside(outer), before = spoken
+        let style = text.style.inside(outer), before = spoken, spokenBefore = speech
+        if let waits = style.waits { self.waits = waits }
+        (contentType, heading) = (contentType ?? style.contentType, heading ?? style.heading)
         switch text.content {
         case .verbatim(let string): add(string, style)
         case .joined(let parts): parts.forEach { add($0, style) }
@@ -74,9 +100,13 @@ struct ResolvedText {
             }
         }
         if let label = text.label.first {
-            let label = ResolvedText(label, environment, at: now)
+            // It is read as the text would be, where it does not say how itself.
+            var environment = environment
+            environment.textStyle.speech = style.speech
+            let label = ResolvedText(label, environment, at: now), start = before.utf16.count
             if let time = label.next { next = min(next ?? time, time) }
-            spoken = before + label.spoken
+            (spoken, speech) = (before + label.spoken, spokenBefore)
+            for run in label.speech { speech.add(run.range.lowerBound + start..<run.range.upperBound + start, run.style) }
         }
     }
 
@@ -116,8 +146,15 @@ struct ResolvedText {
         return font
     }
 
+    private mutating func say(_ words: String, _ style: TextRunStyle) {
+        if !style.speech.isPlain {
+            let start = spoken.utf16.count
+            speech.add(start..<start + words.utf16.count, style.speech)
+        }
+        spoken += words
+    }
     private mutating func add(_ image: Image, _ style: TextRunStyle) {
-        spoken += image.spokenName(in: environment) ?? ""
+        say(image.spokenName(in: environment) ?? "", style)
         images.append((image, font(style), style.foreground))
         pieces.append(TextPiece(content: .image(images.count - 1), font: font(style), style: _ResolvedStyle(paint: .color(.clear)), baselineOffset: style.baselineOffset ?? 0, link: style.link))
     }
@@ -129,13 +166,13 @@ struct ResolvedText {
         case .lowercase?: string.lowercased(with: environment.locale)
         case nil: string
         }
-        spoken += string
+        say(string, style)
         func line(_ style: Text.LineStyle??) -> TextPiece.Line? { style.flatMap { $0 }.map { TextPiece.Line(pattern: $0.pattern, color: $0.color?.resolved(in: environment)) } }
         let look = style.foreground?._resolve(in: environment) ?? (style.link == nil ? ForegroundStyle()._resolve(in: environment) : TintShapeStyle()._resolve(in: environment))
         var piece = TextPiece(content: .text(string), font: font(style), style: look)
         // Tracking counts where both are said.
         piece.spacing = style.tracking ?? style.kerning ?? 0
-        piece.baselineOffset = style.baselineOffset ?? 0
+        (piece.baselineOffset, piece.paragraph) = (style.baselineOffset ?? 0, style.paragraph)
         (piece.underline, piece.strikethrough) = (line(style.underline), line(style.strikethrough))
         (piece.background, piece.link) = (style.background?.resolved(in: environment), style.link)
         for (text, isSmall) in Self.split(string, piece.font) {

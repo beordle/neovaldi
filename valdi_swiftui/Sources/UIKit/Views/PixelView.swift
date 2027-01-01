@@ -1,13 +1,13 @@
 import CoreGraphics
 
-/// Shows a picture, stretched to the view.
-open class UIImageView: UIView {
+/// The pixels of one picture, as the renderer has them: stretched to the view, in the resolution that they are seen in.
+public final class _PixelView: UIView {
     private let picture = _RendererThing()
-    public init(image: UIImage?) {
+    public convenience init(image: CGImage?) {
+        self.init(frame: .zero)
         self.image = image
-        super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero))
     }
-    open var image: UIImage? { didSet { if image?.cgImage !== oldValue?.cgImage { setNeedsDisplay() } } }
+    public var image: CGImage? { didSet { if image !== oldValue { setNeedsDisplay() } } }
     public var _smoothing = CGImage._Smoothing.medium { didSet { if _smoothing != oldValue { setNeedsDisplay() } } }
     /// How many times larger than its bounds it is seen, by what is done to it and to the views around.
     var magnification: CGFloat = 1 { didSet { if magnification != oldValue { setNeedsDisplay() } } }
@@ -16,7 +16,7 @@ open class UIImageView: UIView {
 
     public override var _picture: UInt32? { picture.id }
     public override func _draw(at time: Double) {
-        guard let image = image?.cgImage else {
+        guard let image else {
             shown = nil
             UIDisplay._renderer?.drop(picture.id)
             return

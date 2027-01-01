@@ -16,6 +16,17 @@ public struct UTType: Hashable, Sendable {
         return all
     }
 
+    /// A name for a file of this kind. What follows a dot in it is an ending only where files of the kind have that one: "Report 1.5" has none.
+    /// `ending` is for a kind that has none of its own.
+    public func _filename(_ name: String, ending: String? = nil) -> String {
+        guard let ending = preferredFilenameExtension ?? ending, !ending.isEmpty else { return name }
+        if let dot = name.lastIndex(of: "."), dot != name.startIndex {
+            let own = name[name.index(after: dot)...].lowercased()
+            if own == ending.lowercased() || _filenameExtensions.contains(own) { return name }
+        }
+        return name + "." + ending
+    }
+
     private init(_ identifier: String, _ parents: [String], _ extensions: [String] = []) {
         self.identifier = identifier
         self.parents = parents

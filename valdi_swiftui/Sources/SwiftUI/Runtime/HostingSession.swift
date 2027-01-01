@@ -10,6 +10,8 @@ import Foundation
     private let tree = ElementTree()
     private let rootElement: UInt32
     private var size: CGSize
+    /// How fast the fingers go that drag something, by the element.
+    private var drags: [UInt32: Speed] = [:]
     private var safeArea: EdgeInsets
     private var displayScale: CGFloat
     private var colorScheme: ColorScheme
@@ -31,6 +33,7 @@ import Foundation
         makeRoot = { root().modifier(PageScope()) }
         (shownSizeClass, shownVerticalClass, wasTall) = (sizeClass, verticalSizeClass, isTall)
         tellScreen()
+        UIDisplay._width = { [weak backend] text, font in backend?.measureText(text, font: Font(font).attribute, maxWidth: nil, maxLines: 1, letterSpacing: 0).size.width }
         UIApplication.shared._open = { [weak backend] in backend?.openURL($0) }
         self.root = makeNode(makeRoot(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
@@ -38,6 +41,7 @@ import Foundation
     /// The views go with their window: their tasks end, and what they said to each other holds none of them.
     isolated deinit {
         root.unmount()
+        graph.ghosts.close()
         PastValues.isShown(in: graph)
     }
 
@@ -207,7 +211,7 @@ import Foundation
         let edits = tree.edits(to: pass.elements[0], environment, at: graph.clock.time)
         if !edits.isEmpty { backend.submit(edits) }
         UIDisplay._magnify(tree.magnifications(in: pass.elements[0]))
-        for (element, details) in tree.newDetails() { backend.describe(element, details) }
+        for (element, details) in tree.newDetails(environment.locale) { backend.describe(element, details) }
         graph.ghosts.forgetUnseen(number)
         // What came with a transition is there now as it looks before it, and goes to its place from there.
         let arrivals = graph.ghosts.takeArrivals().filter { $0.node.isMounted }
@@ -227,6 +231,7 @@ import Foundation
         (pass.ghosts, pass.transaction) = (graph.ghosts, graph.transaction)
         pass.safeArea = SafeArea(inner: area, outer: CGRect(origin: .zero, size: size))
         graph.drags.targets = []
+        graph.spokenGoal.scrolls = []
         pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)],
                  isRightToLeft: root.environment.layoutDirection == .rightToLeft) {
             item.render(CGRect(origin: CGPoint(x: area.midX - content.width / 2, y: area.midY - content.height / 2), size: content), proposal, &$0)
@@ -236,6 +241,7 @@ import Foundation
                 item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0)
             }
             graph.drags.render(&$0)
+            graph.largeContent.render(&$0, area)
         }
         return pass
     }
@@ -253,6 +259,7 @@ import Foundation
     /// The keys, or a screen reader, came to an element, or to none.
     public func focus(on element: UInt32?) {
         guard element != focused?.element else { return }
+        if element != nil { graph.spokenGoal.arrive() }
         let last = focused, links = element.flatMap { tree.details(of: $0)?.focus } ?? []
         focused = element.map { ($0, links, []) }
         links.forEach { $0.report(true) }
@@ -289,7 +296,7 @@ import Foundation
             perform()
             return true
         }
-        guard key == .escape, modifiers.isEmpty, let focused, let escape = tree.escape(from: focused.element) else { return false }
+        guard key == .escape, modifiers.isEmpty, let escape = graph.drags.callOff ?? focused.flatMap({ tree.escape(from: $0.element) }) else { return false }
         escape()
         return true
     }
@@ -298,10 +305,12 @@ import Foundation
     public func perform(_ request: AccessibilityRequest, on element: UInt32, index: Int = 0) -> Bool {
         let details = tree.details(of: element), action: (() -> Void)? = switch request {
         case .activate: details?.activate
-        case .escape: tree.escape(from: element)
+        case .escape: graph.drags.callOff ?? tree.escape(from: element)
         case .increment: details?.adjust.map { adjust in { adjust(.increment) } }
         case .decrement: details?.adjust.map { adjust in { adjust(.decrement) } }
-        case .named: details.flatMap { $0.actions.indices.contains(index) ? $0.actions[index].perform : nil }
+        case .named: details.flatMap { let all = $0.all; return all.indices.contains(index) ? all[index].perform : nil }
+        case .zoom: details?.zoom.map { zoom in { zoom.perform(index == 0 ? .zoomIn : .zoomOut) } }
+        case .scroll: details?.scroll.flatMap { scroll in Edge(rawValue: Int8(index)).map { edge in { scroll.perform(edge) } } }
         }
         action?()
         StoredEntry.refreshAll()
@@ -332,7 +341,17 @@ import Foundation
 
     /// An element's callback was called, with its arguments as a JSON array.
     public func event(element: UInt32, name: String, arguments: String) {
-        let event = ElementEvent(json: arguments)
+        var event = ElementEvent(json: arguments)
+        if name == "onDrag" {
+            if event.state == 0 { drags[element] = nil }
+            // The engine says how fast it went from the last move to this one, which is nothing when it lifts where it was. What is thrown goes on as fast as it went lately.
+            if event.fields["eventTime"] != nil {
+                drags[element, default: Speed()].add(event.number("eventTime"), CGFloat(event.number("deltaX")), CGFloat(event.number("deltaY")))
+                let speed = drags[element]!.now
+                (event.fields["velocityX"], event.fields["velocityY"]) = (NSNumber(value: Double(speed.width)), NSNumber(value: Double(speed.height)))
+            }
+            if event.state == 2 { drags[element] = nil }
+        }
         if name == "onTap", event.fields["absoluteX"] != nil { graph.lastTouch = (element, event.place) }
         if name == "onHoverChange" { hover(element, event) } else { tree.handler(element, name)?(event) }
         StoredEntry.refreshAll()

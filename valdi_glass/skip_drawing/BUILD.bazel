@@ -92,6 +92,7 @@ cc_test(
     data = [
         "//snap_drawing:testdata/montserrat_regular.ttf",
         "//valdi_glass:web/fonts/Inter.ttf",
+        "//valdi_glass:web/fonts/RobotoMono.ttf",
     ],
     linkstatic = True,
     tags = ["manual"],

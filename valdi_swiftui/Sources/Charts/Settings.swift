@@ -19,8 +19,11 @@ struct ChartSettings {
     struct Position { var value: _Datum; var set: (_Datum) -> _Datum }
     struct Select { var value: ((_Datum?) -> Void)?, range: (((_Datum, _Datum)?) -> Void)? }
     struct Legend { var visibility = Visibility.automatic, position = AnnotationPosition.automatic, alignment: Alignment?, spacing: CGFloat?, content: AnyView? }
-    var x = PositionSettings(), y = PositionSettings()
-    var xAxis = AxisSettings(), yAxis = AxisSettings()
+    var x = PositionSettings(), y = PositionSettings(), z = PositionSettings()
+    var xAxis = AxisSettings(), yAxis = AxisSettings(), zAxis = AxisSettings()
+    /// From where a chart in space is seen: from there at first, or from there all the time.
+    var pose = Chart3DPose.default, setPose: Binding<Chart3DPose>?
+    var projection = Chart3DCameraProjection.automatic
     var colors: LookSettings<StyleBox>?, symbols: LookSettings<any ChartSymbolShape>?, lines: LookSettings<StrokeStyle>?, sizes: LookSettings<CGFloat>?
     var legend = Legend()
     var plotStyle: (@MainActor (ChartPlotContent) -> AnyView)?
@@ -61,6 +64,11 @@ extension View {
     nonisolated public func chartYScale<Domain: ScaleDomain>(domain: Domain, type: ScaleType? = nil) -> some View { chart { ($0.y.domain, $0.y.type) = (domain._domain, type ?? $0.y.type) } }
     nonisolated public func chartYScale<Range: PositionScaleRange>(range: Range, type: ScaleType? = nil) -> some View { chart { ($0.y.range, $0.y.type) = (range._range, type ?? $0.y.type) } }
     nonisolated public func chartYScale(type: ScaleType? = nil) -> some View { chart { $0.y.type = type ?? $0.y.type } }
+    nonisolated public func chartZScale<Domain: ScaleDomain, Range: PositionScaleRange>(domain: Domain, range: Range, type: ScaleType? = nil) -> some View {
+        chart { $0.z = PositionSettings(domain: domain._domain, range: range._range, type: type) }
+    }
+    nonisolated public func chartZScale<Domain: ScaleDomain>(domain: Domain, type: ScaleType? = nil) -> some View { chart { ($0.z.domain, $0.z.type) = (domain._domain, type ?? $0.z.type) } }
+    nonisolated public func chartZScale<Range: PositionScaleRange>(range: Range, type: ScaleType? = nil) -> some View { chart { ($0.z.range, $0.z.type) = (range._range, type ?? $0.z.type) } }
 
     nonisolated public func chartForegroundStyleScale<DataValue: Plottable, S: ShapeStyle>(_ mapping: KeyValuePairs<DataValue, S>) -> some View {
         let looks = named(mapping.map { ($0, StyleBox($1)) })
@@ -147,6 +155,8 @@ extension View {
     nonisolated public func chartXAxis(_ visibility: Visibility) -> some View { chart { $0.xAxis.isHidden = visibility == .hidden } }
     nonisolated public func chartYAxis<Content: AxisContent>(@AxisContentBuilder content: () -> Content) -> some View { let groups = content()._groups(); return chart { $0.yAxis.groups = groups } }
     nonisolated public func chartYAxis(_ visibility: Visibility) -> some View { chart { $0.yAxis.isHidden = visibility == .hidden } }
+    nonisolated public func chartZAxis<Content: AxisContent>(@AxisContentBuilder content: () -> Content) -> some View { let groups = content()._groups(); return chart { $0.zAxis.groups = groups } }
+    nonisolated public func chartZAxis(_ visibility: Visibility) -> some View { chart { $0.zAxis.isHidden = visibility == .hidden } }
     nonisolated public func chartXAxisStyle<Content: View>(@ViewBuilder content: @escaping (ChartAxisContent) -> Content) -> some View { chart { $0.xAxis.style = { AnyView(content($0)) } } }
     nonisolated public func chartYAxisStyle<Content: View>(@ViewBuilder content: @escaping (ChartAxisContent) -> Content) -> some View { chart { $0.yAxis.style = { AnyView(content($0)) } } }
 
@@ -182,6 +192,19 @@ extension View {
     nonisolated public func chartYAxisLabel(_ label: Text, position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil) -> some View {
         chartYAxisLabel(position: position, alignment: alignment, spacing: spacing) { label }
     }
+    nonisolated public func chartZAxisLabel(_ labelKey: LocalizedStringKey, position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil) -> some View {
+        depthLabel(Text(labelKey), position, alignment, spacing)
+    }
+    @_disfavoredOverload nonisolated public func chartZAxisLabel(_ labelResource: LocalizedStringResource, position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil) -> some View {
+        depthLabel(Text(labelResource), position, alignment, spacing)
+    }
+    @_disfavoredOverload nonisolated public func chartZAxisLabel<S: StringProtocol>(_ label: S, position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil) -> some View {
+        depthLabel(Text(label), position, alignment, spacing)
+    }
+    nonisolated private func depthLabel(_ text: Text, _ position: AnnotationPosition, _ alignment: Alignment?, _ spacing: CGFloat?) -> some View {
+        let view = AnyView(text)
+        return chart { $0.zAxis.titles.append(.init(view: view, position: position, alignment: alignment, spacing: spacing)) }
+    }
 
     nonisolated public func chartLegend(_ visibility: Visibility) -> some View { chart { $0.legend.visibility = visibility } }
     nonisolated public func chartLegend(position: AnnotationPosition = .automatic, alignment: Alignment? = nil, spacing: CGFloat? = nil) -> some View {
@@ -199,6 +222,8 @@ extension View {
     nonisolated public func chartXSelection<P: Plottable & Comparable>(range: Binding<ClosedRange<P>?>) -> some View { chart { $0.xAxis.select = .init(range: { range.set($0) }) } }
     nonisolated public func chartYSelection<P: Plottable>(value: Binding<P?>) -> some View { chart { $0.yAxis.select = .init(value: { value.set($0) }) } }
     nonisolated public func chartYSelection<P: Plottable & Comparable>(range: Binding<ClosedRange<P>?>) -> some View { chart { $0.yAxis.select = .init(range: { range.set($0) }) } }
+    /// In a chart in space, a tap selects the mark that it meets, along each axis that is asked for.
+    nonisolated public func chartZSelection<P: Plottable>(value: Binding<P?>) -> some View { chart { $0.zAxis.select = .init(value: { value.set($0) }) } }
     nonisolated public func chartAngleSelection<P: Plottable>(value: Binding<P?>) -> some View { chart { $0.selectAngle = { value.set($0) } } }
     /// Selects by this gesture and not by the usual one. The proxy says what lies where, and selects.
     nonisolated public func chartGesture(_ gesture: @escaping (ChartProxy) -> some Gesture) -> some View { chart { $0.gesture = { view, proxy in AnyView(view.gesture(gesture(proxy))) } } }
@@ -213,6 +238,14 @@ extension View {
     nonisolated public func chartScrollPosition(initialX: some Plottable) -> some View { let value = initialX.datum; return chart { $0.xAxis.initial = value } }
     nonisolated public func chartScrollPosition(initialY: some Plottable) -> some View { let value = initialY.datum; return chart { $0.yAxis.initial = value } }
     nonisolated public func chartScrollTargetBehavior(_ behavior: some ChartScrollTargetBehavior) -> some View { chart { $0.scrollBehavior = behavior } }
+
+    // MARK: Charts in space
+
+    nonisolated public func chart3DCameraProjection(_ projection: Chart3DCameraProjection = .automatic) -> some View { chart { $0.projection = projection } }
+    /// The user's finger changes what is bound.
+    public func chart3DPose(_ pose: Binding<Chart3DPose>) -> some View { chart { $0.setPose = pose } }
+    /// Where it is seen from until the user turns it.
+    nonisolated public func chart3DPose(_ pose: Chart3DPose) -> some View { chart { ($0.pose, $0.setPose) = (pose, nil) } }
 
     // MARK: Beside the chart
 

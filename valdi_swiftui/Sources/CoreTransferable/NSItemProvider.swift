@@ -1,4 +1,5 @@
 import Foundation
+import FoundationAdditions
 
 #if !canImport(Darwin)
 /// What an object can be written as when it is given away.
@@ -165,8 +166,7 @@ open class NSItemProvider: NSObject, @unchecked Sendable {
         run({ [self] in
             guard let form = forms.first(where: { $0.type.conforms(to: contentType) }) else { throw _TransferError.noSuchForm(contentType) }
             if let file = form.file { return try await file() }
-            let name = suggestedName ?? "Untitled", ending = form.type.preferredFilenameExtension.map { "." + $0 } ?? ""
-            let file = try newFile(name.contains(".") ? name : name + ending)
+            let file = try newFile(form.type._filename(suggestedName ?? "Untitled"))
             try await form.load().write(to: file)
             return file
         }) { result in
@@ -215,23 +215,4 @@ open class NSItemProvider: NSObject, @unchecked Sendable {
     }
 }
 extension Result { fileprivate var error: Failure? { if case .failure(let error) = self { error } else { nil } } }
-#endif
-
-#if os(WASI)
-/// How far something has come. Foundation has none on a web page.
-open class Progress: @unchecked Sendable {
-    open var totalUnitCount: Int64
-    open var completedUnitCount: Int64 = 0
-    open var fractionCompleted: Double { totalUnitCount > 0 ? Double(completedUnitCount) / Double(totalUnitCount) : 0 }
-    open var isFinished: Bool { totalUnitCount > 0 && completedUnitCount >= totalUnitCount }
-    open private(set) var isCancelled = false
-    /// Called when somebody wants it to stop.
-    open var cancellationHandler: (@Sendable () -> Void)?
-    open func cancel() {
-        guard !isCancelled else { return }
-        isCancelled = true
-        cancellationHandler?()
-    }
-    public init(totalUnitCount unitCount: Int64) { totalUnitCount = unitCount }
-}
 #endif

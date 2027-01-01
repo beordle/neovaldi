@@ -53,8 +53,36 @@ import Foundation
         let category = live[element]?.attributes["accessibilityCategory"]
         return category == .string("button") || category == .string("link") || category == .string("checkbox")
     }
+    /// Those that belong with others, and those whose words are to be read in a way of their own, as they are read.
+    private var linked: [(element: UInt32, links: [SpokenLink], name: String)] = [], spokenFor: [UInt32] = []
+    /// Has each know those that it belongs with. That can be said when all of them are there.
+    private func relate(_ locale: Locale) {
+        var shared: [SpokenGoal.Place: [(element: UInt32, kind: SpokenLink.Kind, name: String)]] = [:]
+        for (element, links, name) in linked { for link in links { shared[link.key, default: []].append((element, link.kind, name)) } }
+        for (element, links, _) in linked {
+            for link in links {
+                let others = shared[link.key]!
+                switch link.kind {
+                case .content: details[element]!.labels += others.filter { $0.kind == .label }.map(\.element)
+                case .group:
+                    // From one to the next, and from the last to the first.
+                    let group = others.filter { $0.kind == .group }, index = group.firstIndex { $0.element == element }!
+                    let next = group[(index + 1) % group.count]
+                    if group.count > 1 { details[element]!.next = (next.element, locale.word("前往", "Go to") + (next.name.isEmpty ? "" : locale.word("“\(next.name)”", " \(next.name)"))) }
+                case .label: break
+                }
+            }
+        }
+        // A control is read by the text in it.
+        for text in spokenFor {
+            guard let control = around(text).dropFirst().first(where: { live[$0]?.attributes["accessibilityCategory"] != nil }), details[control]?.speech.isEmpty ?? true else { continue }
+            let words = live[text]?.attributes["accessibilityLabel"] ?? live[text]?.attributes["value"]
+            if words == live[control]?.attributes["accessibilityLabel"] { details[control, default: SpokenDetails()].speech = details[text]!.speech }
+        }
+    }
     /// What there is newly to say of the elements beside their attributes.
-    func newDetails() -> [(element: UInt32, details: String?)] {
+    func newDetails(_ locale: Locale) -> [(element: UInt32, details: String?)] {
+        relate(locale)
         let now = details.compactMapValues(\.json)
         defer { told = now }
         return Set(now.keys).union(told.keys).sorted().filter { now[$0] != told[$0] }.map { ($0, now[$0]) }
@@ -69,13 +97,17 @@ import Foundation
         var writer = EditWriter()
         var wantedHandlers: [UInt32: [String: Element.Handler]] = [:]
         var changed: [Change] = []
-        (self.wanted, details, keyHearers, wheelHearers) = (wanted, [:], [:], [:])
+        (self.wanted, details, keyHearers, wheelHearers, linked, spokenFor) = (wanted, [:], [:], [:], [], [])
 
         // New elements come whole, before anything moves: they have no old place to move from.
         func visit(_ element: Element) {
             assert(wantedHandlers[element.id] == nil, "Two elements of one identity")
             wantedHandlers[element.id] = element.handlers
-            if !element.details.isEmpty { details[element.id] = element.details }
+            if element.hasDetails {
+                details[element.id] = element.details
+                if !element.details.links.isEmpty { linked.append((element.id, element.details.links, element.controlName ?? "")) }
+                if !element.details.speech.isEmpty { spokenFor.append(element.id) }
+            }
             if let hears = element.hearsKey { keyHearers[element.id] = hears }
             if let hears = element.hearsWheel { wheelHearers[element.id] = hears }
             if let old = live[element.id] {
@@ -282,11 +314,11 @@ import Foundation
 
 extension AttributeValue {
     /// What an attribute is that is not there, for those where that is a number.
-    private static let resting: [String: Double] = ["opacity": 1, "scaleX": 1, "scaleY": 1, "translationX": 0, "translationY": 0, "rotation": 0, "strokeStart": 0, "strokeEnd": 1, "borderRadius": 0]
+    private static let resting: [String: Double] = ["opacity": 1, "scaleX": 1, "scaleY": 1, "translationX": 0, "translationY": 0, "rotation": 0, "strokeStart": 0, "strokeEnd": 1, "borderRadius": 0, "contentBlur": 0]
 
     /// What the engine moves by itself.
     fileprivate static let engines: Set = ["left", "top", "width", "height", "opacity", "translationX", "translationY", "scaleX", "scaleY", "rotation", "background", "backgroundColor",
-                                           "borderRadius", "borderWidth", "borderColor", "strokeWidth", "strokeColor", "fillColor", "strokeStart", "strokeEnd"]
+                                           "borderRadius", "borderWidth", "borderColor", "strokeWidth", "strokeColor", "fillColor", "strokeStart", "strokeEnd", "contentBlur"]
 
     /// Both ends of a change as numbers, where there is something in between, and how to make a value of such numbers.
     fileprivate static func ends(_ name: String, _ old: AttributeValue?, _ new: AttributeValue?) -> (from: Numbers, to: Numbers, form: AttributeValue)? {

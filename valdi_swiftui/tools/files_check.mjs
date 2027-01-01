@@ -39,6 +39,8 @@ await context.route('**/checks/**', (route) => {
 });
 
 let failed = 0;
+/** What the page itself says of the app's files. The element that reads out what the app announces is a status too. */
+const notices = (page) => page.getByRole('status').and(page.locator('[data-page-notice]'));
 async function step(name, run) {
   if (!only.test(name)) return;
   try {
@@ -223,6 +225,26 @@ await step('a full disk is an error of the app, and what is removed makes room',
   await cdp.send('Storage.overrideQuotaForOrigin', { origin: new URL(site).origin });
   await page.close();
   return `${first}, then ${second}`;
+});
+
+await step('once there is room again the app can write, without anything being removed', async () => {
+  const page = await open('room again');
+  await rest(page);
+  await leaveRoom(page, 1000);
+  await page.evaluate(() => files.write('/home/note', new Uint8Array(2 << 20)));
+  await page.waitForFunction(() => notes.includes('full'));
+  const write = () => page.evaluate(() => {
+    const { descriptor } = app.open('home/film', 1), error = app.put(descriptor, new Uint8Array(100000), 0);
+    app.wasi.fd_close(descriptor);
+    return error;
+  });
+  check(await write() === 51, 'The app is told of room that there is not');
+  // Little enough to be written without asking how much room is left.
+  await page.evaluate(() => files.write('/home/note', new Uint8Array(1000)));
+  await leaveRoom(page);
+  await page.waitForFunction(() => notes.at(-1) === undefined, null, { timeout: 60000 });
+  check(await write() === 0, 'The app is not told that there is room');
+  await page.close();
 });
 
 /** Lets the origin have only so many bytes more than it has, or as many as ever. */
@@ -431,11 +453,11 @@ await step('an app finds its files and settings when its page is loaded again', 
 await step('what belongs to the window is gone with it, and the rest is not', async () => {
   const session = await openApp();
   for (const text of ['2.txt, note 2', 'Counted in this window: 0', 'Names: n1, n2', 'Starts, 3']) await shows(session, text);
-  check(await session.page.getByRole('status').count() === 0, 'The first page does not have the files');
+  check(await notices(session.page).count() === 0, 'The first page does not have the files');
   isClean(session);
   const second = await openApp();
   for (const text of ['2.txt, note 2', 'Caches, kept']) await shows(second, text);
-  const said = second.page.getByRole('status');
+  const said = notices(second.page);
   check(/open in another page/.test(await said.textContent()), 'Nothing says that this page keeps nothing');
   await tap(second, 'Add a note');
   await shows(second, 'The volume is read only');
@@ -448,7 +470,7 @@ await step('what belongs to the window is gone with it, and the rest is not', as
   await shows(second, '4.txt');
   await tap(second, 'Add a note');
   await shows(second, '5.txt');
-  check(await session.page.getByRole('status').count() === 1, 'The first page does not say that it keeps nothing any more');
+  check(await notices(session.page).count() === 1, 'The first page does not say that it keeps nothing any more');
   await session.page.close();
   await second.page.close();
 });
@@ -469,7 +491,7 @@ await step('a second page starts whatever the first one has done by then, and in
   const other = await context.newPage();
   await other.addInitScript(() => Object.defineProperty(navigator, 'languages', { get: () => ['de-DE', 'en'] }));
   for (const session of [await openApp(other), await first]) isClean(session);
-  check(await other.getByRole('status').count() === 1 && await page.getByRole('status').count() === 0, 'The first does not have the files');
+  check(await notices(other).count() === 1 && await notices(page).count() === 0, 'The first does not have the files');
   await context.unroute('**/index.html');
   await context.unroute('**/app.wasm');
   await page.close();
@@ -515,7 +537,7 @@ await step('the keys reach what the page says, and come back to the app', async 
   await press('Shift+Tab');
   check(await at() === 'OK', `Back it is at ${await at()}`);
   await page.keyboard.press('Enter');
-  check(await page.getByRole('status').count() === 0, 'It is still there');
+  check(await notices(page).count() === 0, 'It is still there');
   isClean(second);
   await first.page.close();
   // It is said again once there is something to do about it.
@@ -524,7 +546,7 @@ await step('the keys reach what the page says, and come back to the app', async 
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Reload' }).click()]);
   await comes(second);
   await sleep(1000);
-  check(await page.getByRole('status').count() === 0, 'It does not have the files');
+  check(await notices(page).count() === 0, 'It does not have the files');
   await page.close();
 });
 await step('a new version of the app finds the files of the old one', async () => {

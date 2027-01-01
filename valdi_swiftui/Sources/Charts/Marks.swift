@@ -108,6 +108,11 @@ public struct MarkStackingMethod: Hashable, Sendable, CustomStringConvertible {
     nonisolated public init<X: Plottable, Y: Plottable>(x: PlottableValue<X>, y: PlottableValue<Y>) { mark = Mark(.point, x: .value(x.encoded), y: .value(y.encoded)) }
     nonisolated public init<X: Plottable>(x: PlottableValue<X>, y: CGFloat? = nil) { mark = Mark(.point, x: .value(x.encoded), y: .fixed(y)) }
     nonisolated public init<Y: Plottable>(x: CGFloat? = nil, y: PlottableValue<Y>) { mark = Mark(.point, x: .fixed(x), y: .value(y.encoded)) }
+    /// In space. It takes three points.
+    nonisolated public init(x: PlottableValue<some Plottable>, y: PlottableValue<some Plottable>, z: PlottableValue<some Plottable>) {
+        mark = Mark(.point, x: .value(x.encoded), y: .value(y.encoded))
+        mark.z = .value(z.encoded)
+    }
     public func _collect(into marks: _MarkCollector) { marks.marks.append(mark) }
 }
 
@@ -119,6 +124,11 @@ public struct MarkStackingMethod: Hashable, Sendable, CustomStringConvertible {
     nonisolated public init<Y: Plottable>(xStart: CGFloat? = nil, xEnd: CGFloat? = nil, y: PlottableValue<Y>) { mark = Mark(.rule, x: .fixedSpan(xStart, xEnd), y: .value(y.encoded)) }
     nonisolated public init<X: Plottable, Y: Plottable>(xStart: PlottableValue<X>, xEnd: PlottableValue<X>, y: PlottableValue<Y>) { mark = Mark(.rule, x: .span(xStart.encoded, xEnd.encoded), y: .value(y.encoded)) }
     nonisolated public init<X: Plottable>(xStart: PlottableValue<X>, xEnd: PlottableValue<X>, y: CGFloat? = nil) { mark = Mark(.rule, x: .span(xStart.encoded, xEnd.encoded), y: .fixed(y)) }
+    /// In space. It takes two points and a range, along which it goes.
+    nonisolated public init(x: PlottableValue<some Plottable>, y: PlottableValue<some Plottable>, z: PlottableValue<some Plottable>) {
+        mark = Mark(.rule, x: .value(x.encoded), y: .value(y.encoded))
+        mark.z = .value(z.encoded)
+    }
     public func _collect(into marks: _MarkCollector) { marks.marks.append(mark) }
 }
 
@@ -153,6 +163,11 @@ public struct MarkStackingMethod: Hashable, Sendable, CustomStringConvertible {
         self.init(.fixedSpan(xStart, xEnd), .span(yStart.encoded, yEnd.encoded))
     }
     nonisolated public init(xStart: CGFloat? = nil, xEnd: CGFloat? = nil, yStart: CGFloat? = nil, yEnd: CGFloat? = nil) { self.init(.fixedSpan(xStart, xEnd), .fixedSpan(yStart, yEnd)) }
+    /// In space. It takes one point, and two ranges that it fills.
+    nonisolated public init(x: PlottableValue<some Plottable>, y: PlottableValue<some Plottable>, z: PlottableValue<some Plottable>) {
+        mark = Mark(.rectangle, x: .value(x.encoded), y: .value(y.encoded))
+        mark.z = .value(z.encoded)
+    }
     public func _collect(into marks: _MarkCollector) { marks.marks.append(mark) }
 }
 

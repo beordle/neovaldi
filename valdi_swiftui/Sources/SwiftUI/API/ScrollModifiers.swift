@@ -29,6 +29,8 @@ struct ScrollSettings {
     var behavior: (any ScrollTargetBehavior)?
     var position: Position?
     var listeners: [Listener] = []
+    /// Whether the bars light up as it appears, and what they do so for when it changes.
+    var flashesOnAppear = false, flashes: [UncheckedBox<any Equatable>] = []
 
     var paged: Bool { ((behavior as? AnyScrollTargetBehavior)?.base ?? behavior) is PagingScrollTargetBehavior }
     /// For the scroll views in the content of one.
@@ -95,6 +97,12 @@ extension View {
             if axes.contains(.vertical) { $0.verticalIndicators = visibility }
             if axes.contains(.horizontal) { $0.horizontalIndicators = visibility }
         }
+    }
+    /// The bars that can be seen light up for a moment.
+    nonisolated public func scrollIndicatorsFlash(onAppear: Bool) -> some View { scroll { $0.flashesOnAppear = onAppear } }
+    nonisolated public func scrollIndicatorsFlash(trigger value: some Equatable) -> some View {
+        let value = UncheckedBox<any Equatable>(value)
+        return scroll { $0.flashes.append(value) }
     }
     nonisolated public func scrollBounceBehavior(_ behavior: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View {
         scroll {

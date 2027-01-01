@@ -84,7 +84,7 @@ import Testing
                 screen.session.event(element: page.id, name: "onDrag", arguments: #"[{"deltaX":\#(x),"deltaY":2,"state":\#(state)}]"#)
                 screen.session.update()
             }
-            drag(20, 0)
+            drag(0, 0); drag(20, 1)
             #expect(lines() == ["root+"])
             drag(30, 2)
             #expect(lines() == ["root-"])
@@ -239,11 +239,11 @@ import Testing
             var body: some View { NavigationView { List { ForEach(fruits, id: \.self) { Text(verbatim: $0) }.onDelete { fruits.remove(atOffsets: $0) } }.navigationTitle("Fruits").toolbar { EditButton() } } }
         }
         let screen = Screen(Self.phone) { Fruits() }
-        #expect(!screen.all.contains { $0.attributes["accessibilityLabel"] as? String == "移除" })
+        #expect(!screen.all.contains { ($0.attributes["accessibilityLabel"] as? String)?.hasPrefix("移除") == true })
         screen.send("onTap", to: "编辑")
-        #expect(screen.all.filter { $0.attributes["accessibilityLabel"] as? String == "移除" }.count == 2)
+        #expect(screen.all.filter { ($0.attributes["accessibilityLabel"] as? String)?.hasPrefix("移除") == true }.count == 2)
         screen.send("onTap", to: "完成")
-        #expect(!screen.all.contains { $0.attributes["accessibilityLabel"] as? String == "移除" })
+        #expect(!screen.all.contains { ($0.attributes["accessibilityLabel"] as? String)?.hasPrefix("移除") == true })
     }
     @Test func aPageReadsWhetherItIsEditedAndOthersAreNot() {
         struct Named: View {

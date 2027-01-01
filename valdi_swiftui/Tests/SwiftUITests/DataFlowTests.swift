@@ -255,6 +255,24 @@ extension FocusedValues {
         #expect(screen.texts.contains("window: -"))
     }
 
+    /// Where there is nothing to say, what is said around it is heard.
+    @Test func aFocusedValueMayBeMissing() {
+        struct Page: View {
+            struct Bar: View { @FocusedValue(\.title) var title; var body: some View { Text(verbatim: "bar \(title ?? "nothing")") } }
+            @State var name: String?
+            var body: some View { VStack { Bar(); Button("name") { name = name == nil ? "own" : nil }; VStack { Text("x").focusedSceneValue(\.title, name) }.focusedSceneValue(\.title, "around") } }
+        }
+        let screen = Screen(CGSize(width: 300, height: 400)) { Page() }
+        #expect(screen.texts.contains("bar around"))
+        screen.send("onTap", to: "name")
+        #expect(screen.texts.contains("bar own"))
+        screen.send("onTap", to: "name")
+        #expect(screen.texts.contains("bar around"))
+        var values = FocusedValues(); values.title = "a"
+        #expect(values != FocusedValues())
+        var others = FocusedValues(); others.title = "a"
+        #expect(values == others)
+    }
     @Test func focusedObjectsAreFollowed() {
         struct Bar: View {
             @FocusedObject var store: Store?

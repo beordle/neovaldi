@@ -154,9 +154,23 @@ await step('12-import-a-file', async () => {
   await shows('684 字节');
 });
 await step('13-export-the-list', async () => {
+  const isTheList = (name, content) => {
+    if (name !== 'files.txt' || content !== '外壳.3mf\n齿轮.stl') throw new Error(`${name}: ${content}`);
+  };
+  // Where the browser lets a page save where the user chooses. The dialog itself is the system's, which no script reaches.
+  await session.page.evaluate(() => {
+    globalThis.genuineSavePicker = globalThis.showSaveFilePicker;
+    globalThis.saved = [];
+    globalThis.showSaveFilePicker = async ({ suggestedName }) => ({ createWritable: async () => ({ write: async (file) => { globalThis.saved.push(suggestedName, await file.text()); }, close: async () => {} }) });
+  });
+  await session.tap('导出清单');
+  await session.page.waitForFunction(() => globalThis.saved.length === 2, null, { timeout: 8000 });
+  isTheList(...await session.page.evaluate(() => globalThis.saved));
+  // And where it does not.
+  await session.page.evaluate(() => { globalThis.showSaveFilePicker = undefined; });
   const [download] = await Promise.all([session.page.waitForEvent('download', { timeout: 8000 }), session.tap('导出清单')]);
-  const content = fs.readFileSync(await download.path(), 'utf8');
-  if (download.suggestedFilename() !== 'files.txt' || content !== '外壳.3mf\n齿轮.stl') throw new Error(`${download.suggestedFilename()}: ${content}`);
+  isTheList(download.suggestedFilename(), fs.readFileSync(await download.path(), 'utf8'));
+  await session.page.evaluate(() => { globalThis.showSaveFilePicker = globalThis.genuineSavePicker; });
 });
 await step('14-open-a-page-and-come-back', async () => {
   await session.tap(/^齿轮/);

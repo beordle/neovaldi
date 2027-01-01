@@ -40,8 +40,8 @@ import SystemScreens
         purpose.withUTF8 { neovaldi_app_describe_field($0.baseAddress, Int32($0.count)) }
     }
 
-    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) {
-        HostServices.call("files.choose", ["accept": extensions.map { "." + $0 }.joined(separator: ","), "multiple": allowsMultiple]) { result in
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, place: [String: String], completion: @escaping ([URL]) -> Void) {
+        HostServices.call("files.choose", ["accept": extensions.map { "." + $0 }.joined(separator: ","), "multiple": allowsMultiple].merging(place) { $1 } as [String: Any]) { result in
             completion(((try? result.get().read([String].self)) ?? []).map { URL(fileURLWithPath: $0) })
         }
     }
@@ -232,7 +232,8 @@ public func swiftuiWheel(_ x: Double, _ y: Double, _ across: Double, _ down: Dou
     MainActor.assumeIsolated { Host.session?.wheel(at: CGPoint(x: x, y: y), by: CGSize(width: across, height: down)) == true ? 1 : 0 }
 }
 
-/// Something is done to an element by its name: pressed 0, left 1, raised 2, lowered 3, or its action number `index` 4. 1 if the app has done it.
+/// Something is done to an element by its name: pressed 0, left 1, raised 2, lowered 3, its action number `index` 4, made larger or smaller 5, scrolled
+/// to an edge 6. 1 if the app has done it.
 @_expose(wasm, "swiftui_perform") @_cdecl("swiftui_perform")
 public func swiftuiPerform(_ element: UInt32, _ request: Int32, _ index: Int32) -> Int32 {
     guard let request = AccessibilityRequest(rawValue: request) else { return 0 }

@@ -20,6 +20,8 @@ class Disk {
   steps = 0;
   endsAt = Infinity;
   quota = Infinity;
+  /** What a full one says that it has, if that is not so. */
+  claims;
   get used() { return [...this.files.values()].reduce((sum, { bytes }) => sum + bytes.length, 0); }
   step() {
     if (this.steps > this.endsAt) throw new Killed();
@@ -104,12 +106,13 @@ class Page {
     if (!message) return false;
     if (message.stays) return true;
     if (message.leave) { this.store.close(); return true; }
+    if (message.measure) { this.kept.measured(this.disk.quota - this.disk.used); return true; }
     let answer;
     try {
       answer = { ...await this.store.change(message.change), sequence: this.store.sequence, room: this.disk.quota - this.disk.used };
     } catch (error) {
       if (error instanceof Killed) throw error;
-      answer = { failed: { name: error.name, message: error.message } };
+      answer = { failed: { name: error.name, message: error.message }, room: this.disk.claims ?? this.disk.quota - this.disk.used };
     }
     this.kept.answer(answer);
     // A browser that never says how little there is.
@@ -250,6 +253,44 @@ test('a full disk is told of, and what is removed makes room', async () => {
   assert.deepEqual(page.files.list('/home'), ['/home/c']);
 });
 
+test('what found no room makes some for what comes at once after it is removed', async () => {
+  for (const claims of [undefined, Infinity]) {
+    const disk = new Disk(), page = await Page.open(disk, new Map()), { program: app } = page;
+    const save = (path, size) => {
+      const { descriptor } = app.open(`${path}.new`, 1);
+      const error = app.put(descriptor, new Uint8Array(size).fill(1), 0) || app.rename(`${path}.new`, path);
+      app.wasi.fd_close(descriptor);
+      if (error) app.path('path_unlink_file', `${path}.new`);
+      return error;
+    };
+    assert.equal(save('home/project', 1000), 0);
+    await page.rest();
+    disk.quota = disk.used + 100000;
+    disk.claims = claims;
+    page.kept.room = Infinity;
+    assert.equal(save('home/model', 300000), 0);
+    await page.rest();
+    assert.deepEqual(page.notes, ['full']);
+    assert.equal(save('home/project', 2000), Errno.noSpace);
+    assert.equal(app.path('path_unlink_file', 'home/model'), 0);
+    assert.equal(save('home/project', 2000), 0);
+    await page.rest();
+    assert.deepEqual([page.notes, page.kept.isKept], [['full', undefined], true]);
+  }
+});
+
+test('room that is made elsewhere is found by whoever tries it again', async () => {
+  const disk = new Disk();
+  disk.quota = 1 << 20;
+  const page = await Page.open(disk, new Map());
+  const { descriptor } = page.program.open('home/a', 1), contents = new Uint8Array(2 << 20);
+  assert.equal(page.program.put(descriptor, contents, 0), Errno.noSpace);
+  disk.quota = 8 << 20;
+  await page.rest();
+  assert.equal(page.program.put(descriptor, contents, 0), 0);
+  await page.rest();
+  assert(page.kept.isKept);
+});
 test('what found no room is there on the next page, which says so and keeps it once there is room', async () => {
   const disk = new Disk(), storage = new Map();
   let page = await Page.open(disk, storage, 100000);

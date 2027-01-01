@@ -527,6 +527,8 @@ import UIKit
 
     @ObservationIgnored private var isAskedToFollow = false
     func follow() {
+        // They may have decided it before.
+        user.ready()
         if !user.isKnown {
             isAskedToFollow = true
             return user.ask()

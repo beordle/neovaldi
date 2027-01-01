@@ -33,6 +33,7 @@ import CoreGraphics
     open func viewDidAppear(_ animated: Bool) {}
     open func viewWillDisappear(_ animated: Bool) {}
     open func viewDidDisappear(_ animated: Bool) {}
+    open func updateViewConstraints() {}
     open func viewWillLayoutSubviews() {}
     open func viewDidLayoutSubviews() {}
 

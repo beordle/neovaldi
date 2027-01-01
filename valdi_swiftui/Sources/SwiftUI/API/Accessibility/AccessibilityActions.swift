@@ -14,6 +14,29 @@ public struct AccessibilityActionKind: Equatable, Sendable {
     /// One more that the view has, which goes by this name.
     public init(named name: Text) { kind = .named(name) }
 }
+/// Under which name actions are found together.
+public struct AccessibilityActionCategory: Equatable, Sendable {
+    private enum Kind: Equatable, Sendable { case `default`, edit, named(Text) }
+    private let kind: Kind
+    /// Beside the view's other actions, under no name of their own.
+    public static let `default` = AccessibilityActionCategory(kind: .default)
+    /// What changes a text.
+    public static let edit = AccessibilityActionCategory(kind: .edit)
+    private init(kind: Kind) { self.kind = kind }
+    public init(_ name: Text) { kind = .named(name) }
+    public init(_ nameKey: LocalizedStringKey) { self.init(Text(nameKey)) }
+    @_disfavoredOverload
+    public init(_ nameResource: LocalizedStringResource) { self.init(Text(nameResource)) }
+    @_disfavoredOverload
+    public init(_ name: some StringProtocol) { self.init(Text(name)) }
+    func name(in environment: EnvironmentValues) -> String? {
+        switch kind {
+        case .default: nil
+        case .edit: environment.locale.word("编辑", "Edit")
+        case .named(let name): name.spoken(in: environment)
+        }
+    }
+}
 public enum AccessibilityAdjustmentDirection: Hashable, Sendable { case increment, decrement }
 public enum AccessibilityHeadingLevel: UInt, Hashable, Sendable {
     case unspecified, h1, h2, h3, h4, h5, h6
@@ -43,83 +66,6 @@ extension AccessibilityAttachmentModifier {
         func place(in size: CGSize) -> CGPoint { switch self { case .point(let point): point; case .unit(let unit): CGPoint(x: unit.x * size.width, y: unit.y * size.height) } }
     }
 }
-
-/// What is said of an element that the engine's own tree has no words for. The page that shows the tree to a screen reader is given it
-/// beside the tree, and hands back what the user has done.
-struct SpokenDetails {
-    struct Note { let id, label, value: String; let isImportant: Bool }
-    var level: Int?
-    /// What else a voice may call it, the best first.
-    var inputLabels: [String] = []
-    var notes: [Note] = []
-    /// Whether the keys and a voice stop at it, if that is not as its kind says.
-    var responds: Bool?
-    /// Where it is pressed, from its corner.
-    var point: CGPoint?
-    var activate: (() -> Void)?, escape: (() -> Void)?
-    var actions: [(name: String, perform: () -> Void)] = []
-    var adjust: ((AccessibilityAdjustmentDirection) -> Void)?
-    /// Told when the focus comes and goes, and whether it is wanted here.
-    var focus: [FocusLink] = []
-    /// Whether it takes the focus only to hear the keys.
-    var isKeyTarget = false
-    var shortcut: (keys: KeyboardShortcut, perform: () -> Void)?
-    /// What it is on the page, where the engine does not know it for a control.
-    var role: String?
-    /// The values of the chart that it is.
-    var chart: ChartTable?
-
-    var isEmpty: Bool {
-        level == nil && inputLabels.isEmpty && notes.isEmpty && responds == nil && point == nil && activate == nil && escape == nil && actions.isEmpty && adjust == nil && focus.isEmpty && !isKeyTarget && shortcut == nil && role == nil && chart == nil
-    }
-    /// What cannot be used can still be read.
-    mutating func goOutOfUse() { (activate, escape, actions, adjust, shortcut) = (nil, nil, [], nil, nil) }
-    /// Goes on to an element in the one that it was said of.
-    mutating func goInside(_ element: Element) {
-        guard let point, case .number(let left)? = element.attributes["left"], case .number(let top)? = element.attributes["top"] else { return }
-        self.point = CGPoint(x: point.x - left, y: point.y - top)
-    }
-    /// More of the same view, said farther out.
-    mutating func add(_ other: SpokenDetails) {
-        level = other.level ?? level
-        if !other.inputLabels.isEmpty { inputLabels = other.inputLabels }
-        notes = notes.filter { note in !other.notes.contains { $0.id == note.id } } + other.notes
-        (responds, point) = (other.responds ?? responds, other.point ?? point)
-        (activate, escape, adjust) = (other.activate ?? activate, other.escape ?? escape, other.adjust ?? adjust)
-        actions += other.actions
-        focus += other.focus
-        isKeyTarget = isKeyTarget || other.isKeyTarget
-        (shortcut, role, chart) = (shortcut ?? other.shortcut, role ?? other.role, other.chart ?? chart)
-    }
-    /// As the page reads it (`valdi_glass/web/page_accessibility.mjs`); nil where there is nothing to say.
-    var json: String? {
-        guard !isEmpty else { return nil }
-        var parts: [String: Any] = [:]
-        if let level { parts["level"] = level }
-        if !inputLabels.isEmpty { parts["inputLabels"] = inputLabels }
-        for (name, isImportant) in [("notes", false), ("important", true)] {
-            let notes = notes.filter { $0.isImportant == isImportant }
-            if !notes.isEmpty { parts[name] = notes.map { [$0.label, $0.value] } }
-        }
-        if let responds { parts["responds"] = responds }
-        if let point { parts["point"] = [Double(point.x), Double(point.y)] }
-        if !actions.isEmpty { parts["actions"] = actions.map(\.name) }
-        for (name, isThere) in [("activates", activate != nil), ("adjusts", adjust != nil), ("tellsFocus", focus.contains(where: \.isAskedFor)), ("focused", focus.contains(where: \.isFocused)), ("hearsKeys", isKeyTarget)] where isThere {
-            parts[name] = true
-        }
-        if let role { parts["role"] = role }
-        if let shortcut { parts["shortcut"] = shortcut.keys.ariaName }
-        // The points of a chart are written once, and not each time that something else about it is.
-        guard !parts.isEmpty, let rest = Self.json(parts) else { return chart.map { "{\"chart\":\($0.json)}" } }
-        return chart.map { "{\"chart\":\($0.json),\(rest.dropFirst())" } ?? rest
-    }
-    static func json(_ parts: [String: Any]) -> String? {
-        (try? JSONSerialization.data(withJSONObject: parts, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) }
-    }
-}
-
-/// What is done to an element by its name, and not by a touch.
-public enum AccessibilityRequest: Int32, Sendable { case activate, escape, increment, decrement, named }
 
 // Each of these is there twice: on any view, and on one of which something was said already.
 extension View {
@@ -159,6 +105,12 @@ extension View {
     nonisolated public func accessibilityCustomContent<V: StringProtocol>(_ key: AccessibilityCustomContentKey, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(key, Text(value), importance: importance) }
     nonisolated public func accessibilityCustomContent(_ label: Text, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { saying(.custom(AccessibilityCustomContentKey(label, id: label.spoken(in: EnvironmentValues())), value, isImportant: importance == .high)) }
     nonisolated public func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(Text(labelKey), value, importance: importance) }
+    @_disfavoredOverload
+    nonisolated public func accessibilityCustomContent(_ label: LocalizedStringResource, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(Text(label), value, importance: importance) }
+    @_disfavoredOverload
+    nonisolated public func accessibilityCustomContent(_ label: LocalizedStringResource, _ valueResource: LocalizedStringResource, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(Text(label), Text(valueResource), importance: importance) }
+    @_disfavoredOverload
+    nonisolated public func accessibilityCustomContent<V: StringProtocol>(_ label: LocalizedStringResource, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(Text(label), Text(value), importance: importance) }
     nonisolated public func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ valueKey: LocalizedStringKey, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(Text(labelKey), Text(valueKey), importance: importance) }
     @_disfavoredOverload
     nonisolated public func accessibilityCustomContent<V: StringProtocol>(_ labelKey: LocalizedStringKey, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(Text(labelKey), Text(value), importance: importance) }
@@ -173,7 +125,11 @@ extension View {
         return accessibilityActions { Button(action: action) { label } }
     }
     /// The buttons are actions of the view, and nobody sees them.
-    nonisolated public func accessibilityActions<Content: View>(@ViewBuilder _ content: () -> Content) -> some View { modifier(AccessibilityActionsModifier(content: content().buttonStyle(UnseenButtonStyle()))) }
+    nonisolated public func accessibilityActions<Content: View>(@ViewBuilder _ content: () -> Content) -> some View { accessibilityActions(category: .default, content) }
+    /// They are found together, under the name of the category.
+    nonisolated public func accessibilityActions<Content: View>(category: AccessibilityActionCategory, @ViewBuilder _ content: () -> Content) -> some View {
+        modifier(AccessibilityActionsModifier(category: category, content: content().buttonStyle(UnseenButtonStyle())))
+    }
 }
 /// A button that nobody sees has a name and does something, and spends nothing on its looks.
 private struct UnseenButtonStyle: PrimitiveButtonStyle {
@@ -217,6 +173,12 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
     nonisolated public func accessibilityCustomContent<V: StringProtocol>(_ key: AccessibilityCustomContentKey, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Content, Modifier> { accessibilityCustomContent(key, Text(value), importance: importance) }
     nonisolated public func accessibilityCustomContent(_ label: Text, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Content, Modifier> { saying(.custom(AccessibilityCustomContentKey(label, id: label.spoken(in: EnvironmentValues())), value, isImportant: importance == .high)) }
     nonisolated public func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Content, Modifier> { accessibilityCustomContent(Text(labelKey), value, importance: importance) }
+    @_disfavoredOverload
+    nonisolated public func accessibilityCustomContent(_ label: LocalizedStringResource, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Content, Modifier> { accessibilityCustomContent(Text(label), value, importance: importance) }
+    @_disfavoredOverload
+    nonisolated public func accessibilityCustomContent(_ label: LocalizedStringResource, _ valueResource: LocalizedStringResource, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Content, Modifier> { accessibilityCustomContent(Text(label), Text(valueResource), importance: importance) }
+    @_disfavoredOverload
+    nonisolated public func accessibilityCustomContent<V: StringProtocol>(_ label: LocalizedStringResource, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Content, Modifier> { accessibilityCustomContent(Text(label), Text(value), importance: importance) }
     nonisolated public func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ valueKey: LocalizedStringKey, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Content, Modifier> { accessibilityCustomContent(Text(labelKey), Text(valueKey), importance: importance) }
     @_disfavoredOverload
     nonisolated public func accessibilityCustomContent<V: StringProtocol>(_ labelKey: LocalizedStringKey, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Content, Modifier> { accessibilityCustomContent(Text(labelKey), Text(value), importance: importance) }
@@ -224,6 +186,7 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
 
 /// The controls of a view that is never seen are what can be done to another.
 private struct AccessibilityActionsModifier: PrimitiveModifier {
+    let category: AccessibilityActionCategory
     let content: any View
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { AccessibilityActionsItem(self, inner, node) }
 }
@@ -234,7 +197,8 @@ private struct AccessibilityActionsModifier: PrimitiveModifier {
         let last = pass.elements.count
         wrap(frame, proposal, &pass, [:])
         var details = SpokenDetails()
-        details.actions = side.controls(modifier.content, node, pass).map { ($0.name, $0.press) }
+        let actions = side.controls(modifier.content, node, pass).map { SpokenDetails.Action(name: $0.name, perform: $0.press) }
+        if let category = modifier.category.name(in: node.environment) { details.groups = [SpokenDetails.Group(name: category, isRotor: false, actions: actions)] } else { details.actions = actions }
         if node.environment.isEnabled { pass.elements[last].describe([:], details) }
     }
     override func unmount() {

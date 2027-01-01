@@ -97,7 +97,8 @@ void ShapeLayer::setFillColor(Color fillColor) {
 
 void ShapeLayer::setFillLinearGradient(std::vector<Scalar>&& locations,
                                        std::vector<Color>&& colors,
-                                       LinearGradientOrientation orientation) {
+                                       LinearGradientOrientation orientation,
+                                       GradientInterpolation interpolation) {
     if (_fillGradientWrapper.clearIfNeeded(GradientWrapper::GradientType::RADIAL)) {
         setNeedsDisplay();
     }
@@ -109,7 +110,7 @@ void ShapeLayer::setFillLinearGradient(std::vector<Scalar>&& locations,
         return;
     }
 
-    _fillGradientWrapper.setAsLinear(std::move(locations), std::move(colors), orientation);
+    _fillGradientWrapper.setAsLinear(std::move(locations), std::move(colors), orientation, interpolation);
 
     if (_fillGradientWrapper.isDirty()) {
         setNeedsDisplay();
@@ -118,7 +119,8 @@ void ShapeLayer::setFillLinearGradient(std::vector<Scalar>&& locations,
 
 void ShapeLayer::setFillRadialGradient(std::vector<Scalar>&& locations,
                                        std::vector<Color>&& colors,
-                                       std::optional<Scalar> sweepStart) {
+                                       std::optional<GradientSweep> sweep,
+                                       GradientInterpolation interpolation) {
     if (_fillGradientWrapper.clearIfNeeded(GradientWrapper::GradientType::LINEAR)) {
         setNeedsDisplay();
     }
@@ -130,7 +132,7 @@ void ShapeLayer::setFillRadialGradient(std::vector<Scalar>&& locations,
         return;
     }
 
-    _fillGradientWrapper.setAsRadial(std::move(locations), std::move(colors), sweepStart);
+    _fillGradientWrapper.setAsRadial(std::move(locations), std::move(colors), sweep, interpolation);
 
     if (_fillGradientWrapper.isDirty()) {
         setNeedsDisplay();

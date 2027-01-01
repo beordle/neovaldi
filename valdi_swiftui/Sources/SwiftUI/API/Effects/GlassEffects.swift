@@ -68,25 +68,25 @@ private struct GlassContainerModifier: PrimitiveModifier, Equatable {
 }
 /// The engine lets glass flow together that lies side by side in one element. So the container takes it out of the views that stand
 /// on it, and puts it beneath the first of them.
-@MainActor private final class GlassContainerItem: ModifierItem<GlassContainerModifier> {
+@MainActor final class GlassFlow {
+    /// How near glass comes to other glass before the two begin to reach for each other.
+    var spacing: CGFloat = 0
     private struct Piece { var element: Element; var frame: CGRect; var tag: GlassTag }
     /// Where each glass was in the last layout.
     private var places: [UInt32: CGRect] = [:], named: [GlassTag.Name: CGRect] = [:]
 
-    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        pass.add(elementID("container"), "view", frame) { inside in
-            inner.render(CGRect(origin: .zero, size: frame.size), proposal, &inside)
-            var pieces: [Piece] = []
-            guard let first = inside.elements.indices.first(where: { index in
-                take(from: &inside.elements[index], .zero, &pieces)
-                return !pieces.isEmpty
-            }) else { return }
-            for index in inside.elements.indices.dropFirst(first + 1) { take(from: &inside.elements[index], .zero, &pieces) }
-            // A glass that stood there itself has gone from there, and left an empty place.
-            let glass = flowing(united(pieces))
-            inside.elements.insert(contentsOf: glass, at: first)
-            inside.elements.removeAll { $0.elementClass == Self.taken }
-        }
+    /// What is in the container.
+    func gather(_ elements: inout [Element]) {
+        var pieces: [Piece] = []
+        guard let first = elements.indices.first(where: { index in
+            take(from: &elements[index], .zero, &pieces)
+            return !pieces.isEmpty
+        }) else { return }
+        for index in elements.indices.dropFirst(first + 1) { take(from: &elements[index], .zero, &pieces) }
+        // A glass that stood there itself has gone from there, and left an empty place.
+        let glass = flowing(united(pieces))
+        elements.insert(contentsOf: glass, at: first)
+        elements.removeAll { $0.elementClass == Self.taken }
     }
     private static let taken = ""
     private func number(_ element: Element, _ name: String) -> CGFloat { if case .number(let value)? = element.attributes[name] { CGFloat(value) } else { 0 } }
@@ -127,7 +127,7 @@ private struct GlassContainerModifier: PrimitiveModifier, Equatable {
     /// The radius of the neck between two glasses, of the container's spacing, and so how near they begin to reach for each other.
     /// Measured of one container on iOS 26, with a spacing of 30, whose necks are round to a fifth of a point.
     private static let shareOfSpacing: CGFloat = 0.8
-    private var reach: CGFloat { max(modifier.spacing, 0) * Self.shareOfSpacing }
+    private var reach: CGFloat { max(spacing, 0) * Self.shareOfSpacing }
 
     /// Those that are within reach of each other are one group for the engine.
     private func flowing(_ pieces: [Piece]) -> [Element] {
@@ -163,11 +163,22 @@ private struct GlassContainerModifier: PrimitiveModifier, Equatable {
                     let nearest = before.values.min { gap($0, piece.frame) < gap($1, piece.frame) }!, same = piece.tag.name.flatMap { known[$0] }
                     let transition = piece.tag.transition ?? .matchedGeometry
                     if transition != .identity, let same { lie(same, &glass.entering) }
-                    else if transition == .matchedGeometry, gap(nearest, piece.frame) < max(modifier.spacing, 1) { lie(nearest, &glass.entering) }
+                    else if transition == .matchedGeometry, gap(nearest, piece.frame) < max(spacing, 1) { lie(nearest, &glass.entering) }
                     else if transition != .identity { glass.entering["opacity"] = .number(0) }
                 }
                 return glass
             }
+        }
+    }
+}
+
+@MainActor private final class GlassContainerItem: ModifierItem<GlassContainerModifier> {
+    private let flow = GlassFlow()
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        flow.spacing = modifier.spacing
+        pass.add(elementID("container"), "view", frame) { inside in
+            inner.render(CGRect(origin: .zero, size: frame.size), proposal, &inside)
+            flow.gather(&inside.elements)
         }
     }
 }

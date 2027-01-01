@@ -223,4 +223,37 @@ import Testing
         for _ in 0..<100 where !(screen.texts.contains("count 1") && screen.text("count 1").minY == place) { try await Task.sleep(for: .milliseconds(5)); screen.session.update() }
         #expect(screen.text("count 1").minY == place)
     }
+    /// The bars light up where they are, for a moment.
+    @Test func theBarsFlash() {
+        @MainActor struct Page: View {
+            var onAppear = false, shows = ScrollIndicatorVisibility.automatic, tall: CGFloat = 1000
+            @State var count = 0
+            var body: some View {
+                VStack(spacing: 0) {
+                    Button("flash") { count += 1 }
+                    ScrollView { Color.red.frame(height: tall) }.frame(height: 400).scrollIndicators(shows).scrollIndicatorsFlash(onAppear: onAppear).scrollIndicatorsFlash(trigger: count)
+                }
+            }
+        }
+        func bars(_ screen: Screen) -> [RecordingBackend.Node] { screen.backend.root!.all.filter { $0.frame.width == ScrollBar.thickness } }
+        let quiet = Screen(CGSize(width: 300, height: 500)) { Page() }
+        #expect(bars(quiet).isEmpty)
+        for _ in 0..<2 {
+            quiet.send("onTap", to: "flash")
+            #expect(bars(quiet).count == 1)
+            #expect(bars(quiet).first.map { $0.frame.minX == 300 - ScrollBar.fromEdge && ($0.start["opacity"] as? Double ?? 0) == ScrollBar.flash } == true)
+            quiet.settle()
+            #expect(bars(quiet).isEmpty)
+        }
+        let first = Screen(CGSize(width: 300, height: 500)) { Page(onAppear: true) }
+        #expect(bars(first).count == 1)
+        // One that is hidden, or has nothing to scroll, does not.
+        for page in [Page(shows: .hidden), Page(tall: 100)] {
+            let screen = Screen(CGSize(width: 300, height: 500)) { page }
+            screen.send("onTap", to: "flash")
+            #expect(bars(screen).isEmpty)
+        }
+        #expect(ScrollBar.place(extent: 400, less: 0, range: 600, offset: 0)?.lowerBound == 6)
+        #expect(ScrollBar.place(extent: 400, less: 0, range: 600, offset: 600)?.upperBound == 394)
+    }
 }

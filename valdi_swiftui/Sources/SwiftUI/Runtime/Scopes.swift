@@ -155,8 +155,10 @@ private final class TransactionNode<V: View>: _TypedNode<ModifiedContent<V, Tran
     var isBody = false
     private let scoped: (Transaction) -> Transaction
     private weak var transitionNode: (any TransitionHolder)?
-    init(_ inner: LayoutItem, holder: (any TransitionHolder)? = nil, _ scoped: @escaping (Transaction) -> Transaction) {
-        self.scoped = scoped
+    /// How much of it is seen, where a transition only fades it.
+    private let opacity: () -> Double?
+    init(_ inner: LayoutItem, holder: (any TransitionHolder)? = nil, opacity: @escaping () -> Double? = { nil }, _ scoped: @escaping (Transaction) -> Transaction) {
+        (self.scoped, self.opacity) = (scoped, opacity)
         transitionNode = holder
         super.init(inner)
     }
@@ -167,7 +169,9 @@ private final class TransactionNode<V: View>: _TypedNode<ModifiedContent<V, Tran
         let outer = pass.transaction
         pass.transaction = scoped(outer)
         if isBody { pass.outerTransactions.append(outer) }
-        inner.render(frame, proposal, &pass)
+        if let opacity = opacity() {
+            pass.add(elementID("fading"), "view", frame, ["opacity": .number(opacity)]) { inner.render(CGRect(origin: .zero, size: frame.size), proposal, &$0) }
+        } else { inner.render(frame, proposal, &pass) }
         if isBody { pass.outerTransactions.removeLast() }
         pass.transaction = outer
     }
@@ -185,7 +189,12 @@ private final class TransitionNode<V: View>: _TypedNode<ModifiedContent<V, Trans
     private var content: _ViewNode!
     private var phase = TransitionPhase.identity
     private var current = (number: 0, transaction: Transaction())
-    private lazy var scopes = Shells { [unowned self] in ScopeItem($0, holder: self) { [unowned self] in scoped($0) } }
+    /// Whether it does not move what comes or goes.
+    private var isStill = false
+    private var fades: Bool { isStill && transition._hasMotion(isInsertion: phase != .didDisappear) }
+    private lazy var scopes = Shells { [unowned self] in
+        ScopeItem($0, holder: self, opacity: { [unowned self] in isStill ? fades && !phase.isIdentity ? 0 : 1 : nil }) { [unowned self] in scoped($0) }
+    }
     override init(_ view: ModifiedContent<V, TransitionModifier>, _ context: _NodeContext) {
         super.init(view, context)
         graph.evaluate(self)
@@ -204,8 +213,10 @@ private final class TransitionNode<V: View>: _TypedNode<ModifiedContent<V, Trans
         // The view stays the same value from phase to phase.
         let inner = _TransitionContent(view: view.content, stamp: stamp)
         func open<T: Transition>(_ transition: T) -> any View {
-            transition.body(content: PlaceholderContentView(view: inner, holder: UncheckedBox(.init(node: self))), phase: phase)
+            transition.body(content: PlaceholderContentView(view: inner, holder: UncheckedBox(.init(node: self))), phase: fades ? .identity : phase)
         }
+        // Who wants less motion sees it fade. The view keeps its place in the transition, and its state, if that changes meanwhile.
+        isStill = environment.accessibilityReduceMotion && (transition._hasMotion(isInsertion: true) || transition._hasMotion(isInsertion: false))
         let body = reading { open(transition) }
         if let content, content.update(any: body, environment) { return }
         content?.unmount()

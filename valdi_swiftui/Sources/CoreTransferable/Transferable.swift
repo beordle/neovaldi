@@ -1,5 +1,6 @@
 import Combine
 @_exported import Foundation
+@_exported import FoundationAdditions
 @_exported import UniformTypeIdentifiers
 
 /// Something that can be given to another place in the app, or to another app.
@@ -93,8 +94,8 @@ extension Transferable {
     /// Writes the item as a file into the folder, by the name that it suggests.
     public func export(to destinationDirectory: URL, contentType: UTType?) async throws -> URL {
         let (form, content) = try await self.content(as: contentType)
-        var name = form.name?(self) ?? content.name ?? { if case .file(let file, _) = content.source { file.lastPathComponent } else { "Untitled" } }()
-        if !name.contains("."), let ending = form.type.preferredFilenameExtension ?? (form.type.conforms(to: .plainText) ? "txt" : nil) { name += "." + ending }
+        let given = form.name?(self) ?? content.name ?? { if case .file(let file, _) = content.source { file.lastPathComponent } else { "Untitled" } }()
+        let name = form.type._filename(given, ending: form.type.conforms(to: .plainText) ? "txt" : nil)
         let file = destinationDirectory.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
         try content.data().write(to: file)
         return file

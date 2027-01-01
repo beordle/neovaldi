@@ -12,6 +12,8 @@ import Testing
         var details: String?
         weak var parent: Node?
         init(_ id: UInt32, _ name: String) { self.id = id; self.name = name }
+        /// What was set without an animation: where one began.
+        var start: [String: Any] = [:]
         func number(_ name: String) -> CGFloat { CGFloat(attributes[name] as? Double ?? 0) }
         var frame: CGRect { CGRect(x: number("left"), y: number("top"), width: number("width"), height: number("height")) }
         /// Where it lies in the root.
@@ -43,6 +45,13 @@ import Testing
     private(set) var animated: [String] = []
     /// The same of all updates since it was emptied.
     var allAnimated: [String] = []
+    /// Where the elements were when their animations began.
+    var firstFrames: [CGRect] {
+        nodes.values.map { node in
+            func number(_ name: String) -> CGFloat { CGFloat(node.start[name] as? Double ?? 0) }
+            return CGRect(x: number("left"), y: number("top"), width: number("width"), height: number("height"))
+        }
+    }
     private(set) var created = 0, destroyed = 0, moved = 0, changed = 0
     private(set) var batches = 0, measures = 0
 
@@ -53,7 +62,8 @@ import Testing
     func describeField(_ purpose: String) { describedFields.append(purpose) }
     /// What was asked for, and how the user answers.
     private(set) var asked: [(extensions: [String], allowsMultiple: Bool, answer: ([URL]) -> Void)] = []
-    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) { asked.append((extensions, allowsMultiple, completion)) }
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, place: [String: String], completion: @escaping ([URL]) -> Void) { asked.append((extensions, allowsMultiple, completion)); places.append(place) }
+    private(set) var places: [[String: String]] = []
     private(set) var handedOver: [(name: String, content: String, shares: Bool)] = []
     func handOver(_ file: URL, shares: Bool) { handedOver.append((file.lastPathComponent, (try? String(contentsOf: file, encoding: .utf8)) ?? "", shares)) }
 
@@ -118,6 +128,7 @@ import Testing
                 default: preconditionFailure("Unknown value")
                 }
                 changed += 1
+                if !isAnimating { node.start[name] = node.attributes[name] }
                 if isAnimating { animated.append("\(node.name).\(name)"); allAnimated.append("\(node.name).\(name)") }
             case 6: _ = double(); _ = bytes(1); _ = double(); _ = double(); _ = bytes(1); _ = u32(); isAnimating = true
             case 7: isAnimating = false
@@ -187,6 +198,8 @@ import Testing
     /// Lets time go by in frames as short as an engine's.
     func play(_ seconds: Double) { for _ in 0..<Int((seconds * 60).rounded()) { pass(1 / 60) } }
     var texts: [String] { all.compactMap { $0.attributes["value"] as? String } }
+    /// What a screen reader calls the elements.
+    var names: [String] { all.compactMap { $0.attributes["accessibilityLabel"] as? String } }
     func text(_ value: String) -> CGRect { all.first { $0.attributes["value"] as? String == value }!.place }
     /// What is filled with a color, the background of the window apart.
     func boxes(_ color: Color) -> [CGRect] {
@@ -218,6 +231,18 @@ import Testing
         let scroll = all.filter { $0.name == "scroll" }[index]
         session.event(element: scroll.id, name: "onScroll", arguments: "[{\"x\": \(Double(offset.x)), \"y\": \(Double(offset.y))}]")
         session.update()
+    }
+    /// A finger goes from the first of these places to the last.
+    func drag(_ points: [CGPoint], ends: Bool = true) {
+        let node = touched(at: points[0]).last { $0.attributes["onTouch"] != nil || $0.attributes["onDrag"] != nil }!, name = node.attributes["onTouch"] != nil ? "onTouch" : "onDrag"
+        for (index, point) in (points + (ends ? [points.last!] : [])).enumerated() {
+            clock.time += 0.05
+            let state = index == 0 ? 0 : index < points.count ? 1 : 2
+            session.event(element: node.id, name: name, arguments: """
+            [{"state": \(state), "x": \(point.x - node.place.minX), "y": \(point.y - node.place.minY), "absoluteX": \(point.x), "absoluteY": \(point.y), "deltaX": \(point.x - points[0].x), "deltaY": \(point.y - points[0].y), "eventTime": \(clock.time), "pointerLocations": [{"x": \(point.x - node.place.minX), "y": \(point.y - node.place.minY)}]}]
+            """)
+            session.update()
+        }
     }
     func touched(at point: CGPoint) -> [RecordingBackend.Node] {
         func hit(_ node: RecordingBackend.Node) -> [RecordingBackend.Node]? {

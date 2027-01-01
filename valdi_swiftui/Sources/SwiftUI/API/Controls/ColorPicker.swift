@@ -15,7 +15,7 @@ public struct ColorPicker<Label: View>: View {
     @MainActor @preconcurrency public var body: some View { Named(label) { name in LabeledControl(label: label) { swatch(name ?? "") } } }
     private func swatch(_ name: String) -> some View {
         Button { isOpen = true } label: {
-            Circle().fill(selection.wrappedValue).padding(4).overlay { Ring().fill(AngularGradient(colors: Hue.colors, center: .center), style: FillStyle(eoFill: true)) }.frame(width: 28, height: 28)
+            Circle().fill(selection.wrappedValue).padding(4).overlay { Ring().fill(.conicGradient(Gradient(colors: Hue.colors).colorSpace(.device), center: .center), style: FillStyle(eoFill: true)) }.frame(width: 28, height: 28)
         }
         .buttonStyle(.plain).opacity(isEnabled ? 1 : 0.4).accessibility(["accessibilityLabel": .string(name)])
         .sheet(isPresented: $isOpen) { ColorSheet(selection: selection, supportsOpacity: supportsOpacity).presentationDetents([.height(supportsOpacity ? 380 : 320)]) }
@@ -86,7 +86,7 @@ private struct ColorSheet: View {
         }.padding(20)
     }
 }
-/// A slider whose line shows what every place on it would give.
+/// A slider whose line shows what every place on it would give: a part of a color goes evenly in the numbers of a display, not for the eye.
 private struct Track: View {
     let value: Binding<Double>
     let name: String
@@ -96,7 +96,7 @@ private struct Track: View {
         GeometryReader { proxy in
             let room = proxy.size.width - 32
             ZStack(alignment: .leading) {
-                Capsule().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)).overlay { Capsule().strokeBorder(Color.separator, lineWidth: 0.5) }
+                Capsule().fill(.linearGradient(Gradient(colors: colors).colorSpace(.device), startPoint: .leading, endPoint: .trailing)).overlay { Capsule().strokeBorder(Color.separator, lineWidth: 0.5) }
                 Circle().fill(thumb).padding(3).background(Color.white, in: Circle()).frame(width: 32, height: 32).offset(x: room * CGFloat(value.wrappedValue))
             }
             .contentShape(Rectangle())

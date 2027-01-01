@@ -25,6 +25,9 @@ import Testing
                 Text("owner \(held.number) \(other.number)")
                 Button("more") { held.number += 1; other.number += 1 }
                 TextField("name", text: Binding(get: { "\(held.number)" }, set: { _ in other.number += 1 })).focused($isFocused)
+                Text("card").draggable("card").accessibilityLabel { _ in Text("card \(held.number)") }.accessibilityShowsLargeContentViewer().accessibilityZoomAction { _ in held.number += 1 }
+                    .accessibilityRotor("rotor") { AccessibilityRotorEntry("entry", id: 1, in: space) { held.number += 1 } }.dynamicTypeSize(.accessibility1)
+                Text("pile").dropDestination(for: String.self) { _, _ in held.number += 1; return true }.accessibilityLinkedGroup(id: 1, in: space)
                 Toggle("on", isOn: Binding(get: { held.number > 0 }, set: { held.number = $0 ? 1 : 0 }))
                 Color.blue.frame(width: 20, height: 20).matchedGeometryEffect(id: "blue", in: space)
                     .gesture(DragGesture().onChanged { _ in held.number += 1 }.simultaneously(with: TapGesture().onEnded { other.number += 1 }))
@@ -102,10 +105,37 @@ import Testing
             let screen = Screen(CGSize(width: 390, height: 844)) { Page(way: way, shown: shown, alive: alive) }
             shown.isShown = true
             screen.session.update(); screen.settle()
+            // While something is shown large, and something is carried without a finger.
+            if let card = screen.all.first(where: { $0.details?.contains("rotor") == true }) {
+                _ = screen.session.perform(.named, on: card.id, index: 2)
+                screen.all.filter { $0.attributes["onLongPress"] != nil }.forEach { screen.session.event(element: $0.id, name: "onLongPress", arguments: "[{\"state\": 0, \"x\": 4, \"y\": 4}]") }
+                screen.session.update()
+            }
             session = screen.session
         }
         for _ in 0..<5 { await Task.yield() }
         #expect(session == nil)
         #expect(alive.count == 0)
+    }
+    /// It is closed while what was on it is on its way out or in: nothing will ever end that way.
+    @Test(arguments: Way.allCases, [0.0, 0.05]) func aSessionEndsInTheMiddleOfAnAnimation(_ way: Way, after: Double) async {
+        for leaves in [true, false] {
+            let alive = Alive()
+            weak var session: HostingSession?
+            do {
+                let shown = Shown()
+                let screen = Screen(CGSize(width: 390, height: 844)) { Page(way: way, shown: shown, alive: alive) }
+                if leaves {
+                    shown.isShown = true
+                    screen.session.update(); screen.settle()
+                }
+                withAnimation(.linear(duration: 1)) { shown.isShown = !leaves }
+                screen.session.update()
+                if after > 0 { screen.pass(after) }
+                session = screen.session
+            }
+            for _ in 0..<5 { await Task.yield() }
+            #expect(session == nil && alive.count == 0, "\(way), leaves \(leaves)")
+        }
     }
 }

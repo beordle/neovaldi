@@ -49,6 +49,7 @@ public enum _SystemColors {
 
 /// A color, which may be another in the light than in the dark.
 open class UIColor: NSObject, @unchecked Sendable {
+    private let mark = AttributeMark()
     private enum Content { case shades(_ColorShades), made((UITraitCollection) -> UIColor) }
     private let content: Content
     public init(_shades shades: _ColorShades) { content = .shades(shades) }

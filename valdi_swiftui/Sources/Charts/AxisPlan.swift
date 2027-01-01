@@ -53,9 +53,10 @@ extension ChartModel {
         return axis == .vertical ? min(max(Int((length / 40).rounded()) + 1, 2), 6) : min(max(Int((length / (isDate ? 78 : 70)).rounded()), 2), isDate ? 7 : 9)
     }
     /// `share` is how much of the scale is seen at once.
-    func plan(_ axis: Axis, length: CGFloat, share: Double = 1) -> PlannedAxis? {
-        guard var dimension = axis == .horizontal ? x : y else { return nil }
-        let settings = axis == .horizontal ? self.settings.xAxis : self.settings.yAxis
+    func plan(_ axis: Axis, length: CGFloat, share: Double = 1) -> PlannedAxis? { plan(Direction(axis), length: length, share: share) }
+    func plan(_ direction: Direction, length: CGFloat, share: Double = 1) -> PlannedAxis? {
+        guard var dimension = self[direction] else { return nil }
+        let settings = self.settings.axis(direction), axis = direction.axis
         let groups = settings.groups ?? [_AxisGroup(preset: .automatic, position: .automatic, values: .automatic)]
         let scale = dimension.scale, isAutomatic = dimension.isAutomatic
         let (low, high) = (min(scale.lower, scale.upper), max(scale.lower, scale.upper))
@@ -146,7 +147,7 @@ extension ChartModel {
     }
     /// Within the unit that the bars stand for there is nothing to mark.
     private var smallestUnit: Ticks.Unit? {
-        marks.lazy.compactMap { mark in [mark.x.first, mark.y.first].compactMap { $0?.interval?.unit }.min { Ticks.seconds($0) < Ticks.seconds($1) } }.first.map { Ticks.Unit(component: $0) }
+        marks.lazy.compactMap { mark in [mark.x.first, mark.y.first, mark.z.first].compactMap { $0?.interval?.unit }.min { Ticks.seconds($0) < Ticks.seconds($1) } }.first.map { Ticks.Unit(component: $0) }
     }
     /// The largest unit that all dates are the start of.
     private static func unit(of dates: [Double], _ calendar: Calendar) -> Ticks.Unit {

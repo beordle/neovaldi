@@ -99,6 +99,9 @@
       height: 100%;
       overflow: hidden;
       pointer-events: none;
+      /* A screen reader selects words in it. */
+      user-select: text;
+      -webkit-user-select: text;
     }
     #accessibility > * {
       position: absolute;
@@ -117,6 +120,15 @@
       line-height: 1;
       overflow: hidden;
       white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+    }
+    /* Read out when it changes, wherever the focus is. */
+    .announcer {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
       opacity: 0;
       pointer-events: none;
     }

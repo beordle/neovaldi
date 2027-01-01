@@ -73,9 +73,10 @@ private struct PointGradient: ShapeStyle {
     let kind: GradientPaint.Kind
     let isLinear: Bool
     func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
-        var stops = gradient.resolved(in: environment)
-        if isLinear { stops = GradientPaint.along(stops) { a, b, part in a.lit(with: b, by: part) } }
-        return _ResolvedStyle(paint: .gradient(GradientPaint(stops: stops, kind: kind, bounds: GraphicsContext.Shading.points)))
+        var paint = gradient.paint(kind, in: environment)
+        if isLinear { paint.mixing = .light }
+        paint.bounds = GraphicsContext.Shading.points
+        return _ResolvedStyle(paint: .gradient(paint))
     }
 }
 private struct TiledImage: ShapeStyle {

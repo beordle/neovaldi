@@ -150,6 +150,8 @@ test('a microphone is closed at whatever moment nobody wants it any more', async
       if (moment === 'resuming') resuming = gate();
       const over = recorders.record({ ...wave, delay: moment === 'delay' ? 0.05 : 0 }, call);
       await soon();
+      // However busy the machine is, it runs once it says so.
+      for (let tries = 0; moment === 'running' && told.length === 0 && tries < 1000; tries += 1) await soon();
       if (way === 'cancel') control.abort();
       else recorders.finish({ recorder: 1 });
       await over;

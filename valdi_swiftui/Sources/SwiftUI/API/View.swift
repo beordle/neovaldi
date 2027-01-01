@@ -3,6 +3,8 @@
 @_exported import Foundation
 @_exported import FoundationAdditions
 @_exported import Observation
+@_exported import Spatial
+@_exported import Symbols
 @_exported import UIKit
 
 @MainActor @preconcurrency public protocol View {

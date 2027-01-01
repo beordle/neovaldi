@@ -814,6 +814,13 @@ Rgb from_oklab(Rgb lab) {
             std::max(-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s, -0.75f)};
 }
 
+// display_p3_to_srgb
+Rgb display_p3_to_srgb(Rgb c) {
+    return {1.2249401763f * c.r - 0.2249401763f * c.g,
+            1.0420569547f * c.g - 0.0420569547f * c.r,
+            1.0982736001f * c.b - 0.0196375546f * c.r - 0.0786360456f * c.g};
+}
+
 // mesh_fs at `u`, `v` of the gradient's rectangle, without its dither. `corners` are the
 // gradient's nine colours in OKLab.
 Rgb mesh_color(const MeshGradientInstance& mg, const Rgb corners[9], float u, float v) {
@@ -920,11 +927,21 @@ Rgb presented(ColorModel model, Rgb c) {
     if (model != ColorModel::Display) return {present_channel(c.r), present_channel(c.g), present_channel(c.b)};
     // present_display_srgb_fs: from Display P3.
     const auto shown = [](float v) { return std::clamp(srgb_encode(v), 0.0f, 1.0f); };
-    return {shown(1.2249401763f * c.r - 0.2249401763f * c.g), shown(-0.0420569547f * c.r + 1.0420569547f * c.g),
-            shown(-0.0196375546f * c.r - 0.0786360456f * c.g + 1.0982736001f * c.b)};
+    const Rgb s = display_p3_to_srgb(c);
+    return {shown(s.r), shown(s.g), shown(s.b)};
 }
 
 } // namespace
+
+Vec4 gradient_stop(GradientMixing mixing, ColorModel model, const Vec4& color) {
+    Rgb c{color.r, color.g, color.b};
+    if (mixing != GradientMixing::Encoded) {
+        const Vec4 light = srgb_to_linear(color.r, color.g, color.b);
+        c = {light.r, light.g, light.b};
+        if (mixing == GradientMixing::Oklab) c = to_oklab(model == ColorModel::Display ? display_p3_to_srgb(c) : c);
+    }
+    return {c.r * color.a, c.g * color.a, c.b * color.a, color.a};
+}
 
 SurfaceEdgeColors GlassScene::edge_colors() const {
     // The backdrop is smooth along an edge, so a few samples give its mean.

@@ -157,6 +157,27 @@ private func near(_ a: SCNVector3, _ b: SCNVector3, _ by: Float = 0.001) -> Bool
         #expect(renderer.frames == 3)
     }
 
+    @Test func withoutPerspectiveAllLooksAsLarge() {
+        let (view, _, camera) = boxView()
+        camera.camera!.usesOrthographicProjection = true
+        camera.camera!.orthographicScale = 5
+        // 10 are as high as the view, wherever they are.
+        for z in [Float(-20), 0, 5] {
+            #expect(near(view.projectPoint(SCNVector3(5, 5, z)), SCNVector3(400, 0, view.projectPoint(SCNVector3(0, 0, z)).z), 0.01))
+        }
+        let depths = [Float(-20), 0, 5].map { view.projectPoint(SCNVector3(0, 0, $0)).z }
+        #expect(depths[0] > depths[1] && depths[1] > depths[2] && depths.allSatisfy { $0 > 0 && $0 < 1 })
+        #expect(near(view.unprojectPoint(view.projectPoint(SCNVector3(1, 2, 3))), SCNVector3(1, 2, 3), 0.01))
+        #expect(near(view.hitTest(CGPoint(x: 230, y: 200))[0].worldCoordinates, SCNVector3(0.75, 0, 1), 0.01) && view.hitTest(CGPoint(x: 245, y: 200)).isEmpty)
+        let controller = view.defaultCameraController
+        view.frame.size.width = 401
+        view.frame.size.width = 400
+        controller.translate(by: CGPoint(x: 40, y: 0))
+        #expect(near(controller.target, SCNVector3(-1, 0, 0), 0.01))
+        controller.zoom(by: 2)
+        #expect(view.pointOfView!.camera!.orthographicScale == 2.5 && camera.camera!.orthographicScale == 5, "The app's camera stays as it is")
+    }
+
     @Test func aGeometryKeepsItsShapeInItsCopies() {
         let one = SCNGeometry(sources: [SCNGeometrySource(vertices: [SCNVector3(0, 0, 0), SCNVector3(1, 0, 0), SCNVector3(0, 1, 0)])],
                               elements: [SCNGeometryElement(indices: [0, 1, 2] as [Int32], primitiveType: .triangles)])

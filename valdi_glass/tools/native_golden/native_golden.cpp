@@ -1026,9 +1026,11 @@ GlassScene scene_gradients() {
         g.squircle_n = 4.0f;
         g.opacity = 1.0f;
         const float stops[3][4] = {{1.0f, 0.2f, 0.2f, 1.0f}, {1.0f, 0.9f, 0.2f, 1.0f}, {0.1f, 0.3f, 1.0f, 1.0f}};
-        std::memcpy(g.stops, stops, sizeof(stops));
-        g.positions[0][1] = 0.3f;
-        g.positions[0][2] = 1.0f;
+        const float positions[3] = {0.0f, 0.3f, 1.0f};
+        for (uint32_t i = 0; i < 3; ++i) {
+            const Vec4 color{stops[i][0], stops[i][1], stops[i][2], stops[i][3]};
+            set_gradient_stop(g, i, positions[i], gradient_stop(GradientMixing::Encoded, ColorModel::Light, color));
+        }
         g.flags = 3u;
         g.line_x1 = w;
         return g;
@@ -1041,7 +1043,7 @@ GlassScene scene_gradients() {
     GradientInstance radial = gradient(200, 150, 130, 90, {20.0f});
     radial.flags |= kGradientRadialBit;
     radial.line_x0 = 65; radial.line_y0 = 45; radial.line_x1 = 65; radial.line_y1 = 45;
-    radial.stops[2][3] = 0.0f;
+    set_gradient_stop(radial, 2, 1.0f, {0.0f, 0.0f, 0.0f, 0.0f});
     s.push_gradient(radial);
 
     ShadowInstance sh{};

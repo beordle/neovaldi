@@ -22,10 +22,10 @@ import SwiftUI
         follow()
     }
     func ask() {
-        ready()
         manager?.requestWhenInUseAuthorization()
     }
-    private func ready() {
+    /// Says what the user has decided already.
+    func ready() {
         guard manager == nil else { return }
         let manager = CLLocationManager()
         self.manager = manager

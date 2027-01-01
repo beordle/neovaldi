@@ -81,7 +81,10 @@ public struct MKError: Error, Equatable, Sendable {
         model.page.heard = { [weak self] in self?.heard($0) }
         model.user.moved = { [weak self] in self?.userMoved() }
     }
-    open override func layoutSubviews() { host.view.frame = bounds }
+    open override func layoutSubviews() {
+        super.layoutSubviews()
+        host.view.frame = bounds
+    }
 
     // MARK: What it shows
 
@@ -434,8 +437,7 @@ public struct MKError: Error, Equatable, Sendable {
 
     /// From another view to this one; from the window, without one.
     private func away(_ view: UIView?) -> CGPoint {
-        let own = _windowCorner, other = view?._windowCorner ?? .zero
-        return CGPoint(x: own.x - other.x, y: own.y - other.y)
+        convert(bounds.origin, to: view)
     }
     open func convert(_ coordinate: CLLocationCoordinate2D, toPointTo view: UIView?) -> CGPoint {
         let point = shown.view.project(MKMapPoint(coordinate)) ?? CGPoint(x: -1e6, y: -1e6), away = away(view)
@@ -505,12 +507,16 @@ private struct MapViewScreen: View {
     private let host = UIHostingController(rootView: AnyView(EmptyView()))
     open weak var mapView: MKMapView? { didSet { show() } }
     var size: CGSize { CGSize(width: 44, height: 44) }
+    open override var intrinsicContentSize: CGSize { size }
     public override init(frame: CGRect) {
         super.init(frame: frame)
         addSubview(host.view)
         self.frame.size = size
     }
-    open override func layoutSubviews() { host.view.frame = bounds }
+    open override func layoutSubviews() {
+        super.layoutSubviews()
+        host.view.frame = bounds
+    }
     func show() { host.rootView = AnyView(control.environment(\.mapModel, mapView?.model)) }
     var control: AnyView { AnyView(EmptyView()) }
     fileprivate func seen(_ visibility: MKFeatureVisibility) -> Visibility { switch visibility { case .adaptive: .automatic; case .hidden: .hidden; case .visible: .visible } }

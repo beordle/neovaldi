@@ -179,6 +179,7 @@ private struct Scroller<Content: View>: ContainerView {
                                              goesOn: edge == .top && places.holdsHeader && pass.safeArea?.blurs[.top] == 0))
             }
         }
+        graph.spokenGoal.scrolls.append(.init(scroll: self))
         if let reader = node.environment.scrollReader, !reader.scrolls.contains(where: { $0.scroll === self }) { reader.scrolls.append(.init(scroll: self)) }
         if let wanted {
             attributes["contentOffsetX"] = .number(Double(wanted.x))
@@ -189,6 +190,7 @@ private struct Scroller<Content: View>: ContainerView {
         guard isBoth else {
             pass.add(elementID("scroll"), "scroll", whole, attributes, handlers: handlers) { $0.elements = flow.elements }
             drawEdges(&pass)
+            drawFlash(whole, settings, after: after, &pass)
             return drawIndex(frame, &pass)
         }
         // The engine scrolls along one axis: one that scrolls to the sides stands in one that scrolls up and down, and a finger moves one of them.
@@ -206,6 +208,7 @@ private struct Scroller<Content: View>: ContainerView {
             outer.elements = sideways.elements
         }
         drawEdges(&pass)
+        drawFlash(whole, settings, after: after, &pass)
     }
 
     /// Where bars and the status bar lie over what it scrolls, as far as they reach.
@@ -224,6 +227,44 @@ private struct Scroller<Content: View>: ContainerView {
             }
             return min(place.width, place.height) > 1 ? (edge, place) : nil
         }
+    }
+
+    /// What the bars last lit up for; nil before it was shown. And how often they did, while they do.
+    private var flashed: [UncheckedBox<any Equatable>]?, flash: Int?, flashCount = 0
+    /// Of the update in which it lights up, however often that lays it out.
+    private var fading: Transaction?
+    /// Lights up the bar that the engine draws where it is, as bright as while a finger scrolls, and lets it fade.
+    private func drawFlash(_ whole: CGRect, _ settings: ScrollSettings, after: CGFloat, _ pass: inout RenderPass) {
+        func isSame<E: Equatable>(_ a: E, _ b: any Equatable) -> Bool { (b as? E) == a }
+        let asks = flashed.map { zip($0, settings.flashes).contains { old, new in
+            let old: any Equatable = old.value
+            return !isSame(old, new.value)
+        } } ?? settings.flashesOnAppear
+        flashed = settings.flashes
+        if asks {
+            let number = flashCount, end = AnimationCompletion(.logicallyComplete) { [weak self] in
+                guard let self, flash == number else { return }
+                flash = nil
+                graph.invalidatePlaces()
+            }
+            (flash, flashCount) = (number, number + 1)
+            fading = Transaction(animation: .easeOut(duration: 0.4).delay(0.7))
+            fading!.completions = [end]
+            graph.wait(for: [end])
+            graph.afterUpdate { [weak self] in self?.fading = nil }
+        }
+        guard let number = flash else { return }
+        let isVertical = axes.contains(.vertical), extent = isVertical ? whole.height : whole.width
+        guard node.view.showsIndicators ?? (isVertical ? settings.verticalIndicators : settings.horizontalIndicators).shows,
+              let bar = ScrollBar.place(extent: extent, less: max(after, 0), range: isVertical ? most.y : most.x, offset: isVertical ? offset.y : offset.x) else { return flash = nil }
+        let thick = ScrollBar.thickness, away = ScrollBar.fromEdge
+        let place = isVertical ? CGRect(x: pass.window.isMirrored ? whole.minX + away - thick : whole.maxX - away, y: whole.minY + bar.lowerBound, width: thick, height: bar.upperBound - bar.lowerBound)
+            : CGRect(x: whole.minX + bar.lowerBound, y: whole.maxY - away, width: bar.upperBound - bar.lowerBound, height: thick)
+        let around = pass.transaction
+        pass.transaction = fading ?? Transaction()
+        pass.add(elementID("flash \(number % 2)"), "view", place, ["background": .string("rgba(255, 255, 255, 1)"), "borderRadius": .number(Double(thick / 2)), "opacity": .number(0), "touchEnabled": .bool(false)],
+                 entering: ["opacity": .number(ScrollBar.flash)]) { _ in }
+        pass.transaction = around
     }
 
     /// The names of the sections below each other at the edge of a list: a finger on one goes there.
@@ -395,6 +436,8 @@ private struct Scroller<Content: View>: ContainerView {
 
     private func scrolled(_ location: CGPoint, along axis: Axis.Set, _ told: ((CGFloat) -> Void)?) {
         guard location != offset else { return }
+        // From here on the engine lights it up.
+        if flash != nil { flash = nil; graph.invalidatePlaces() }
         // No finger comes before the turn of a wheel. But the engine also tells of where it was sent, to about a point, and of an end that came nearer.
         if !isMoved, !underway.contains(axis) {
             let rest = reachable(wanted ?? .zero)
@@ -530,5 +573,20 @@ enum EdgeBlur {
             "varBlurGradX0": .number(isUpright ? 0 : first), "varBlurGradX1": .number(isUpright ? 0 : last), "varBlurGradY0": .number(isUpright ? first : 0), "varBlurGradY1": .number(isUpright ? last : 0),
             "varBlurMaxLod": .number(level), "glassTint": .string(ground.resolved(in: environment).opacity(veil).css), "touchEnabled": .bool(false),
         ]
+    }
+}
+
+/// Where the engine draws the bar of what scrolls, along its axis, from the start of that. The numbers are the engine's.
+enum ScrollBar {
+    static let thickness: CGFloat = 3.5, fromEdge: CGFloat = 7
+    /// What brings the bar from how it is at rest to how it is while it moves.
+    static let flash = 1 - (1 - 0.44) / (1 - 0.16)
+    static func place(extent: CGFloat, less end: CGFloat, range: CGFloat, offset: CGFloat) -> Range<CGFloat>? {
+        let length = extent - end, inset: CGFloat = 6
+        guard length > 28, range > 4 else { return nil }
+        let track = max(12, length - inset * 2), over = max(0, -offset, offset - range)
+        let bar = max(10, max(22, track * min(max(extent / (extent + range), 0.06), 0.9)) - over * 0.35)
+        let start = inset + min(max(offset / range, 0), 1) * max(0, track - bar)
+        return start..<(start + bar)
     }
 }
