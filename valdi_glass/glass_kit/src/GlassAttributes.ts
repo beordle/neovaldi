@@ -34,6 +34,12 @@ export interface OpticalAttributes {
   compositorLayer?: CompositorLayer;
   clipToBounds?: boolean;
   /**
+   * Has `onHoverChange` called for every move of the pointer over the element as well, with `hovered` true and where
+   * the pointer is now. For an element whose parts are no elements of their own, like the slices of a ring. Render only when
+   * what the place means has changed: a pointer moves many times a second.
+   */
+  hoverMoves?: boolean;
+  /**
    * Turns the element, with everything in it, out of the screen about its middle and shows it in
    * perspective, in degrees up to 80: `tiltX` has the top go away, `tiltY` the right side. A touch
    * finds what it sees. A tilt inside a tilted element does nothing. Glass keeps bending what is

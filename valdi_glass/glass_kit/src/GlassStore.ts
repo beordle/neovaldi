@@ -138,6 +138,13 @@ function providerSourceOf(component: IComponent): IProviderSource | undefined {
   return undefined;
 }
 
+/** What the nearest `provider` around `component` provides, or undefined when there is none. */
+export function providedTo<T>(component: IComponent, provider: StoreProvider): T | undefined {
+  const source = providerSourceOf(component);
+  const key = provider.getProviderKey() as any;
+  return source !== undefined && source.hasValue(key) ? source.getValue(key) : undefined;
+}
+
 /**
  * Calls `onAway` each time the part of the tree `component` is in goes away, until the
  * component is destroyed: for what must not go on where nobody sees it, as the editing of a
@@ -145,12 +152,10 @@ function providerSourceOf(component: IComponent): IProviderSource | undefined {
  * component it does nothing, since such a part is always on screen.
  */
 export function watchPartAway(component: Component<any, any>, onAway: () => void): void {
-  const source = providerSourceOf(component);
-  const key = GlassPresenceProvider.getProviderKey() as any;
-  if (source === undefined || !source.hasValue(key)) {
+  const presence = providedTo<GlassPresenceStore>(component, GlassPresenceProvider);
+  if (presence === undefined) {
     return;
   }
-  const presence: GlassPresenceStore = source.getValue(key);
   component.registerDisposable(
     presence.subscribe(() => {
       if (!presence.current) {

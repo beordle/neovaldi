@@ -1396,6 +1396,17 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
                 baseLayerClass.reset_onTouch(*view, ctx);
             }));
 
+    // 8. Has onHoverChange called for every move of the pointer over the element as well
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("hoverMoves"),
+        false,
+        makeBooleanAttribute(
+            [&baseLayerClass](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext& ctx)
+                -> Valdi::Result<Valdi::Void> { return baseLayerClass.apply_hoverMoves(*view, v, ctx); },
+            [&baseLayerClass](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
+                baseLayerClass.reset_hoverMoves(*view, ctx);
+            }));
+
     // Also allow any <custom-view iosClass="ValdiGlassView"> to carry LiquidGlass / Mesh / VarBlur / JFA props seamlessly:
     bindLiquidGlassOpticalProps(binder);
 

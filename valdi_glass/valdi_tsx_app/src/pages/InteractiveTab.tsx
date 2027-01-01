@@ -1,6 +1,7 @@
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { Component } from 'valdi_core/src/Component';
 import { CarouselExhibit } from '../exhibits/CarouselExhibit';
+import { DashboardExhibit } from '../exhibits/DashboardExhibit';
 import { DissolveExhibit } from '../exhibits/DissolveExhibit';
 import { HoloCardExhibit } from '../exhibits/HoloCardExhibit';
 import { ExhibitMemory } from '../exhibits/Exhibit';
@@ -16,7 +17,7 @@ export interface InteractiveTabViewModel {
   showUndoToast: (message: string, undo?: () => void) => void;
 }
 
-/** The fifth page: the capsules, pull to refresh, reactions, the carousel, the text field and an effect. */
+/** The fifth page: the capsules, pull to refresh, a dashboard, reactions, the carousel, the text field and an effect. */
 export class InteractiveTab extends Component<InteractiveTabViewModel> {
   onRender(): void {
     const { memory, showUndoToast } = this.viewModel;
@@ -40,6 +41,7 @@ export class InteractiveTab extends Component<InteractiveTabViewModel> {
         </view>
         <PullToRefreshExhibit memory={memory} />
       </view>
+      <DashboardExhibit memory={memory} />
       <ReactionBarExhibit memory={memory} />
       <CarouselExhibit memory={memory} />
       <TextFieldExhibit memory={memory} showUndoToast={showUndoToast} />

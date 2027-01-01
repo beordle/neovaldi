@@ -115,6 +115,48 @@ TEST(WheelGestureRecognizer, turnOverNothingThatTakesItGoesToTheNearestLayerThat
     ASSERT_TRUE(container->root->getTouchDispatcher().isEmpty());
 }
 
+TEST(WheelGestureRecognizer, turnOverABarThatFloatsOverAListGoesToTheList) {
+    auto container = makeContainer(0, 0, 100, 100);
+
+    auto list = createView(0, 0, 100, 100);
+    container->view->addChild(list);
+    auto innerList = createView(0, 70, 100, 30);
+    list->addChild(innerList);
+    auto bar = createView(10, 75, 80, 20);
+    bar->setBackgroundColor(Color::white());
+    container->view->addChild(bar);
+
+    auto listSnapshot = addWheelGesture(list);
+    auto innerSnapshot = addWheelGesture(innerList);
+    refuseWheel(innerSnapshot);
+
+    container->dispatchEvent(TouchEventTypeWheel, 50, 85, 0, 10);
+    ASSERT_EQ(1, listSnapshot->counter);
+    ASSERT_EQ(0, innerSnapshot->counter);
+
+    ASSERT_TRUE(container->root->getTouchDispatcher().isEmpty());
+}
+
+#ifdef SNAP_DRAWING_BACKEND_GLASS
+TEST(WheelGestureRecognizer, listAtItsEndKeepsTheTurnFromTheListItFloatsOver) {
+    auto container = makeContainer(0, 0, 100, 100);
+
+    auto list = createView(0, 0, 100, 100);
+    container->view->addChild(list);
+    auto menu = createView(0, 0, 40, 40);
+    menu->setBackgroundColor(Color::white());
+    container->view->addChild(menu);
+
+    auto listSnapshot = addWheelGesture(list);
+    auto menuSnapshot = addWheelGesture(menu);
+    refuseWheel(menuSnapshot);
+
+    container->dispatchEvent(TouchEventTypeWheel, 10, 10, 0, 10);
+    ASSERT_EQ(0, listSnapshot->counter);
+    ASSERT_EQ(0, menuSnapshot->counter);
+}
+#endif
+
 TEST(WheelGestureRecognizer, coveredLayerIsNotOfferedTheTurn) {
     auto container = makeContainer(0, 0, 100, 100);
 

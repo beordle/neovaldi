@@ -230,6 +230,43 @@ export function oklchOf(color: string): Oklch {
   };
 }
 
+/** How a colour is seen by someone whose eyes lack the cones for red (`protan`) or for green (`deutan`). */
+export type GlassColorVision = 'protan' | 'deutan';
+
+/** What each leaves of linear RGB, at its fullest (Machado, Oliveira and Fernandes, 2009). */
+const VISION: Readonly<Record<GlassColorVision, readonly Linear[]>> = {
+  protan: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  deutan: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+};
+
+/**
+ * How different two opaque colours look, a hundredth of the way from black to white being 1
+ * (distance in OKLab), to an eye that sees every colour or to one of `vision`.
+ */
+export function colorDistance(a: string, b: string, vision?: GlassColorVision): number {
+  const seen = (color: string): { lightness: number; a: number; b: number } => {
+    const { rgb } = parse(color);
+    const shown =
+      vision === undefined
+        ? color
+        : toHex(VISION[vision].map(row => row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]) as unknown as Linear);
+    const { lightness, chroma, hue } = oklchOf(shown);
+    const angle = (hue * Math.PI) / 180;
+    return { lightness, a: chroma * Math.cos(angle), b: chroma * Math.sin(angle) };
+  };
+  const first = seen(a);
+  const second = seen(b);
+  return 100 * Math.hypot(first.lightness - second.lightness, first.a - second.a, first.b - second.b);
+}
+
 /** The colour `colors` blur to: their mean in linear light, which is what a glass's blur takes. */
 export function blurredColor(colors: readonly string[]): string {
   const sum = [0, 0, 0];

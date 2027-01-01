@@ -12,6 +12,8 @@ import { GlassPanelProvider, GlassPanelStore } from 'glass_kit/src/GlassPanelSto
 import { GlassSelectHost } from 'glass_kit/src/GlassSelectHost';
 import { GlassSelectProvider, GlassSelectStore } from 'glass_kit/src/GlassSelectStore';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
+import { GlassTooltipHost } from 'glass_kit/src/GlassTooltipHost';
+import { GlassTooltipProvider, GlassTooltipStore } from 'glass_kit/src/GlassTooltipStore';
 import { DEFAULT_THEME_RECIPE, GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { GlassThemeProvider } from 'glass_kit/src/GlassThemeProvider';
 import { AnimationCurve, PresetCurveAnimationOptions, SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
@@ -179,6 +181,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private readonly selectStore = new GlassSelectStore();
   private readonly panelStore = new GlassPanelStore();
   private readonly menuStore = new GlassMenuStore();
+  private readonly tooltipStore = new GlassTooltipStore();
 
   /** The page showing: the active tab's, or the catalogue while the controls tab shows it. */
   private activePage(): string {
@@ -444,7 +447,9 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
                       <GlassSelectProvider value={this.selectStore}>
                         <GlassMenuProvider value={this.menuStore}>
                           <GlassPanelProvider value={this.panelStore}>
-                            {this.viewModel?.compact ? this.renderCompact() : this.renderDesktop()}
+                            <GlassTooltipProvider value={this.tooltipStore}>
+                              {this.viewModel?.compact ? this.renderCompact() : this.renderDesktop()}
+                            </GlassTooltipProvider>
                           </GlassPanelProvider>
                         </GlassMenuProvider>
                       </GlassSelectProvider>
@@ -521,6 +526,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       <GlassPanelHost top={top} bottom={bottom} />
       <GlassSelectHost top={top} bottom={bottom} side={side} />
       <GlassMenuHost top={top} bottom={bottom} side={side} />
+      <GlassTooltipHost top={top} bottom={bottom} />
     </OpticalView>;
   }
 

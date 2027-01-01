@@ -1,5 +1,6 @@
-import { contrast, glassOver, lightness, luminance, renderedOver, withAlpha } from './GlassColor';
+import { colorDistance, contrast, glassOver, lightness, luminance, renderedOver, withAlpha } from './GlassColor';
 import { GLASS_CONTRAST, GLASS_DIMMING, GlassTheme, GlassThemeSeed, glassBackdrops } from './GlassTheme';
+import { SERIES_DISTANCE } from './GlassSeriesColors';
 
 /** One thing a theme draws on another, and the contrast the renderer gives the two. */
 export interface GlassThemeCheck {
@@ -13,7 +14,8 @@ export interface GlassThemeCheck {
   contrast: number;
   /**
    * The contrast the pair has to reach, or for a pair that says `(at most)`, stay under. For a scrim, `contrast` is
-   * the share of its lightness the card keeps behind it, and `floor` the share it is to keep.
+   * the share of its lightness the card keeps behind it, and `floor` the share it is to keep. For two series of a
+   * chart, `contrast` is how different the two look (`colorDistance`), and `floor` how different they have to.
    */
   floor: number;
   passes: boolean;
@@ -82,6 +84,32 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
     renderedOver(theme.sheetScrim, middleCard),
     GLASS_CONTRAST.text,
   );
+
+  // The series of a chart stand out from the card and are told apart, those side by side also by the colour-blind.
+  const apart = (pair: string, first: string, second: string, reached: number, floor: number): void => {
+    checks.push({
+      pair,
+      backdrop: 'middle',
+      foreground: first,
+      ground: second,
+      contrast: Math.round(reached * 100) / 100,
+      floor,
+      passes: reached >= floor - 0.005,
+    });
+  };
+  theme.series.forEach((color, index) => {
+    add(`series ${index + 1} against card`, 'middle', color, middleCard, GLASS_CONTRAST.boundary);
+    theme.series.slice(0, index).forEach((other, place) => {
+      apart(`series ${index + 1} told from series ${place + 1}`, color, other, colorDistance(color, other), SERIES_DISTANCE.seen);
+    });
+    if (index > 0) {
+      const beside = theme.series[index - 1];
+      apart(`series ${index + 1} beside series ${index}`, color, beside, colorDistance(color, beside), SERIES_DISTANCE.beside);
+      for (const vision of ['protan', 'deutan'] as const) {
+        apart(`series ${index + 1} beside series ${index} (${vision})`, color, beside, colorDistance(color, beside, vision), SERIES_DISTANCE.colorBlind);
+      }
+    }
+  });
 
   for (const backdrop of ['middle', 'hardest'] as const) {
     const wallpaper = ends[backdrop];
