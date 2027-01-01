@@ -28,6 +28,7 @@ import { FileExchange } from './page_exchange.mjs';
 import { FileNotices } from './page_file_notices.mjs';
 import { MemoryFiles } from './page_files.mjs';
 import { Fonts } from './page_fonts.mjs';
+import { Identity } from './page_identity.mjs';
 import { keepFiles } from './page_kept_files.mjs';
 import { addLanguagePacks, fetchLanguagePacks } from './page_languages.mjs';
 import { Locations } from './page_location.mjs';
@@ -291,7 +292,7 @@ export async function loadNativeApp({ mod, rhi }, url, { files: list = '', exten
     const said = values === undefined || values === null ? '' : JSON.stringify(values);
     give(said, (at, size) => give(content ?? '', (from, length) => app.swiftui_service_answer(call, kind, at, size, from, length, picture, ...pictures.size(picture))));
   }, pictures, {
-    camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), edges: new Edges(), files: exchange, fonts: new Fonts(),
+    camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), edges: new Edges(), files: exchange, fonts: new Fonts(), identity: new Identity(name),
     location: new Locations(motions), map: new Maps(pictures, map), motion: new Motion(motions), notifications: new Notifications(files, sound), photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
     player: new Players(files, pictures, sound), recorder: new Recorders(files, access), site: new Site(), sound, speech: new Speech(sound), video: new Videos(pictures), words: new Words(),
   });

@@ -36,6 +36,7 @@ let package = Package(
         .library(name: "StoreKit", targets: ["StoreKit"]),
         .library(name: "SafariServices", targets: ["SafariServices"]),
         .library(name: "SwiftData", targets: ["SwiftData"]),
+        .library(name: "LocalAuthentication", targets: ["LocalAuthentication"]),
         .library(name: "NeoValdiHost", targets: ["NeoValdiHost"]),
         .library(name: "XCUITest", targets: ["XCUITest"]),
     ],
@@ -113,6 +114,8 @@ let package = Package(
         .target(name: "UserNotifications", dependencies: ["HostServices", "UIKit", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "StoreKit", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .target(name: "SafariServices", dependencies: ["HostServices", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Whether the owner of the device is there.
+        .target(name: "LocalAuthentication", dependencies: ["FoundationAdditions", "HostServices"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // What the system shows for a module that cannot itself, such as UIKit's image picker.
         .target(name: "SystemScreens", dependencies: ["AVFoundation", "PhotosUI", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.
@@ -129,7 +132,7 @@ let package = Package(
         .testTarget(name: "UIKitTests", dependencies: ["UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "PhotosUI", "AVKit", "QuickLook", "MapKit", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "ChartsTests", dependencies: ["Charts", "SceneKit", "SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "AVKit", "CoreLocation", "MapKit", "CoreMotion", "HostServices", "Network", "SafariServices", "Spatial", "StoreKit", "UserNotifications", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "SystemModuleTests", dependencies: ["AVFoundation", "LocalAuthentication", "AVKit", "CoreLocation", "MapKit", "CoreMotion", "HostServices", "Network", "SafariServices", "Spatial", "StoreKit", "UserNotifications", "PhotosUI", "QuickLook", "SwiftUI", "SystemScreens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SwiftDataTests", dependencies: ["SwiftData", "SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "CoreImageTests", dependencies: ["CoreImage", "HostServices", "UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "CoreTextTests", dependencies: ["CoreGraphics", "CoreText", "HostServices", "UIKit"], exclude: ["reference.json"], swiftSettings: [.swiftLanguageMode(.v5)]),

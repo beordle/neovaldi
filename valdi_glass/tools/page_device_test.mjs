@@ -33,6 +33,7 @@ Object.assign(globalThis, { document: page, window: windowTarget, isSecureContex
 const { Locations, headingOf } = await import('../web/page_location.mjs');
 const { MotionAccess, Motion, gravityIn, readMotion } = await import('../web/page_motion.mjs');
 const { Connection, Device, turnOf } = await import('../web/page_device.mjs');
+const { Identity } = await import('../web/page_identity.mjs');
 const { Notifications } = await import('../web/page_notifications.mjs');
 const { Clipboard } = await import('../web/page_clipboard.mjs');
 
@@ -287,4 +288,37 @@ test('the clipboard is read when it is asked for, and what the user pastes is to
   assert.deepEqual(one.told, ['pasted', null]);
   one.control.abort();
   await changes;
+});
+
+test('the owner of the device is asked for by a passkey of the app, which is made once', async () => {
+  const kept = new Map();
+  const asked = [];
+  let marks = 5;
+  const said = () => { const bytes = new Uint8Array(37); bytes[32] = marks; return bytes.buffer; };
+  Object.assign(globalThis, {
+    PublicKeyCredential: { isUserVerifyingPlatformAuthenticatorAvailable: async () => true },
+    localStorage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) },
+  });
+  browser.credentials = {
+    create: async ({ publicKey }) => { asked.push(['create', publicKey.authenticatorSelection.userVerification]); return { rawId: new Uint8Array([1, 2, 250]).buffer, response: { getAuthenticatorData: said } }; },
+    get: async ({ publicKey }) => {
+      asked.push(['get', [...publicKey.allowCredentials[0].id]]);
+      if (marks === undefined) throw new DOMException('no', 'NotAllowedError');
+      return { response: { authenticatorData: said() } };
+    },
+  };
+  const identity = new Identity('app');
+  assert.deepEqual(identity.known(), { canAsk: false });
+  await identity.prepare();
+  assert.deepEqual(identity.known(), { canAsk: true });
+  const call = { signal: new AbortController().signal };
+  await identity.ask({ name: 'App' }, call);
+  await identity.ask({ name: 'App' }, call);
+  assert.deepEqual(asked, [['create', 'required'], ['get', [1, 2, 250]]]);
+  // A device that only says that somebody is there has not asked who.
+  marks = 1;
+  await assert.rejects(identity.ask({ name: 'App' }, call), { name: 'NotAllowedError' });
+  marks = undefined;
+  await assert.rejects(identity.ask({ name: 'App' }, call), { name: 'NotAllowedError' });
+  assert.equal(kept.size, 0, 'The passkey may be gone: there will be another');
 });
