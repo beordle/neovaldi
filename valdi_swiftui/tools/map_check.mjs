@@ -154,7 +154,8 @@ await step('without a finger the map is moved and its marks are chosen too', asy
 });
 await step('the user is shown when they ask for it', async () => {
   await checks.session.page.context().setGeolocation({ latitude: 52.5185, longitude: 13.402, accuracy: 30 });
-  await moved(() => press('My Location'), 90000);
+  // Where they are has the same name, once it is known.
+  await moved(async () => checks.session.tap((await checks.session.all('My Location')).find(({ role }) => role === 'button')), 90000);
   await pause(1500);
   const { latitude, longitude } = await camera();
   same(Math.abs(latitude - 52.5185) < 0.0005 && Math.abs(longitude - 13.402) < 0.0005, `${latitude} ${longitude}`);

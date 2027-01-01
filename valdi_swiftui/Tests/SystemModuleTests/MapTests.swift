@@ -374,7 +374,8 @@ extension SystemModules {
         }
         struct Followed: View {
             @Bindable var model: Model
-            var body: some View { Map(position: $model.position) { UserAnnotation() }.mapControls { MapUserLocationButton(); Text("no control") } }
+            var isMarked = true
+            var body: some View { Map(position: $model.position) { if isMarked { UserAnnotation() } }.mapControls { MapUserLocationButton(); Text("no control") } }
         }
         @Test func aFeatureOfTheMapCanBeSelected() {
             let chosen = Model(), window = Window { Features(model: chosen) }
@@ -399,6 +400,15 @@ extension SystemModules {
             window.page.tell("location.watch", ["latitude": -33.8688, "longitude": 151.2093, "accuracy": 5, "altitude": NSNull(), "altitudeAccuracy": NSNull(), "heading": NSNull(), "speed": NSNull(), "time": 0])
             window.frame(80)
             #expect(model.position.followsUserLocation && near(window.drawn["latitude"] as! Double, sydney.latitude, 1e-3))
+        }
+        /// One who has allowed it before is not asked again, and is shown at once.
+        @Test func theUserIsFollowedWhoAllowedItBefore() async {
+            let model = Model(), window = Window { Followed(model: model, isMarked: false) }
+            window.page.known["location.known"] = { ["state": "granted", "hasHeading": false] as [String: Any] }
+            window.ready()
+            window.screen.send("onTap", toNamed: "我的位置")
+            await soon { !window.page.asked("location.watch").isEmpty }
+            #expect(model.position.followsUserLocation && window.page.asked("location.watch").count == 1)
         }
         @Test func aMapIsLetGoOf() {
             let model = Model()
