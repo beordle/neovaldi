@@ -132,8 +132,8 @@ done
 # them served at the top of the site. The worker fetches the directory into one cache named
 # after the id, so a deploy is installed and served as a whole (see web/sw.js).
 json_list() { sed 's|.*|"&"|' | paste -sd, -; }
-# The renderer of maps is only fetched by an app that shows one.
-SHELL_LIST="$(printf '%s\n' "${SHELL_FILES}" | grep -v '^maplibre/' | json_list)"
+# The renderer of maps and the lists of words are only fetched by an app that needs them.
+SHELL_LIST="$(printf '%s\n' "${SHELL_FILES}" | grep -v -e '^maplibre/' -e '^words/' | json_list)"
 ENTRY_LIST="$(printf '%s\n' "${ENTRY_FILES[@]}" | json_list)"
 awk -v id="${BUILD_ID}" -v list="${SHELL_LIST}" -v entry="${ENTRY_LIST}" '
   /^const BUILD_ID = / { print "const BUILD_ID = \047" id "\047;"; ids++; next }

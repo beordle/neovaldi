@@ -73,3 +73,9 @@ The folder `valdi_glass/web/maplibre` contains the published build of MapLibre G
 | Project | Source | What is used | Where |
 |---------|--------|--------------|-------|
 | MapLibre GL JS | https://github.com/maplibre/maplibre-gl-js | Drawing of the ground of maps | `valdi_glass/web/maplibre/` |
+
+The folder `valdi_glass/web/words` contains a dictionary of American English unchanged. Its license (BSD and MIT like) is kept beside it, and goes out with every app that checks how words are spelled.
+
+| Project | Source | What is used | Where |
+|---------|--------|--------------|-------|
+| SCOWL, English Hunspell dictionaries | http://wordlist.sourceforge.net, as packed by https://github.com/wooorm/dictionaries | Words and endings of American English | `valdi_glass/web/words/` |

@@ -46,6 +46,7 @@ import { Sound } from './page_sound.mjs';
 import { Speech } from './page_speech.mjs';
 import { readersTimeZone, timeZoneFile, timeZoneNames } from './page_time_zones.mjs';
 import { Videos } from './page_video.mjs';
+import { Words } from './page_words.mjs';
 
 const utf8 = new TextEncoder();
 
@@ -292,7 +293,7 @@ export async function loadNativeApp({ mod, rhi }, url, { files: list = '', exten
   }, pictures, {
     camera: new Cameras(pictures, access), clipboard: new Clipboard(), connection: new Connection(), device: new Device(), document: new Documents(files), edges: new Edges(), files: exchange, fonts: new Fonts(),
     location: new Locations(motions), map: new Maps(pictures, map), motion: new Motion(motions), notifications: new Notifications(files, sound), photos: new Photos(files, pictures), pictures: new PictureWork(pictures),
-    player: new Players(files, pictures, sound), recorder: new Recorders(files, access), site: new Site(), sound, speech: new Speech(sound), video: new Videos(pictures),
+    player: new Players(files, pictures, sound), recorder: new Recorders(files, access), site: new Site(), sound, speech: new Speech(sound), video: new Videos(pictures), words: new Words(),
   });
   // A picture as the app hands it over; the numbers are those of `CNeoValdi.h`.
   function picture(kind, at, size) {

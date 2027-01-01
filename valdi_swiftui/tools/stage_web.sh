@@ -49,6 +49,8 @@ fill neovaldi-app ./app.wasm
 if [ -n "${MAP_SOURCE:-}" ]; then fill neovaldi-map "$MAP_SOURCE"; fi
 # The renderer of maps, for an app that has some: it says how their buildings are to look.
 if grep -aq 'hasHighBuildings' "$built"; then cat "$out/maplibre/LICENSE.txt" "$out/maplibre/THIRD_PARTY.txt" > "$out/licenses/MapLibre.txt"; else rm -rf "${out:?}/maplibre"; fi
+# The words of a language, for one that checks how they are spelled.
+if grep -aq 'words.read' "$built"; then cp "$out/words/LICENSE.txt" "$out/licenses/Words.txt"; else rm -rf "${out:?}/words"; fi
 rm -rf "${out:?}/app-files"
 if [ -n "${APP_FILES:-}" ]; then
     cp -RL "$APP_FILES" "$out/app-files"
