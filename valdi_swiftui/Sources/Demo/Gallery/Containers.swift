@@ -384,7 +384,7 @@ private struct ToolsPage: View {
 /// In a wide window the tabs stand in a sidebar too, where the user puts them in order.
 /// More tabs than there is room for: a bar at the bottom has the others in a list, and one at the top scrolls.
 private struct ManyTabsPage: View {
-    private static let places = [("Overview", "house"), ("Collections", "square.grid.2x2"), ("Photographs", "photo"), ("Recently Added", "clock"), ("Documents", "doc"), ("Favorites", "star"), ("Messages", "bubble.left"), ("Settings", "gearshape")]
+    private static let places = [("Overview", "house"), ("Collections", "square.grid.2x2"), ("Photographs", "photo"), ("Recently Added", "clock"), ("Documents", "doc"), ("Favorites", "star"), ("Messages", "bubble.left"), ("Downloads", "arrow.down.circle"), ("Notebooks", "book"), ("Statistics", "chart.bar"), ("Settings", "gearshape")]
     @State private var tab = "Overview"
     var body: some View {
         TabView(selection: $tab) {
